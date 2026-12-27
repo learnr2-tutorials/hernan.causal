@@ -1,0 +1,1922 @@
+---
+title: "Selection Bias"
+subtitle: "Collider stratification, built-in hazard-ratio bias, and inverse probability of censoring weights in simulations and the NHEFS cohort."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(geepack)
+library(boot)
+library(marginaleffects)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 8: Selection Bias from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how restricting an analysis to collider strata—whether driven directly by treatment and outcome or by their upstream causes—induces selection bias even in randomized experiments under the null, why covariate stratification fails when prior treatment affects predictors of dropout, and how inverse probability of censoring weights recover full-cohort effects in the NHEFS study.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `selection-bias`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Selection Bias"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named selection-bias. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Selection Bias\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Random treatment assignment eliminates upstream common causes of treatment and outcome, yet post-randomization consent, survival, or loss to follow-up can still destroy exchangeability among analyzed individuals. Selection bias names any noncausal association created by conditioning on who enters or stays in the analytic dataset.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[broom](https://broom.tidymodels.org/)**, **[geepack](https://cran.r-project.org/package=geepack)**, **[boot](https://cran.r-project.org/package=boot)**, **[marginaleffects](https://marginaleffects.com/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, broom, geepack, boot, marginaleffects, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(geepack)
+library(boot)
+library(marginaleffects)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping simulations, tidying confidence intervals, and formatting axes. Pairing **causaldata** with **geepack**, **boot**, and **marginaleffects** equips us to estimate joint treatment-and-censoring weighted models with sandwich and bootstrap uncertainty and compare g-computation standardization.
+
+## Simulating collider selection bias and why stratification can fail
+
+Structurally, confounding arises from common *causes* of treatment $A$ and outcome $Y$, whereas selection bias arises from conditioning on a common *effect* (collider)—or a descendant of a collider—linking $A$ (or its causes) with $Y$ (or its causes). Using reproducible simulations with known zero causal effects, this section traces collider bias across direct outcome-dependent selection, the birthweight and healthy-worker paradoxes, post-randomization dropout, built-in hazard-ratio bias, multiplicative survival, and inverse probability of censoring weighting.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that sets `set.seed(1)` and simulates `10,000` individuals from the direct selection-collider DAG $A \rightarrow C \leftarrow Y \rightarrow \dots$ and $C \rightarrow S$ under the sharp causal null: draw randomized treatment $A \sim \text{Bernoulli}(0.5)$, independent binary outcome $Y \sim \text{Bernoulli}(0.20)$, selection collider $C \sim \text{Bernoulli}(\text{logit}^{-1}(-0.8 + 1.4 A + 1.6 Y))$, and consent descendant $S \sim \text{Bernoulli}(0.85 C + 0.10 (1 - C))$. Summarize sample size `n`, treated risk `risk_a1`, untreated risk `risk_a0`, `risk_diff`, and `risk_ratio` across `"1. Full cohort"`, `"2. Selected collider (C = 1)"`, and `"3. Collider descendant (S = 1)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that sets set.seed(1) and simulates 10,000 individuals from the direct selection-collider DAG A -> C <- Y and C -> S under the sharp causal null: draw randomized treatment A ~ Bernoulli(0.5), independent binary outcome Y ~ Bernoulli(0.20), selection collider C ~ Bernoulli(logit^-1(-0.8 + 1.4 A + 1.6 Y)), and consent descendant S ~ Bernoulli(0.85 C + 0.10 (1 - C)). Summarize sample size n, treated risk risk_a1, untreated risk risk_a0, risk_diff, and risk_ratio across \"1. Full cohort\", \"2. Selected collider (C = 1)\", and \"3. Collider descendant (S = 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-1-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+sim_c1 <- tibble(
+  a = rbinom(n, 1, 0.5),
+  y = rbinom(n, 1, 0.20),
+  c = rbinom(n, 1, plogis(-0.8 + 1.4 * a + 1.6 * y)),
+  s = rbinom(n, 1, if_else(c == 1L, 0.85, 0.10))
+)
+
+bind_rows(
+  sim_c1 |> mutate(sample = "1. Full cohort"),
+  sim_c1 |> filter(c == 1L) |> mutate(sample = "2. Selected collider (C = 1)"),
+  sim_c1 |> filter(s == 1L) |> mutate(sample = "3. Collider descendant (S = 1)")
+) |>
+  summarize(
+    n = n(),
+    risk_a1 = mean(y[a == 1L]),
+    risk_a0 = mean(y[a == 0L]),
+    risk_diff = risk_a1 - risk_a0,
+    risk_ratio = risk_a1 / risk_a0,
+    .by = sample
+  )
+```
+
+###
+
+In the full `10,000`-person cohort, randomization yields an unbiased null risk ratio of `1.02` (`0.202` vs. `0.198`), yet restricting to `C = 1` (`n = 5,454`) opens $A \rightarrow C \leftarrow Y$ and fabricates a protective risk ratio of `0.714` (`risk_diff = -0.104`). Conditioning on downstream proxy `S = 1` (`n = 5,124`) partially conditions on collider $C$ as well, pulling the risk ratio down to `0.771` (`risk_diff = -0.0736`) just as hospital-based case-control studies (Berkson's `1946` bias) distort exposure-disease odds ratios when treatment independently drives hospitalization.
+
+### Exercise 2
+
+Selection bias requires no direct arrow from $Y$ into $C$: conditioning on a common effect of treatment $A$ and an unmeasured cause $U$ of $Y$ ($A \rightarrow C \leftarrow U \rightarrow Y$) opens a noncausal path the exact same way, underlying both the *healthy-worker survivor bias* and the *birthweight paradox*. Replace the code in the working chunk to set `set.seed(1)` for `10,000` births/workers with randomized $A \sim \text{Bernoulli}(0.5)$ (zero effect on $Y$), unmeasured defect/frailty $U \sim \text{Bernoulli}(0.30)$, collider stratum $C \sim \text{Bernoulli}(\text{logit}^{-1}(-1.4 + 1.6 A + 1.8 U))$, and mortality $Y \sim \text{Bernoulli}(0.08 + 0.42 U)$, summarizing `n`, `prev_u_a1`, `prev_u_a0`, `risk_a1`, `risk_a0`, and `risk_diff` across `"1. Full cohort"`, `"2. Selected collider (C = 1)"`, and `"3. Unselected (C = 0)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-2
+#| echo: false
+learnr2::question(
+  "Selection bias requires no direct arrow from Y into C: conditioning on a common effect of treatment A and an unmeasured cause U of Y (A -> C <- U -> Y) opens a noncausal path the exact same way, underlying both the healthy-worker survivor bias and the birthweight paradox. Replace the code in the working chunk to set set.seed(1) for 10,000 births/workers with randomized A ~ Bernoulli(0.5) (zero effect on Y), unmeasured defect/frailty U ~ Bernoulli(0.30), collider stratum C ~ Bernoulli(logit^-1(-1.4 + 1.6 A + 1.8 U)), and mortality Y ~ Bernoulli(0.08 + 0.42 U), summarizing n, prev_u_a1, prev_u_a0, risk_a1, risk_a0, and risk_diff across \"1. Full cohort\", \"2. Selected collider (C = 1)\", and \"3. Unselected (C = 0)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-2-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+sim_bw <- tibble(
+  a = rbinom(n, 1, 0.5),
+  u = rbinom(n, 1, 0.30),
+  c = rbinom(n, 1, plogis(-1.4 + 1.6 * a + 1.8 * u)),
+  y = rbinom(n, 1, 0.08 + 0.42 * u)
+)
+
+bind_rows(
+  sim_bw |> mutate(stratum = "1. Full cohort"),
+  sim_bw |> filter(c == 1L) |> mutate(stratum = "2. Selected collider (C = 1)"),
+  sim_bw |> filter(c == 0L) |> mutate(stratum = "3. Unselected (C = 0)")
+) |>
+  summarize(
+    n = n(),
+    prev_u_a1 = mean(u[a == 1L]),
+    prev_u_a0 = mean(u[a == 0L]),
+    risk_a1 = mean(y[a == 1L]),
+    risk_a0 = mean(y[a == 0L]),
+    risk_diff = risk_a1 - risk_a0,
+    .by = stratum
+  )
+```
+
+###
+
+Marginally, latent defect $U$ sits near `30%` in both arms (`0.297` vs. `0.300`) and mortality barely differs (`risk_diff = -0.00638`). Inside `C = 1` (`n = 4,847`—mirroring low-birthweight infants in Sonia Hernández-Díaz, Enrique Schisterman, and Miguel Hernán's `2006` explanation of why maternal smoking appears to lower infant mortality among low-birthweight babies), an unexposed infant (`A = 0`) needed severe defect `U = 1` far more often (`57.0%` vs. `40.5%`) to enter `C = 1`, inducing an `-8.4` percentage-point spurious survival advantage (`risk_diff = -0.0838`).
+
+### Exercise 3
+
+Test why randomization protects clinical trials from *pre-randomization* volunteer selection yet fails to protect against *post-randomization* dropout. Replace the code in the working chunk to set `set.seed(1)` for `20,000` candidates with baseline risk $U \sim \text{Bernoulli}(0.40)$ and null outcome $Y_{\text{null}} \sim \text{Bernoulli}(0.10 + 0.45 U)$, comparing `"1. Pre-randomization volunteers (C_pre = 1)"` (where $C_{\text{pre}} \sim \text{Bernoulli}(0.75 - 0.45 U)$ precedes coin-flip $A_{\text{pre}} \sim \text{Bernoulli}(0.5)$) against `"2. Post-randomization retention (C_post = 1)"` (where coin-flip $A_{\text{post}} \sim \text{Bernoulli}(0.5)$ precedes $C_{\text{post}} \sim \text{Bernoulli}(\text{logit}^{-1}(1.4 - 1.5 A_{\text{post}} - 1.8 U))$), reporting `n_analyzed`, `diff_u`, `risk_a1`, `risk_a0`, and `risk_diff`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-3
+#| echo: false
+learnr2::question(
+  "Test why randomization protects clinical trials from pre-randomization volunteer selection yet fails to protect against post-randomization dropout. Replace the code in the working chunk to set set.seed(1) for 20,000 candidates with baseline risk U ~ Bernoulli(0.40) and null outcome Y_null ~ Bernoulli(0.10 + 0.45 U), comparing \"1. Pre-randomization volunteers (C_pre = 1)\" (where C_pre ~ Bernoulli(0.75 - 0.45 U) precedes coin-flip A_pre ~ Bernoulli(0.5)) against \"2. Post-randomization retention (C_post = 1)\" (where coin-flip A_post ~ Bernoulli(0.5) precedes C_post ~ Bernoulli(logit^-1(1.4 - 1.5 A_post - 1.8 U))), reporting n_analyzed, diff_u, risk_a1, risk_a0, and risk_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-3-answer
+#| echo: true
+set.seed(1)
+n <- 20000
+sim_timing <- tibble(
+  u = rbinom(n, 1, 0.40),
+  y_null = rbinom(n, 1, 0.10 + 0.45 * u),
+  c_pre = rbinom(n, 1, 0.75 - 0.45 * u),
+  a_pre = rbinom(n, 1, 0.5),
+  a_post = rbinom(n, 1, 0.5),
+  c_post = rbinom(n, 1, plogis(1.4 - 1.5 * a_post - 1.8 * u))
+)
+
+bind_rows(
+  sim_timing |>
+    filter(c_pre == 1L) |>
+    summarize(
+      design = "1. Pre-randomization volunteers (C_pre = 1)",
+      n_analyzed = n(),
+      diff_u = mean(u[a_pre == 1L]) - mean(u[a_pre == 0L]),
+      risk_a1 = mean(y_null[a_pre == 1L]),
+      risk_a0 = mean(y_null[a_pre == 0L]),
+      risk_diff = risk_a1 - risk_a0
+    ),
+  sim_timing |>
+    filter(c_post == 1L) |>
+    summarize(
+      design = "2. Post-randomization retention (C_post = 1)",
+      n_analyzed = n(),
+      diff_u = mean(u[a_post == 1L]) - mean(u[a_post == 0L]),
+      risk_a1 = mean(y_null[a_post == 1L]),
+      risk_a0 = mean(y_null[a_post == 0L]),
+      risk_diff = risk_a1 - risk_a0
+    )
+)
+```
+
+###
+
+Enrolling healthier volunteers *before* randomization (`n_analyzed = 11,414`) leaves future coin-flip treatment unlinked to $C_{\text{pre}}$, keeping `diff_u` (`-0.00722`) and `risk_diff` (`0.00231`) right at zero for the enrolled cohort. Once treatment side effects and illness $U$ jointly cause dropout *after* randomization (`n_analyzed = 9,755`),treated completers who endured side effects without quitting must be healthier (`diff_u = -0.109`), inducing a `-3.9` percentage-point selection bias (`risk_diff = -0.0385`).
+
+### Exercise 4
+
+Even with zero loss to follow-up, discrete-time *hazard ratios* suffer built-in collider bias because a period-2 hazard conditions on surviving period 1 ($Y_1 = 0$). Replace the code in the working chunk to set `set.seed(1)` for a `20,000`-patient randomized trial with $A \sim \text{Bernoulli}(0.5)$, unmeasured frailty $U \sim \text{Bernoulli}(0.5)$, period-1 death $Y_1 \sim \text{Bernoulli}((0.10 + 0.50 U)(1 - 0.50 A))$ (treatment halves early death), and cumulative period-2 death $Y_2 = 1$ if $Y_1 = 1$ else $\text{Bernoulli}(0.08 + 0.48 U)$ (zero direct effect of $A$ in period 2), comparing `rate_a1`, `rate_a0`, and `ratio` (`rate_a1 / rate_a0`) across `"1. Period 1 risk / hazard ratio"`, `"2. Cumulative risk ratio by period 2"`, `"3. Period 2 marginal hazard ratio (Y1 = 0)"`, and `"4. Period 2 hazard ratio in U = 1 (Y1 = 0)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-4
+#| echo: false
+learnr2::question(
+  "Even with zero loss to follow-up, discrete-time hazard ratios suffer built-in collider bias because a period-2 hazard conditions on surviving period 1 (Y1 = 0). Replace the code in the working chunk to set set.seed(1) for a 20,000-patient randomized trial with A ~ Bernoulli(0.5), unmeasured frailty U ~ Bernoulli(0.5), period-1 death Y1 ~ Bernoulli((0.10 + 0.50 U)(1 - 0.50 A)) (treatment halves early death), and cumulative period-2 death Y2 = 1 if Y1 = 1 else Bernoulli(0.08 + 0.48 U) (zero direct effect of A in period 2), comparing rate_a1, rate_a0, and ratio (rate_a1 / rate_a0) across \"1. Period 1 risk / hazard ratio\", \"2. Cumulative risk ratio by period 2\", \"3. Period 2 marginal hazard ratio (Y1 = 0)\", and \"4. Period 2 hazard ratio in U = 1 (Y1 = 0)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-4-answer
+#| echo: true
+set.seed(1)
+n <- 20000
+sim_hr <- tibble(
+  a = rbinom(n, 1, 0.5),
+  u = rbinom(n, 1, 0.5),
+  y1 = rbinom(n, 1, (0.10 + 0.50 * u) * (1 - 0.50 * a)),
+  y2 = if_else(y1 == 1L, 1L, rbinom(n, 1, 0.08 + 0.48 * u))
+)
+
+bind_rows(
+  sim_hr |>
+    summarize(
+      estimand = "1. Period 1 risk / hazard ratio",
+      rate_a1 = mean(y1[a == 1L]),
+      rate_a0 = mean(y1[a == 0L])
+    ),
+  sim_hr |>
+    summarize(
+      estimand = "2. Cumulative risk ratio by period 2",
+      rate_a1 = mean(y2[a == 1L]),
+      rate_a0 = mean(y2[a == 0L])
+    ),
+  sim_hr |>
+    filter(y1 == 0L) |>
+    summarize(
+      estimand = "3. Period 2 marginal hazard ratio (Y1 = 0)",
+      rate_a1 = mean(y2[a == 1L]),
+      rate_a0 = mean(y2[a == 0L])
+    ),
+  sim_hr |>
+    filter(y1 == 0L, u == 1L) |>
+    summarize(
+      estimand = "4. Period 2 hazard ratio in U = 1 (Y1 = 0)",
+      rate_a1 = mean(y2[a == 1L]),
+      rate_a0 = mean(y2[a == 0L])
+    )
+) |>
+  mutate(ratio = rate_a1 / rate_a0)
+```
+
+###
+
+Cumulative mortality ratios properly show net benefit at period 1 (`0.519`) and through period 2 (`0.830`, `0.415` vs. `0.500`), and the period-2 hazard ratio within frail patients `U = 1` equals the true direct null (`1.01`). Yet conditioning on `Y1 = 0` opens $A \rightarrow Y_1 \leftarrow U \rightarrow Y_2$—depleting frail control patients faster in period 1—so the marginal period-2 hazard ratio flips above one to `1.24` (`0.284` vs. `0.229`), creating crossing hazards and proving the noncollapsibility of hazard ratios.
+
+### Exercise 5
+
+From here on, adopt Chapter 8's censoring coding (`C = 1` lost to follow-up, `C = 0` uncensored) and target the joint counterfactual contrast $\Pr[Y^{a=1, c=0} = 1] - \Pr[Y^{a=0, c=0} = 1]$, treating censoring $C$ as a second intervention whose backdoor path $C \leftarrow L \leftarrow U \rightarrow Y$ is blocked by measured symptoms $L$. Set `set.seed(1)` for `20,000` trial participants under Figure 8.3 ($U \rightarrow L \rightarrow C$, $A \rightarrow C$, $U \rightarrow Y$, no arrow $A \rightarrow L$): draw $A \sim \text{Bernoulli}(0.5)$, $U \sim \text{Bernoulli}(0.40)$, $L \sim \text{Bernoulli}(0.10 + 0.75 U)$, $C \sim \text{Bernoulli}(\text{logit}^{-1}(-1.8 + 1.5 A + 2.0 L))$, and $Y \sim \text{Bernoulli}(0.10 + 0.60 U)$, comparing `risk_diff` across `"1. Full cohort (truth = 0)"`, `"2. Naive uncensored (C = 0)"`, `"3. L-standardized on C = 0"`, `"4. Regression Y ~ A + L (C = 0)"`, and `"5. IPCW W^C = 1 / Pr[C = 0 | A, L]"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-5
+#| echo: false
+learnr2::question(
+  "From here on, adopt Chapter 8's censoring coding (C = 1 lost to follow-up, C = 0 uncensored) and target the joint counterfactual contrast Pr[Y^(a=1, c=0) = 1] - Pr[Y^(a=0, c=0) = 1], treating censoring C as a second intervention whose backdoor path C <- L <- U -> Y is blocked by measured symptoms L. Set set.seed(1) for 20,000 trial participants under Figure 8.3 (U -> L -> C, A -> C, U -> Y, no arrow A -> L): draw A ~ Bernoulli(0.5), U ~ Bernoulli(0.40), L ~ Bernoulli(0.10 + 0.75 U), C ~ Bernoulli(logit^-1(-1.8 + 1.5 A + 2.0 L)), and Y ~ Bernoulli(0.10 + 0.60 U), comparing risk_diff across \"1. Full cohort (truth = 0)\", \"2. Naive uncensored (C = 0)\", \"3. L-standardized on C = 0\", \"4. Regression Y ~ A + L (C = 0)\", and \"5. IPCW W^C = 1 / Pr[C = 0 | A, L]\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-5-answer
+#| echo: true
+set.seed(1)
+n <- 20000
+sim_83 <- tibble(
+  a = rbinom(n, 1, 0.5),
+  u = rbinom(n, 1, 0.40),
+  l = rbinom(n, 1, 0.10 + 0.75 * u),
+  c = rbinom(n, 1, plogis(-1.8 + 1.5 * a + 2.0 * l)),
+  y = rbinom(n, 1, 0.10 + 0.60 * u)
+) |>
+  mutate(p_c0 = 1 - mean(c), .by = c(a, l)) |>
+  mutate(w_c = if_else(c == 0L, 1 / p_c0, 0))
+
+unc_83 <- sim_83 |> filter(c == 0L)
+p_l_83 <- mean(sim_83$l)
+std_rd_83 <- (1 - p_l_83) * (
+  mean(unc_83$y[unc_83$a == 1L & unc_83$l == 0L]) -
+    mean(unc_83$y[unc_83$a == 0L & unc_83$l == 0L])
+) + p_l_83 * (
+  mean(unc_83$y[unc_83$a == 1L & unc_83$l == 1L]) -
+    mean(unc_83$y[unc_83$a == 0L & unc_83$l == 1L])
+)
+
+tibble(
+  method = c(
+    "1. Full cohort (truth = 0)",
+    "2. Naive uncensored (C = 0)",
+    "3. L-standardized on C = 0",
+    "4. Regression Y ~ A + L (C = 0)",
+    "5. IPCW W^C = 1 / Pr[C = 0 | A, L]"
+  ),
+  risk_diff = c(
+    mean(sim_83$y[sim_83$a == 1L]) - mean(sim_83$y[sim_83$a == 0L]),
+    mean(unc_83$y[sim_83$a == 1L]) - mean(unc_83$y[unc_83$a == 0L]),
+    std_rd_83,
+    coef(lm(y ~ a + l, data = unc_83))[["a"]],
+    coef(lm(y ~ a, data = unc_83, weights = w_c))[["a"]]
+  )
+)
+```
+
+###
+
+Restricting naively to `C = 0` biases the risk difference to `-0.0523`, whereas blocking $C \leftarrow L \leftarrow U \rightarrow Y$ via $L$-standardization (`-0.000831`), $L$-adjusted regression (`-0.000756`), or inverse probability of censoring weights $W^C = 1 / \Pr[C = 0 \mid A, L]$ (`-0.00178`) all eliminate selection bias when $L$ is unaffected by treatment.
+
+### Exercise 6
+
+Now test Chapter 8's Figure 8.4, where prior treatment $A$ *also* affects measured symptoms $L$ ($A \rightarrow L \leftarrow U \rightarrow Y$, with $L \rightarrow C$ and $A \rightarrow C$)—making $L$ simultaneously a blocker of $C \leftarrow L \leftarrow U \rightarrow Y$ and a collider on $A \rightarrow L \leftarrow U \rightarrow Y$. Set `set.seed(1)` for `20,000` individuals keeping $A$, $U$, and $Y$ as before, with $L \sim \text{Bernoulli}(\text{logit}^{-1}(-2.2 + 2.0 A + 2.4 U))$ and $C \sim \text{Bernoulli}(\text{logit}^{-1}(-1.6 + 1.2 A + 2.0 L))$, comparing `risk_diff` across `"1. Full cohort (truth = 0)"`, `"2. Naive uncensored (C = 0)"`, `"3. Stratum L = 0 (C = 0)"`, `"4. Stratum L = 1 (C = 0)"`, `"5. Regression Y ~ A + L (C = 0)"`, and `"6. IPCW W^C = 1 / Pr[C = 0 | A, L]"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-6
+#| echo: false
+learnr2::question(
+  "Now test Chapter 8's Figure 8.4, where prior treatment A also affects measured symptoms L (A -> L <- U -> Y, with L -> C and A -> C)—making L simultaneously a blocker of C <- L <- U -> Y and a collider on A -> L <- U -> Y. Set set.seed(1) for 20,000 individuals keeping A, U, and Y as before, with L ~ Bernoulli(logit^-1(-2.2 + 2.0 A + 2.4 U)) and C ~ Bernoulli(logit^-1(-1.6 + 1.2 A + 2.0 L)), comparing risk_diff across \"1. Full cohort (truth = 0)\", \"2. Naive uncensored (C = 0)\", \"3. Stratum L = 0 (C = 0)\", \"4. Stratum L = 1 (C = 0)\", \"5. Regression Y ~ A + L (C = 0)\", and \"6. IPCW W^C = 1 / Pr[C = 0 | A, L]\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-6-answer
+#| echo: true
+set.seed(1)
+n <- 20000
+sim_84 <- tibble(
+  a = rbinom(n, 1, 0.5),
+  u = rbinom(n, 1, 0.40),
+  l = rbinom(n, 1, plogis(-2.2 + 2.0 * a + 2.4 * u)),
+  c = rbinom(n, 1, plogis(-1.6 + 1.2 * a + 2.0 * l)),
+  y = rbinom(n, 1, 0.10 + 0.60 * u)
+) |>
+  mutate(p_c0 = 1 - mean(c), .by = c(a, l)) |>
+  mutate(w_c = if_else(c == 0L, 1 / p_c0, 0))
+
+unc_84 <- sim_84 |> filter(c == 0L)
+
+tibble(
+  method = c(
+    "1. Full cohort (truth = 0)",
+    "2. Naive uncensored (C = 0)",
+    "3. Stratum L = 0 (C = 0)",
+    "4. Stratum L = 1 (C = 0)",
+    "5. Regression Y ~ A + L (C = 0)",
+    "6. IPCW W^C = 1 / Pr[C = 0 | A, L]"
+  ),
+  risk_diff = c(
+    mean(sim_84$y[sim_84$a == 1L]) - mean(sim_84$y[sim_84$a == 0L]),
+    mean(unc_84$y[unc_84$a == 1L]) - mean(unc_84$y[unc_84$a == 0L]),
+    mean(unc_84$y[unc_84$a == 1L & unc_84$l == 0L]) - mean(unc_84$y[unc_84$a == 0L & unc_84$l == 0L]),
+    mean(unc_84$y[unc_84$a == 1L & unc_84$l == 1L]) - mean(unc_84$y[unc_84$a == 0L & unc_84$l == 1L]),
+    coef(lm(y ~ a + l, data = unc_84))[["a"]],
+    coef(lm(y ~ a, data = unc_84, weights = w_c))[["a"]]
+  )
+)
+```
+
+###
+
+Stratifying or regressing on $L$ makes bias *worse* than the `-0.0523` naive complete-case contrast—plunging to `-0.0883` in `L = 0`, `-0.142` in `L = 1`, and `-0.102` in `Y ~ A + L`—because conditioning on $L$ opens collider $A \rightarrow L \leftarrow U \rightarrow Y$. Inverse probability of censoring weighting (`-0.00956`) succeeds where stratification cannot, because IPCW reweights uncensored individuals into a full-size pseudo-population and estimates the *unconditional* contrast without conditioning on $L$.
+
+### Exercise 7
+
+Inspect the pseudo-population tree behind IPCW on that exact `set.seed(1)` Figure 8.4 dataset. Group by `a` and `l` (`(0, 0)`, `(0, 1)`, `(1, 0)`, `(1, 1)`) and summarize `n_total`, uncensored count `n_uncens`, uncensored probability `prob_c0`, assigned weight `weight_wc` (`1 / prob_c0`), weighted pseudo-population count `pseudo_n` (`sum(w_c)`), uncensored frailty prevalence `u_uncens`, and full-cell frailty prevalence `u_full`, sorted by `a` and `l`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-7
+#| echo: false
+learnr2::question(
+  "Inspect the pseudo-population tree behind IPCW on that exact set.seed(1) Figure 8.4 dataset. Group by a and l ((0, 0), (0, 1), (1, 0), (1, 1)) and summarize n_total, uncensored count n_uncens, uncensored probability prob_c0, assigned weight weight_wc (1 / prob_c0), weighted pseudo-population count pseudo_n (sum(w_c)), uncensored frailty prevalence u_uncens, and full-cell frailty prevalence u_full, sorted by a and l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-7-answer
+#| echo: true
+set.seed(1)
+n <- 20000
+tibble(
+  a = rbinom(n, 1, 0.5),
+  u = rbinom(n, 1, 0.40),
+  l = rbinom(n, 1, plogis(-2.2 + 2.0 * a + 2.4 * u)),
+  c = rbinom(n, 1, plogis(-1.6 + 1.2 * a + 2.0 * l)),
+  y = rbinom(n, 1, 0.10 + 0.60 * u)
+) |>
+  mutate(p_c0 = 1 - mean(c), .by = c(a, l)) |>
+  mutate(w_c = if_else(c == 0L, 1 / p_c0, 0)) |>
+  summarize(
+    n_total = n(),
+    n_uncens = sum(c == 0L),
+    prob_c0 = mean(c == 0L),
+    weight_wc = 1 / prob_c0,
+    pseudo_n = sum(w_c),
+    u_uncens = mean(u[c == 0L]),
+    u_full = mean(u),
+    .by = c(a, l)
+  ) |>
+  arrange(a, l)
+```
+
+###
+
+In the hardest-hit branch `(a = 1, l = 1)`, only `1,059` of `6,285` participants remain uncensored (`prob_c0 = 0.168`), so each survivor receives weight `weight_wc = 5.93` to stand in for herself plus `4.93` lost peers and restore `pseudo_n = 6,285`. Because $C \perp\!\!\!\perp U \mid (A, L)$ holds (`u_uncens` matches `u_full` within every branch, such as `0.530` vs. `0.560`), summing across $L$ without conditioning on $L$ restores marginal balance on unmeasured $U$.
+
+### Exercise 8
+
+Verify Chapter 8's *selection without bias* result under a **multiplicative survival model** (Figure 8.13), where conditioning on one level of a collider ($Y = 0$, survival) induces *zero* association between its independent causes while conditioning on the other level ($Y = 1$, death) induces a strong one. Set `set.seed(1)` for `40,000` individuals with independent $A \sim \text{Bernoulli}(0.5)$ (tumor surgery) and $E \sim \text{Bernoulli}(0.5)$ (coronary genotype), independent cause-specific deaths $Y_A \sim \text{Bernoulli}(0.30 (1 - A))$, $Y_E \sim \text{Bernoulli}(0.35 E)$, and $Y_O \sim \text{Bernoulli}(0.10)$, and total death $Y = \max(Y_A, Y_E, Y_O)$, summarizing `n`, `prop_e_a1`, `prop_e_a0`, `diff_e`, and `odds_ratio_ae` across `"1. Full population"`, `"2. Survivors (Y = 0)"`, and `"3. Decedents (Y = 1)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-8
+#| echo: false
+learnr2::question(
+  "Verify Chapter 8's selection without bias result under a multiplicative survival model (Figure 8.13), where conditioning on one level of a collider (Y = 0, survival) induces zero association between its independent causes while conditioning on the other level (Y = 1, death) induces a strong one. Set set.seed(1) for 40,000 individuals with independent A ~ Bernoulli(0.5) (tumor surgery) and E ~ Bernoulli(0.5) (coronary genotype), independent cause-specific deaths Y_A ~ Bernoulli(0.30 (1 - A)), Y_E ~ Bernoulli(0.35 E), and Y_O ~ Bernoulli(0.10), and total death Y = max(Y_A, Y_E, Y_O), summarizing n, prop_e_a1, prop_e_a0, diff_e, and odds_ratio_ae across \"1. Full population\", \"2. Survivors (Y = 0)\", and \"3. Decedents (Y = 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-8-answer
+#| echo: true
+set.seed(1)
+n <- 40000
+sim_mult <- tibble(
+  a = rbinom(n, 1, 0.5),
+  e = rbinom(n, 1, 0.5),
+  y_a = rbinom(n, 1, 0.30 * (1 - a)),
+  y_e = rbinom(n, 1, 0.35 * e),
+  y_o = rbinom(n, 1, 0.10),
+  y = pmax(y_a, y_e, y_o)
+)
+
+bind_rows(
+  sim_mult |> mutate(stratum = "1. Full population"),
+  sim_mult |> filter(y == 0L) |> mutate(stratum = "2. Survivors (Y = 0)"),
+  sim_mult |> filter(y == 1L) |> mutate(stratum = "3. Decedents (Y = 1)")
+) |>
+  summarize(
+    n = n(),
+    prop_e_a1 = mean(e[a == 1L]),
+    prop_e_a0 = mean(e[a == 0L]),
+    diff_e = prop_e_a1 - prop_e_a0,
+    odds_ratio_ae = (prop_e_a1 / (1 - prop_e_a1)) / (prop_e_a0 / (1 - prop_e_a0)),
+    .by = stratum
+  )
+```
+
+###
+
+Because surviving (`Y = 0`) deterministically forces every separate death mechanism to equal zero ($Y_A = Y_E = Y_O = 0$), survival factorizes multiplicatively as $\Pr[Y = 0 \mid A, E] = g(E) h(A)$ and keeps $A$ and $E$ conditionally independent among the `25,130` survivors (`diff_e = -0.00261`, `odds_ratio_ae = 0.989`). Among the `14,870` decedents (`Y = 1`), patients who died *despite* protective surgery (`A = 1`) are heavily enriched for lethal genotype `E = 1` (`0.810` vs. `0.620`, `odds_ratio_ae = 2.61`).
+
+### Exercise 9
+
+Run a `200`-replication Monte Carlo study (`set.seed(1)`, `n = 2,000` per trial, true causal risk difference `0`) comparing three estimators on uncensored (`C = 0`) observations—`"Naive (C = 0)"`, `"L-Adjusted Regression"`, and `"IPCW (1 / P[C=0|A,L])"`—across `"Fig 8.3: U -> L -> C"` ($L \sim \text{Bernoulli}(0.10 + 0.75 U)$, $C \sim \text{Bernoulli}(\text{logit}^{-1}(-1.8 + 1.5 A + 2.0 L))$) and `"Fig 8.4: A -> L <- U -> Y"` ($L \sim \text{Bernoulli}(\text{logit}^{-1}(-2.2 + 2.0 A + 2.4 U))$, $C \sim \text{Bernoulli}(\text{logit}^{-1}(-1.6 + 1.2 A + 2.0 L))$), with $A \sim \text{Bernoulli}(0.5)$, $U \sim \text{Bernoulli}(0.40)$, and $Y \sim \text{Bernoulli}(0.10 + 0.60 U)$. Summarize `mean_est`, `sd_est`, and `rmse` across the six DAG-by-estimator cells. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-9
+#| echo: false
+learnr2::question(
+  "Run a 200-replication Monte Carlo study (set.seed(1), n = 2,000 per trial, true causal risk difference 0) comparing three estimators on uncensored (C = 0) observations—\"Naive (C = 0)\", \"L-Adjusted Regression\", and \"IPCW (1 / P[C=0|A,L])\"—across \"Fig 8.3: U -> L -> C\" (L ~ Bernoulli(0.10 + 0.75 U), C ~ Bernoulli(logit^-1(-1.8 + 1.5 A + 2.0 L))) and \"Fig 8.4: A -> L <- U -> Y\" (L ~ Bernoulli(logit^-1(-2.2 + 2.0 A + 2.4 U)), C ~ Bernoulli(logit^-1(-1.6 + 1.2 A + 2.0 L))), with A ~ Bernoulli(0.5), U ~ Bernoulli(0.40), and Y ~ Bernoulli(0.10 + 0.60 U). Summarize mean_est, sd_est, and rmse across the six DAG-by-estimator cells. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-9-answer
+#| echo: true
+set.seed(1)
+map(1:200, \(rep_id) {
+  n_mc <- 2000
+  a <- rbinom(n_mc, 1, 0.5)
+  u <- rbinom(n_mc, 1, 0.40)
+  y <- rbinom(n_mc, 1, 0.10 + 0.60 * u)
+
+  l_83 <- rbinom(n_mc, 1, 0.10 + 0.75 * u)
+  c_83 <- rbinom(n_mc, 1, plogis(-1.8 + 1.5 * a + 2.0 * l_83))
+  d83 <- data.frame(a = a, l = l_83, c = c_83, y = y)
+  p83 <- ave(1 - d83$c, d83$a, d83$l, FUN = mean)
+  u83 <- d83[d83$c == 0L, ]
+  w83 <- 1 / p83[d83$c == 0L]
+
+  l_84 <- rbinom(n_mc, 1, plogis(-2.2 + 2.0 * a + 2.4 * u))
+  c_84 <- rbinom(n_mc, 1, plogis(-1.6 + 1.2 * a + 2.0 * l_84))
+  d84 <- data.frame(a = a, l = l_84, c = c_84, y = y)
+  p84 <- ave(1 - d84$c, d84$a, d84$l, FUN = mean)
+  u84 <- d84[d84$c == 0L, ]
+  w84 <- 1 / p84[d84$c == 0L]
+
+  data.frame(
+    dag = rep(c("Fig 8.3: U -> L -> C", "Fig 8.4: A -> L <- U -> Y"), each = 3),
+    estimator = rep(c("Naive (C = 0)", "L-Adjusted Regression", "IPCW (1 / P[C=0|A,L])"), 2),
+    est = c(
+      mean(u83$y[u83$a == 1L]) - mean(u83$y[u83$a == 0L]),
+      coef(lm(y ~ a + l, data = u83))[["a"]],
+      coef(lm(y ~ a, data = u83, weights = w83))[["a"]],
+      mean(u84$y[u84$a == 1L]) - mean(u84$y[u84$a == 0L]),
+      coef(lm(y ~ a + l, data = u84))[["a"]],
+      coef(lm(y ~ a, data = u84, weights = w84))[["a"]]
+    )
+  )
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  summarize(
+    mean_est = mean(est),
+    sd_est = sd(est),
+    rmse = sqrt(mean(est^2)),
+    .by = c(dag, estimator)
+  )
+```
+
+###
+
+Across `200` repeated trials, naive complete-case analysis averages `-4.9` percentage points (`mean_est = -0.0485`) under Figure 8.3 and `-4.4` percentage points (`-0.0444`) under Figure 8.4. Adjusting regression for $L$ is unbiased and slightly more efficient than IPCW under Figure 8.3 (`rmse = 0.0238` vs. `0.0345`), yet collapses to `-9.4` percentage points of bias (`mean_est = -0.0942`, `rmse = 0.0981`) under Figure 8.4 while IPCW stays centered near zero (`mean_est = 0.00440`, `rmse = 0.0391`).
+
+### Exercise 10
+
+Using that exact `set.seed(1)` `200`-replication Monte Carlo simulation, build a rough two-panel density plot faceted by `dag` comparing the sampling distributions of `"Naive (C = 0)"`, `"L-Adjusted Regression"`, and `"IPCW (1 / P[C=0|A,L])"` against a dashed vertical reference line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-10
+#| echo: false
+learnr2::question(
+  "Using that exact set.seed(1) 200-replication Monte Carlo simulation, build a rough two-panel density plot faceted by dag comparing the sampling distributions of \"Naive (C = 0)\", \"L-Adjusted Regression\", and \"IPCW (1 / P[C=0|A,L])\" against a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-10-answer
+#| echo: true
+#| fig-alt: "Two-panel density plot of 200 Monte Carlo risk difference estimates faceted by Figure 8.3 and Figure 8.4 censoring DAGs, with a dashed vertical line at zero. IPCW centers on zero in both panels, Naive shifts left near -0.05 in both panels, and L-Adjusted Regression centers on zero in Figure 8.3 but shifts far left near -0.094 in Figure 8.4."
+set.seed(1)
+map(1:200, \(rep_id) {
+  n_mc <- 2000
+  a <- rbinom(n_mc, 1, 0.5)
+  u <- rbinom(n_mc, 1, 0.40)
+  y <- rbinom(n_mc, 1, 0.10 + 0.60 * u)
+
+  l_83 <- rbinom(n_mc, 1, 0.10 + 0.75 * u)
+  c_83 <- rbinom(n_mc, 1, plogis(-1.8 + 1.5 * a + 2.0 * l_83))
+  d83 <- data.frame(a = a, l = l_83, c = c_83, y = y)
+  p83 <- ave(1 - d83$c, d83$a, d83$l, FUN = mean)
+  u83 <- d83[d83$c == 0L, ]
+  w83 <- 1 / p83[d83$c == 0L]
+
+  l_84 <- rbinom(n_mc, 1, plogis(-2.2 + 2.0 * a + 2.4 * u))
+  c_84 <- rbinom(n_mc, 1, plogis(-1.6 + 1.2 * a + 2.0 * l_84))
+  d84 <- data.frame(a = a, l = l_84, c = c_84, y = y)
+  p84 <- ave(1 - d84$c, d84$a, d84$l, FUN = mean)
+  u84 <- d84[d84$c == 0L, ]
+  w84 <- 1 / p84[d84$c == 0L]
+
+  data.frame(
+    dag = rep(c("Fig 8.3: U -> L -> C", "Fig 8.4: A -> L <- U -> Y"), each = 3),
+    estimator = rep(c("Naive (C = 0)", "L-Adjusted Regression", "IPCW (1 / P[C=0|A,L])"), 2),
+    est = c(
+      mean(u83$y[u83$a == 1L]) - mean(u83$y[u83$a == 0L]),
+      coef(lm(y ~ a + l, data = u83))[["a"]],
+      coef(lm(y ~ a, data = u83, weights = w83))[["a"]],
+      mean(u84$y[u84$a == 1L]) - mean(u84$y[u84$a == 0L]),
+      coef(lm(y ~ a + l, data = u84))[["a"]],
+      coef(lm(y ~ a, data = u84, weights = w84))[["a"]]
+    )
+  )
+}) |>
+  list_rbind() |>
+  ggplot(aes(x = est, fill = estimator)) +
+  geom_density(alpha = 0.45) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  facet_wrap(~dag)
+```
+
+###
+
+Comparing the two facets visually separates reweighting from conditioning: only the `IPCW (1 / P[C=0|A,L])` density straddles `0` in both structures, while `L-Adjusted Regression` jumps nearly `10` percentage points below zero once treatment influences $L$.
+
+### Exercise 11
+
+Polish that two-panel Monte Carlo density plot into a publication-ready graphic. Apply a clean minimal theme with the legend on top, drop the y-axis completely (removing axis label, tick text, tick marks, and horizontal grid lines), format the x-axis as percentages using **scales**, mark `0%` with a dashed vertical reference line, and add a clear title, a takeaway subtitle citing IPCW's `0%` centering in both DAGs versus `-9.4` percentage points of collider bias for $L$-adjustment under Figure 8.4, and a source caption (`200` replications, `n = 2,000`, `seed = 1`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-11
+#| echo: false
+learnr2::question(
+  "Polish that two-panel Monte Carlo density plot into a publication-ready graphic. Apply a clean minimal theme with the legend on top, drop the y-axis completely (removing axis label, tick text, tick marks, and horizontal grid lines), format the x-axis as percentages using scales, mark 0% with a dashed vertical reference line, and add a clear title, a takeaway subtitle citing IPCW's 0% centering in both DAGs versus -9.4 percentage points of collider bias for L-adjustment under Figure 8.4, and a source caption (200 replications, n = 2,000, seed = 1). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-11-answer
+#| echo: true
+#| fig-alt: "Two-panel density chart comparing IPCW (blue), L-Adjusted Regression (red), and Naive complete-case (gold) risk difference estimates across 200 simulated trials under Figure 8.3 and Figure 8.4, with a dashed vertical line at 0% and no y-axis ticks. IPCW centers on 0% in both panels, whereas L-Adjusted Regression centers on 0% in Figure 8.3 but shifts to -9.4% in Figure 8.4."
+set.seed(1)
+map(1:200, \(rep_id) {
+  n_mc <- 2000
+  a <- rbinom(n_mc, 1, 0.5)
+  u <- rbinom(n_mc, 1, 0.40)
+  y <- rbinom(n_mc, 1, 0.10 + 0.60 * u)
+
+  l_83 <- rbinom(n_mc, 1, 0.10 + 0.75 * u)
+  c_83 <- rbinom(n_mc, 1, plogis(-1.8 + 1.5 * a + 2.0 * l_83))
+  d83 <- data.frame(a = a, l = l_83, c = c_83, y = y)
+  p83 <- ave(1 - d83$c, d83$a, d83$l, FUN = mean)
+  u83 <- d83[d83$c == 0L, ]
+  w83 <- 1 / p83[d83$c == 0L]
+
+  l_84 <- rbinom(n_mc, 1, plogis(-2.2 + 2.0 * a + 2.4 * u))
+  c_84 <- rbinom(n_mc, 1, plogis(-1.6 + 1.2 * a + 2.0 * l_84))
+  d84 <- data.frame(a = a, l = l_84, c = c_84, y = y)
+  p84 <- ave(1 - d84$c, d84$a, d84$l, FUN = mean)
+  u84 <- d84[d84$c == 0L, ]
+  w84 <- 1 / p84[d84$c == 0L]
+
+  data.frame(
+    dag = rep(c("Fig 8.3: U -> L -> C", "Fig 8.4: A -> L <- U -> Y"), each = 3),
+    estimator = rep(c("Naive (C = 0)", "L-Adjusted Regression", "IPCW (1 / P[C=0|A,L])"), 2),
+    est = c(
+      mean(u83$y[u83$a == 1L]) - mean(u83$y[u83$a == 0L]),
+      coef(lm(y ~ a + l, data = u83))[["a"]],
+      coef(lm(y ~ a, data = u83, weights = w83))[["a"]],
+      mean(u84$y[u84$a == 1L]) - mean(u84$y[u84$a == 0L]),
+      coef(lm(y ~ a + l, data = u84))[["a"]],
+      coef(lm(y ~ a, data = u84, weights = w84))[["a"]]
+    )
+  )
+}) |>
+  list_rbind() |>
+  ggplot(aes(x = est, fill = estimator, color = estimator)) +
+  geom_density(alpha = 0.40, linewidth = 0.8) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray25", linewidth = 0.8) +
+  facet_wrap(~dag) +
+  scale_x_continuous(labels = label_percent(accuracy = 1)) +
+  scale_fill_manual(
+    values = c(
+      "IPCW (1 / P[C=0|A,L])" = "#2b6cb0",
+      "L-Adjusted Regression" = "#c53030",
+      "Naive (C = 0)" = "#d69e2e"
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+      "IPCW (1 / P[C=0|A,L])" = "#2b6cb0",
+      "L-Adjusted Regression" = "#c53030",
+      "Naive (C = 0)" = "#d69e2e"
+    )
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  ) +
+  labs(
+    title = "Sampling Distributions Under Differential Loss to Follow-Up",
+    subtitle = "IPCW centers on 0% in both DAGs, whereas L-adjustment induces -9.4 percentage points\nof collider bias when prior treatment affects symptom predictor L (Fig 8.4)",
+    x = "Estimated Risk Difference (True Causal Effect = 0%)",
+    y = NULL,
+    fill = NULL,
+    color = NULL,
+    caption = "Source: Monte Carlo simulation of Chapter 8 censoring DAGs (200 replications, n = 2,000, seed = 1)"
+  )
+```
+
+###
+
+Figure 8.4 foreshadows the longitudinal g-methods of Part III: whenever time-varying covariates are affected by earlier treatment and predict later censoring or treatment, conventional regression stratification introduces collider bias while inverse probability weighting avoids it.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Simulate collider selection bias and IPCW recovery
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: simulating-collider-selection-bias-and-why-stratification-can-fail-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Simulate collider selection bias and IPCW recovery In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+selection-bias $ git log --oneline -3
+4e82a19 (HEAD -> main, origin/main) Simulate collider selection bias and IPCW recovery
+7b14c03 Initial commit
+```
+
+###
+
+Real observational cohorts confront both upstream confounding of treatment $A$ and downstream censoring $C$ before outcome $Y$ is measured, requiring joint inverse probability weights $W^A W^C$.
+
+## Adjusting for differential loss to follow-up in the NHEFS cohort
+
+In the full `1,629`-person National Health and Nutrition Examination Survey Data I Epidemiologic Follow-up Study (`nhefs` from **causaldata**), `1,566` baseline cigarette smokers had measured body weights in both `1971` and `1982`, while `63` participants lacked a `1982` weight measurement (`is.na(wt82_71)`). This section diagnoses differential attrition across smoking cessation, baseline anthropometrics, respiratory illness, and subsequent mortality, distinguishes competing events from censoring, and combines treatment and censoring inverse probability weights ($SW^A \times SW^C$) with sandwich, standardization, and bootstrap inference.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` using `nhefs` that defines binary censoring indicator `cens` (`1` when `wt82_71` is missing, `0` otherwise) and summarizes across `cens`: participant count `n`, share of the `1,629`-person cohort `prop_cohort`, smoking-cessation rate `prop_qsmk`, mean `1971` age `mean_age`, mean `1971` weight `mean_wt71`, and subsequent `1983`–`1992` mortality rate `prop_death_by92` (mean of `death`), sorted by `cens`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd using nhefs that defines binary censoring indicator cens (1 when wt82_71 is missing, 0 otherwise) and summarizes across cens: participant count n, share of the 1,629-person cohort prop_cohort, smoking-cessation rate prop_qsmk, mean 1971 age mean_age, mean 1971 weight mean_wt71, and subsequent 1983-1992 mortality rate prop_death_by92 (mean of death), sorted by cens. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-1-answer
+#| echo: true
+nhefs |>
+  mutate(cens = as.integer(is.na(wt82_71))) |>
+  summarize(
+    n = n(),
+    prop_cohort = n() / nrow(nhefs),
+    prop_qsmk = mean(qsmk),
+    mean_age = mean(age),
+    mean_wt71 = mean(wt71),
+    prop_death_by92 = mean(death),
+    .by = cens
+  ) |>
+  arrange(cens)
+```
+
+###
+
+Although only `63` of `1,629` baseline smokers (`3.87%`) missed the `1982` weight measurement, they were markedly non-random: `39.7%` had quit smoking compared with `25.7%` of uncensored adults, and they entered `6.6` years older (`50.3` vs. `43.7`) and `5.8` kg heavier (`76.6` vs. `70.8` kg). Most strikingly, `42.9%` of those `63` censored individuals died during `1983`–`1992` follow-up (`prop_death_by92`), more than double the `18.6%` mortality among the `1,566` uncensored participants.
+
+### Exercise 2
+
+Examine how loss to follow-up relates to treatment `qsmk` and `1971` medical diagnoses (`chroniccough`, `bronch`, `pepticulcer`, and `infection`). Replace the code in the working chunk to build a four-row summary table across `"1. Continuing smokers (qsmk = 0)"`, `"2. Quitters (qsmk = 1)"`, `"3. Uncensored (cens = 0)"`, and `"4. Censored (cens = 1)"`, reporting `n`, `prop_cens`, `mean_age`, `mean_wt71`, `prop_chroniccough`, `prop_bronch`, `prop_pepticulcer`, and `prop_infection`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-2
+#| echo: false
+learnr2::question(
+  "Examine how loss to follow-up relates to treatment qsmk and 1971 medical diagnoses (chroniccough, bronch, pepticulcer, and infection). Replace the code in the working chunk to build a four-row summary table across \"1. Continuing smokers (qsmk = 0)\", \"2. Quitters (qsmk = 1)\", \"3. Uncensored (cens = 0)\", and \"4. Censored (cens = 1)\", reporting n, prop_cens, mean_age, mean_wt71, prop_chroniccough, prop_bronch, prop_pepticulcer, and prop_infection. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-2-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+bind_rows(
+  nhefs_c |> filter(qsmk == 0) |> mutate(group = "1. Continuing smokers (qsmk = 0)"),
+  nhefs_c |> filter(qsmk == 1) |> mutate(group = "2. Quitters (qsmk = 1)"),
+  nhefs_c |> filter(cens == 0L) |> mutate(group = "3. Uncensored (cens = 0)"),
+  nhefs_c |> filter(cens == 1L) |> mutate(group = "4. Censored (cens = 1)")
+) |>
+  summarize(
+    n = n(),
+    prop_cens = mean(cens),
+    mean_age = mean(age),
+    mean_wt71 = mean(wt71),
+    prop_chroniccough = mean(chroniccough),
+    prop_bronch = mean(bronch),
+    prop_pepticulcer = mean(pepticulcer),
+    prop_infection = mean(infection),
+    .by = group
+  )
+```
+
+###
+
+Quitters experienced nearly twice the censoring rate of continuing smokers (`5.84%` vs. `3.16%`), confirming an open treatment-to-censoring association alongside baseline illness differences. Censored participants carried `2.5` times the prevalence of baseline chronic cough (`12.7%` vs. `5.11%`) and roughly `1.5` times the prevalence of chronic bronchitis or emphysema (`12.7%` vs. `8.37%`), peptic ulcer (`15.9%` vs. `10.2%`), and infection (`22.2%` vs. `14.5%`).
+
+### Exercise 3
+
+Check how `nhefs` handles Chapter 8's distinction between missing-data *censoring* and *competing events* such as death. Cross-tabulate `cens` (`0` vs. `1`) and post-`1982` mortality `death` (`0` vs. `1`) in `nhefs`, summarizing `n`, earliest two-digit death year `min_yrdth`, latest death year `max_yrdth`, `mean_age`, and `mean_wt82_71`, sorted by `cens` and `death`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-3
+#| echo: false
+learnr2::question(
+  "Check how nhefs handles Chapter 8's distinction between missing-data censoring and competing events such as death. Cross-tabulate cens (0 vs. 1) and post-1982 mortality death (0 vs. 1) in nhefs, summarizing n, earliest two-digit death year min_yrdth, latest death year max_yrdth, mean_age, and mean_wt82_71, sorted by cens and death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-3-answer
+#| echo: true
+nhefs |>
+  mutate(cens = as.integer(is.na(wt82_71))) |>
+  summarize(
+    n = n(),
+    min_yrdth = if (all(is.na(yrdth))) NA_real_ else min(yrdth, na.rm = TRUE),
+    max_yrdth = if (all(is.na(yrdth))) NA_real_ else max(yrdth, na.rm = TRUE),
+    mean_age = mean(age),
+    mean_wt82_71 = mean(wt82_71),
+    .by = c(cens, death)
+  ) |>
+  arrange(cens, death)
+```
+
+###
+
+Every recorded death in `nhefs` occurred between `1983` (`min_yrdth = 83`) and `1992` (`max_yrdth = 92`) because smokers who died *before* `1982` experienced a competing event where `1982` weight is undefined—weighting away pre-`1982` deaths would target a non-existent intervention abolishing mortality. Among uncensored `1982` survivors, the `291` who subsequently died in `1983`–`1992` had already lost weight (`mean_wt82_71 = -0.201` kg vs. `+3.29` kg among long-term survivors), confirming that deteriorating health strongly suppresses weight gain while driving nonresponse (`27` of `63` censored adults died by `1992`).
+
+### Exercise 4
+
+Fit a multivariable logistic regression across all `1,629` `nhefs` participants predicting `cens` from `qsmk`, `sex`, `race`, `age` and `age^2`, categorical `education`, `smokeintensity` and `smokeintensity^2`, `smokeyrs` and `smokeyrs^2`, categorical `exercise`, categorical `active`, `wt71` and `wt71^2`, plus `bronch`, `chroniccough`, `pepticulcer`, and `infection`. Tidy the fitted model on the odds-ratio scale with `95%` confidence intervals, drop the intercept, sort by ascending p-value, and display the top `10` rows (`term`, `estimate`, `conf.low`, `conf.high`, `p.value`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-4
+#| echo: false
+learnr2::question(
+  "Fit a multivariable logistic regression across all 1,629 nhefs participants predicting cens from qsmk, sex, race, age and age^2, categorical education, smokeintensity and smokeintensity^2, smokeyrs and smokeyrs^2, categorical exercise, categorical active, wt71 and wt71^2, plus bronch, chroniccough, pepticulcer, and infection. Tidy the fitted model on the odds-ratio scale with 95% confidence intervals, drop the intercept, sort by ascending p-value, and display the top 10 rows (term, estimate, conf.low, conf.high, p.value). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-4-answer
+#| echo: true
+nhefs |>
+  mutate(cens = as.integer(is.na(wt82_71))) |>
+  glm(
+    cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2) +
+      bronch + chroniccough + pepticulcer + infection,
+    family = binomial(),
+    data = _
+  ) |>
+  tidy(exponentiate = TRUE, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  arrange(p.value) |>
+  select(term, estimate, conf.low, conf.high, p.value) |>
+  slice_head(n = 10)
+```
+
+###
+
+Quadratic `wt71^2` (`p = 0.00574`) and `age^2` (`p = 0.00951`), moderate recreational exercise (`factor(exercise)1` odds ratio `0.359`, `95%` CI `[0.165, 0.774]`), and smoking cessation `qsmk` (`OR = 1.71`, `[0.960, 2.99]`, `p = 0.0639`) emerge as the sharpest independent predictors of missing `1982` weight. Both U-shaped anthropometric extremes and quitting smoking elevate dropout odds even after controlling for respiratory and infectious history.
+
+### Exercise 5
+
+Check the **positivity condition** ($\Pr[C = 0 \mid A, L] > 0$) and construct unstabilized and stabilized inverse probability of censoring weights on `nhefs`. Fit the Chapter 12 standard censoring denominator logistic model (`cens` on `qsmk`, `sex`, `race`, `age` + `age^2`, categorical `education`, `smokeintensity` + `smokeintensity^2`, `smokeyrs` + `smokeyrs^2`, categorical `exercise`, categorical `active`, and `wt71` + `wt71^2`) and numerator model (`cens` on `qsmk`) across all `1,629` participants, filter to the `1,566` uncensored individuals (`cens == 0`), and summarize `min`, `median`, `mean`, `max`, and `sum` for `"Pr[C = 0 | A, L]"`, `"Unstabilized W^C"` (`1 / p_uncens`), and `"Stabilized SW^C"` (`p_uncens_num / p_uncens`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-5
+#| echo: false
+learnr2::question(
+  "Check the positivity condition (Pr[C = 0 | A, L] > 0) and construct unstabilized and stabilized inverse probability of censoring weights on nhefs. Fit the Chapter 12 standard censoring denominator logistic model (cens on qsmk, sex, race, age + age^2, categorical education, smokeintensity + smokeintensity^2, smokeyrs + smokeyrs^2, categorical exercise, categorical active, and wt71 + wt71^2) and numerator model (cens on qsmk) across all 1,629 participants, filter to the 1,566 uncensored individuals (cens == 0), and summarize min, median, mean, max, and sum for \"Pr[C = 0 | A, L]\", \"Unstabilized W^C\" (1 / p_uncens), and \"Stabilized SW^C\" (p_uncens_num / p_uncens). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-5-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_ipcw <- nhefs_c |>
+  mutate(
+    p_uncens = 1 - fitted(fit_c_den),
+    p_uncens_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_uncens,
+    sw_c = p_uncens_num / p_uncens
+  ) |>
+  filter(cens == 0L)
+
+tibble(
+  quantity = c("Pr[C = 0 | A, L]", "Unstabilized W^C", "Stabilized SW^C"),
+  min = c(min(nhefs_ipcw$p_uncens), min(nhefs_ipcw$w_c), min(nhefs_ipcw$sw_c)),
+  median = c(median(nhefs_ipcw$p_uncens), median(nhefs_ipcw$w_c), median(nhefs_ipcw$sw_c)),
+  mean = c(mean(nhefs_ipcw$p_uncens), mean(nhefs_ipcw$w_c), mean(nhefs_ipcw$sw_c)),
+  max = c(max(nhefs_ipcw$p_uncens), max(nhefs_ipcw$w_c), max(nhefs_ipcw$sw_c)),
+  sum = c(sum(nhefs_ipcw$p_uncens), sum(nhefs_ipcw$w_c), sum(nhefs_ipcw$sw_c))
+)
+```
+
+###
+
+Estimated uncensored probabilities stay well away from zero (`min = 0.548`, `median = 0.978`), satisfying censoring positivity without any extreme weights (`max = 1.82` for `W^C` and `1.72` for `SW^C`). Notice that `Unstabilized W^C` sums to `1,627`—reconstituting the `1,629`-person baseline cohort from the `1,566` uncensored adults—whereas `Stabilized SW^C` centers on `0.999` and preserves the observed uncensored sample size (`sum = 1,564`).
+
+### Exercise 6
+
+Because `nhefs` is observational, valid estimation of $\text{E}[Y^{a=1, c=0}] - \text{E}[Y^{a=0, c=0}]$ requires the product weight $W^{A,C} = W^A W^C$ (or stabilized $SW^{A,C} = SW^A SW^C$) to remove confounding and selection bias simultaneously. Fit the treatment denominator logistic model (`qsmk` on those same baseline covariates `L`) and intercept-only numerator model (`qsmk ~ 1`) across all `1,629` participants, compute `w_a`, `w_c`, `w_ac = w_a * w_c`, `sw_a`, `sw_c`, and `sw_ac = sw_a * sw_c` among the `1,566` uncensored individuals, and summarize `mean`, `sd`, `min`, `max`, and `sum` for each of the six weights. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-6
+#| echo: false
+learnr2::question(
+  "Because nhefs is observational, valid estimation of E[Y^(a=1, c=0)] - E[Y^(a=0, c=0)] requires the product weight W^(A,C) = W^A W^C (or stabilized SW^(A,C) = SW^A SW^C) to remove confounding and selection bias simultaneously. Fit the treatment denominator logistic model (qsmk on those same baseline covariates L) and intercept-only numerator model (qsmk ~ 1) across all 1,629 participants, compute w_a, w_c, w_ac = w_a * w_c, sw_a, sw_c, and sw_ac = sw_a * sw_c among the 1,566 uncensored individuals, and summarize mean, sd, min, max, and sum for each of the six weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-6-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    w_a = 1 / p_a_obs,
+    sw_a = p_a_num / p_a_obs,
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_c0,
+    sw_c = p_c0_num / p_c0,
+    w_ac = w_a * w_c,
+    sw_ac = sw_a * sw_c
+  ) |>
+  filter(cens == 0L) |>
+  select(w_a, w_c, w_ac, sw_a, sw_c, sw_ac) |>
+  pivot_longer(everything(), names_to = "weight_type", values_to = "val") |>
+  summarize(
+    mean = mean(val),
+    sd = sd(val),
+    min = min(val),
+    max = max(val),
+    sum = sum(val),
+    .by = weight_type
+  )
+```
+
+###
+
+Unstabilized joint weights `w_ac` average `2.07` (`range = [1.07, 16.5]`) and sum to `3,239`—approximately twice `1,629`, representing one uncensored copy of the full cohort under quitting and one under continued smoking. Stabilized joint weights `sw_ac` keep `mean = 0.996` and shrink dispersion more than fivefold (`sd = 0.282` vs. `1.49`, `max = 4.09`).
+
+### Exercise 7
+
+Verify directly what each component of the joint weight accomplishes on `nhefs`. Compare overall `mean_age`, `mean_wt71`, `prop_qsmk`, quitter-minus-continuing age difference `age_diff_qsmk`, and baseline weight difference `wt71_diff_qsmk` across four samples: `"1. Full baseline cohort (N = 1,629)"`, `"2. Unweighted uncensored (n = 1,566)"`, `"3. W^C-weighted uncensored"`, and `"4. Joint SW^A x SW^C pseudo-population"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-7
+#| echo: false
+learnr2::question(
+  "Verify directly what each component of the joint weight accomplishes on nhefs. Compare overall mean_age, mean_wt71, prop_qsmk, quitter-minus-continuing age difference age_diff_qsmk, and baseline weight difference wt71_diff_qsmk across four samples: \"1. Full baseline cohort (N = 1,629)\", \"2. Unweighted uncensored (n = 1,566)\", \"3. W^C-weighted uncensored\", and \"4. Joint SW^A x SW^C pseudo-population\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-7-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a = p_a_num / p_a_obs,
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_c0,
+    sw_ac = sw_a * (p_c0_num / p_c0)
+  ) |>
+  filter(cens == 0L)
+
+bind_rows(
+  nhefs_c |>
+    summarize(
+      sample = "1. Full baseline cohort (N = 1,629)",
+      mean_age = mean(age),
+      mean_wt71 = mean(wt71),
+      prop_qsmk = mean(qsmk),
+      age_diff_qsmk = mean(age[qsmk == 1]) - mean(age[qsmk == 0]),
+      wt71_diff_qsmk = mean(wt71[qsmk == 1]) - mean(wt71[qsmk == 0])
+    ),
+  nhefs_joint |>
+    summarize(
+      sample = "2. Unweighted uncensored (n = 1,566)",
+      mean_age = mean(age),
+      mean_wt71 = mean(wt71),
+      prop_qsmk = mean(qsmk),
+      age_diff_qsmk = mean(age[qsmk == 1]) - mean(age[qsmk == 0]),
+      wt71_diff_qsmk = mean(wt71[qsmk == 1]) - mean(wt71[qsmk == 0])
+    ),
+  nhefs_joint |>
+    summarize(
+      sample = "3. W^C-weighted uncensored",
+      mean_age = weighted.mean(age, w_c),
+      mean_wt71 = weighted.mean(wt71, w_c),
+      prop_qsmk = weighted.mean(qsmk, w_c),
+      age_diff_qsmk = weighted.mean(age[qsmk == 1], w_c[qsmk == 1]) -
+        weighted.mean(age[qsmk == 0], w_c[qsmk == 0]),
+      wt71_diff_qsmk = weighted.mean(wt71[qsmk == 1], w_c[qsmk == 1]) -
+        weighted.mean(wt71[qsmk == 0], w_c[qsmk == 0])
+    ),
+  nhefs_joint |>
+    summarize(
+      sample = "4. Joint SW^A x SW^C pseudo-population",
+      mean_age = weighted.mean(age, sw_ac),
+      mean_wt71 = weighted.mean(wt71, sw_ac),
+      prop_qsmk = weighted.mean(qsmk, sw_ac),
+      age_diff_qsmk = weighted.mean(age[qsmk == 1], sw_ac[qsmk == 1]) -
+        weighted.mean(age[qsmk == 0], sw_ac[qsmk == 0]),
+      wt71_diff_qsmk = weighted.mean(wt71[qsmk == 1], sw_ac[qsmk == 1]) -
+        weighted.mean(wt71[qsmk == 0], sw_ac[qsmk == 0])
+    )
+)
+```
+
+###
+
+Applying `W^C` alone pulls uncensored `mean_age` (`43.7` to `43.9`), `mean_wt71` (`70.8` to `71.0`), and `prop_qsmk` (`0.257` to `0.262`) right back to the `1,629`-person baseline cohort, while leaving baseline confounding untouched (`age_diff_qsmk = 3.62` years). Multiplying by `SW^A` simultaneously eliminates treatment-group imbalance (`age_diff_qsmk = -0.122` years, `wt71_diff_qsmk = -0.153` kg).
+
+### Exercise 8
+
+Estimate the causal effect of quitting smoking (`qsmk`) on `11`-year weight change (`wt82_71`) across five weighted generalized estimating equation specifications clustered by `seqn` via **geepack**: (1) `"1. Unadjusted complete-case (C = 0)"`, (2) `"2. IPCW only (W^C, ignores confounding)"`, (3) `"3. Complete-case IPW (SW^A, n = 1,566)"` (propensity model fit only on the `1,566` complete cases), (4) `"4. Joint IPW x IPCW (SW^A x SW^C)"`, and (5) `"5. Joint IPW x IPCW (+ health conditions)"` (adding `bronch`, `chroniccough`, `pepticulcer`, and `infection` to the censoring denominator model), displaying `estimator`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-8
+#| echo: false
+learnr2::question(
+  "Estimate the causal effect of quitting smoking (qsmk) on 11-year weight change (wt82_71) across five weighted generalized estimating equation specifications clustered by seqn via geepack: (1) \"1. Unadjusted complete-case (C = 0)\", (2) \"2. IPCW only (W^C, ignores confounding)\", (3) \"3. Complete-case IPW (SW^A, n = 1,566)\" (propensity model fit only on the 1,566 complete cases), (4) \"4. Joint IPW x IPCW (SW^A x SW^C)\", and (5) \"5. Joint IPW x IPCW (+ health conditions)\" (adding bronch, chroniccough, pepticulcer, and infection to the censoring denominator model), displaying estimator, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-8-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_h <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2) +
+    bronch + chroniccough + pepticulcer + infection,
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a = p_a_num / p_a_obs,
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_h = 1 - fitted(fit_c_h),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_c0,
+    sw_ac = sw_a * (p_c0_num / p_c0),
+    sw_ac_h = sw_a * (p_c0_num / p_c0_h)
+  ) |>
+  filter(cens == 0L)
+
+fit_a_cc <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_joint
+)
+nhefs_joint <- nhefs_joint |>
+  mutate(
+    p_a_cc = if_else(qsmk == 1, fitted(fit_a_cc), 1 - fitted(fit_a_cc)),
+    p_num_cc = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a_cc = p_num_cc / p_a_cc
+  )
+
+list(
+  `1. Unadjusted complete-case (C = 0)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, id = seqn),
+  `2. IPCW only (W^C, ignores confounding)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = w_c, id = seqn),
+  `3. Complete-case IPW (SW^A, n = 1,566)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_a_cc, id = seqn),
+  `4. Joint IPW x IPCW (SW^A x SW^C)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn),
+  `5. Joint IPW x IPCW (+ health conditions)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac_h, id = seqn)
+) |>
+  imap(\(m, nm) {
+    tidy(m, conf.int = TRUE) |>
+      filter(term == "qsmk") |>
+      transmute(estimator = nm, estimate, std.error, conf.low, conf.high)
+  }) |>
+  list_rbind()
+```
+
+###
+
+Weighting for censoring alone (`2.45` kg, `95%` CI `[1.47, 3.43]`) leaves heavy baseline confounding unadjusted (`2.54` kg unadjusted), while complete-case IPW (`3.44` kg, `[2.41, 4.47]`) removes confounding among the `1,566` responders. Adding IPCW lifts the full-cohort estimate to `3.50` kg (`[2.47, 4.53]`, `SE = 0.526`)—unchanged at `3.50` kg when baseline respiratory and GI diagnoses are added—because `3.9%` attrition induces only `+0.06` kg of additional downward selection bias.
+
+### Exercise 9
+
+Test Chapter 8's equivalence between IP weighting and **standardization** when baseline $L$ blocks all backdoor paths for both $A$ and $C$. Fit a linear outcome model on the `1,566` uncensored individuals predicting `wt82_71` from `qsmk * smokeintensity` plus `sex`, `race`, `age` + `age^2`, categorical `education`, `smokeintensity^2`, `smokeyrs` + `smokeyrs^2`, categorical `exercise`, categorical `active`, and `wt71` + `wt71^2`, then use **marginaleffects** to compare standardized average counterfactual contrasts across `"1. Standardized to uncensored (n = 1,566)"`, `"2. Standardized to full cohort (N = 1,629)"`, and `"3. Joint IPW x IPCW (SW^A x SW^C)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-9
+#| echo: false
+learnr2::question(
+  "Test Chapter 8's equivalence between IP weighting and standardization when baseline L blocks all backdoor paths for both A and C. Fit a linear outcome model on the 1,566 uncensored individuals predicting wt82_71 from qsmk * smokeintensity plus sex, race, age + age^2, categorical education, smokeintensity^2, smokeyrs + smokeyrs^2, categorical exercise, categorical active, and wt71 + wt71^2, then use marginaleffects to compare standardized average counterfactual contrasts across \"1. Standardized to uncensored (n = 1,566)\", \"2. Standardized to full cohort (N = 1,629)\", and \"3. Joint IPW x IPCW (SW^A x SW^C)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-9-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_ac = (p_a_num / p_a_obs) * ((1 - fitted(fit_c_num)) / (1 - fitted(fit_c_den)))
+  ) |>
+  filter(cens == 0L)
+
+fit_out <- lm(
+  wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+    factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_joint
+)
+
+bind_rows(
+  avg_comparisons(fit_out, variables = "qsmk", newdata = nhefs_joint) |>
+    as_tibble() |>
+    transmute(
+      target = "1. Standardized to uncensored (n = 1,566)",
+      estimate, std.error, conf.low, conf.high
+    ),
+  avg_comparisons(fit_out, variables = "qsmk", newdata = nhefs_c) |>
+    as_tibble() |>
+    transmute(
+      target = "2. Standardized to full cohort (N = 1,629)",
+      estimate, std.error, conf.low, conf.high
+    ),
+  tidy(geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn), conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(
+      target = "3. Joint IPW x IPCW (SW^A x SW^C)",
+      estimate, std.error, conf.low, conf.high
+    )
+)
+```
+
+###
+
+Predicting $\widehat{\text{E}}[Y \mid A = 1, C = 0, L] - \widehat{\text{E}}[Y \mid A = 0, C = 0, L]$ for all `1,629` baseline participants—including the `63` censored smokers whose baseline `L` was recorded in `1971`—yields `3.52` kg (`95%` CI `[2.66, 4.38]`, `SE = 0.440`), matching joint `SW^A x SW^C` (`3.50` kg, `[2.47, 4.53]`) to within `0.02` kg. Standardization works here because baseline `L` precedes `qsmk` (Figure 8.3 rather than Figure 8.4), whereas IPCW remains essential whenever post-treatment covariates drive censoring.
+
+### Exercise 10
+
+Sandwich GEE standard errors treat estimated weights as fixed constants, whereas re-estimating first-stage nuisance models inside a nonparametric bootstrap accounts for weight-estimation variance. Set `set.seed(1)` and use **boot** (`R = 200` resamples of all `1,629` rows in `nhefs`) to refit both the propensity model and the censoring model inside every bootstrap replicate before computing the `SW^A x SW^C`-weighted contrast, comparing `estimate`, `std_error`, `conf_low`, and `conf_high` (using `2.5%` and `97.5%` bootstrap percentiles) against `"1. Sandwich GEE (weights fixed)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-10
+#| echo: false
+learnr2::question(
+  "Sandwich GEE standard errors treat estimated weights as fixed constants, whereas re-estimating first-stage nuisance models inside a nonparametric bootstrap accounts for weight-estimation variance. Set set.seed(1) and use boot (R = 200 resamples of all 1,629 rows in nhefs) to refit both the propensity model and the censoring model inside every bootstrap replicate before computing the SW^A x SW^C-weighted contrast, comparing estimate, std_error, conf_low, and conf_high (using 2.5% and 97.5% bootstrap percentiles) against \"1. Sandwich GEE (weights fixed)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-10-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_ac = (p_a_num / p_a_obs) * ((1 - fitted(fit_c_num)) / (1 - fitted(fit_c_den)))
+  ) |>
+  filter(cens == 0L)
+
+gee_4 <- tidy(geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn), conf.int = TRUE) |>
+  filter(term == "qsmk")
+
+set.seed(1)
+boot_ipcw <- boot(
+  data = nhefs_c,
+  statistic = \(dat, idx) {
+    d_b <- dat[idx, ]
+    fa <- glm(
+      qsmk ~ sex + race + age + I(age^2) + factor(education) +
+        smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+        factor(exercise) + factor(active) + wt71 + I(wt71^2),
+      family = binomial(),
+      data = d_b
+    )
+    fc <- glm(
+      cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+        smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+        factor(exercise) + factor(active) + wt71 + I(wt71^2),
+      family = binomial(),
+      data = d_b
+    )
+    pa <- ifelse(d_b$qsmk == 1, fitted(fa), 1 - fitted(fa))
+    pa_num <- ifelse(d_b$qsmk == 1, mean(d_b$qsmk), 1 - mean(d_b$qsmk))
+    pc0 <- 1 - fitted(fc)
+    pc0_num <- ifelse(
+      d_b$qsmk == 1,
+      mean(1 - d_b$cens[d_b$qsmk == 1]),
+      mean(1 - d_b$cens[d_b$qsmk == 0])
+    )
+    u <- d_b$cens == 0L
+    sw <- (pa_num[u] / pa[u]) * (pc0_num[u] / pc0[u])
+    coef(lm(wt82_71 ~ qsmk, data = d_b[u, ], weights = sw))[["qsmk"]]
+  },
+  R = 200
+)
+
+boot_ci <- quantile(boot_ipcw$t[, 1], c(0.025, 0.975))
+
+tibble(
+  inference = c("1. Sandwich GEE (weights fixed)", "2. Two-stage bootstrap (R = 200)"),
+  estimate = c(gee_4$estimate, boot_ipcw$t0),
+  std_error = c(gee_4$std.error, sd(boot_ipcw$t[, 1])),
+  conf_low = c(gee_4$conf.low, boot_ci[[1]]),
+  conf_high = c(gee_4$conf.high, boot_ci[[2]])
+)
+```
+
+###
+
+Refitting both first-stage logistic regressions across `200` resamples yields a smaller standard error (`0.477` vs. `0.526`) and tighter `95%` interval (`[2.51, 4.31]` vs. `[2.47, 4.53]`) around `3.50` kg. As James Robins, Steven Mark, and Whitney Newey (`1992`) proved, estimating inverse probability weights from sample frequencies projects out chance covariate imbalances, making naive fixed-weight sandwich intervals valid yet conservative.
+
+### Exercise 11
+
+Test sensitivity to weight stabilization and truncation across the `1,566` uncensored NHEFS participants. Compare three **geepack** models (`id = seqn`) of `wt82_71` on `qsmk`—`"1. Unstabilized W^A x W^C"`, `"2. Stabilized SW^A x SW^C"`, and `"3. Truncated SW^A x SW^C (99th pct)"` (capping `sw_ac` at its `99th` percentile)—reporting `specification`, `max_weight`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-11
+#| echo: false
+learnr2::question(
+  "Test sensitivity to weight stabilization and truncation across the 1,566 uncensored NHEFS participants. Compare three geepack models (id = seqn) of wt82_71 on qsmk—\"1. Unstabilized W^A x W^C\", \"2. Stabilized SW^A x SW^C\", and \"3. Truncated SW^A x SW^C (99th pct)\" (capping sw_ac at its 99th percentile)—reporting specification, max_weight, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-11-answer
+#| echo: true
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_ac = (1 / p_a_obs) * (1 / p_c0),
+    sw_ac = (p_a_num / p_a_obs) * (p_c0_num / p_c0)
+  ) |>
+  filter(cens == 0L) |>
+  mutate(sw_ac_trunc99 = pmin(sw_ac, quantile(sw_ac, 0.99)))
+
+list(
+  `1. Unstabilized W^A x W^C` = list(
+    m = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = w_ac, id = seqn),
+    max_w = max(nhefs_joint$w_ac)
+  ),
+  `2. Stabilized SW^A x SW^C` = list(
+    m = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn),
+    max_w = max(nhefs_joint$sw_ac)
+  ),
+  `3. Truncated SW^A x SW^C (99th pct)` = list(
+    m = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac_trunc99, id = seqn),
+    max_w = max(nhefs_joint$sw_ac_trunc99)
+  )
+) |>
+  imap(\(obj, nm) {
+    tidy(obj$m, conf.int = TRUE) |>
+      filter(term == "qsmk") |>
+      transmute(
+        specification = nm,
+        max_weight = obj$max_w,
+        estimate, std.error, conf.low, conf.high
+      )
+  }) |>
+  list_rbind()
+```
+
+###
+
+Because a two-parameter linear model for binary `qsmk` is saturated, rescaling each arm's weights by constant $\Pr[A] \Pr[C = 0 \mid A]$ leaves `Unstabilized W^A x W^C` (`max_weight = 16.5`) and `Stabilized SW^A x SW^C` (`max_weight = 4.09`) numerically identical (`3.50` kg, `SE = 0.526`). Capping the top `1%` of stabilized weights at `1.94` trims `std.error` to `0.505` (`[2.50, 4.48]`) while moving the point estimate by just `-0.01` kg (`3.49` kg).
+
+### Exercise 12
+
+Build a rough horizontal point-and-interval chart comparing six NHEFS `11`-year weight-gain estimates and their `95%` confidence intervals—`"1. Unadjusted complete-case (C = 0)"`, `"2. IPCW only (W^C, ignores confounding)"`, `"3. Complete-case IPW (SW^A, n = 1,566)"`, `"4. Joint IPW x IPCW (SW^A x SW^C)"`, `"5. Joint IPW x IPCW (+ health conditions)"`, and `"6. Full-cohort standardization (N = 1,629)"`—ordered top to bottom with a dashed vertical reference line at the unadjusted estimate (`2.54` kg). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-12
+#| echo: false
+learnr2::question(
+  "Build a rough horizontal point-and-interval chart comparing six NHEFS 11-year weight-gain estimates and their 95% confidence intervals—\"1. Unadjusted complete-case (C = 0)\", \"2. IPCW only (W^C, ignores confounding)\", \"3. Complete-case IPW (SW^A, n = 1,566)\", \"4. Joint IPW x IPCW (SW^A x SW^C)\", \"5. Joint IPW x IPCW (+ health conditions)\", and \"6. Full-cohort standardization (N = 1,629)\"—ordered top to bottom with a dashed vertical reference line at the unadjusted estimate (2.54 kg). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-12-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of six NHEFS smoking-cessation weight-gain estimates with 95% confidence intervals and a dashed vertical line at 2.54 kg. Unadjusted (2.54 kg) and IPCW-only (2.45 kg) sit near the dashed line, whereas Complete-case IPW (3.44 kg), Joint IPW x IPCW (3.50 kg), Joint IPW x IPCW with health conditions (3.50 kg), and Full-cohort standardization (3.52 kg) cluster tightly around 3.5 kg."
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_h <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2) +
+    bronch + chroniccough + pepticulcer + infection,
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a = p_a_num / p_a_obs,
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_h = 1 - fitted(fit_c_h),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_c0,
+    sw_ac = sw_a * (p_c0_num / p_c0),
+    sw_ac_h = sw_a * (p_c0_num / p_c0_h)
+  ) |>
+  filter(cens == 0L)
+
+fit_a_cc <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_joint
+)
+nhefs_joint <- nhefs_joint |>
+  mutate(
+    p_a_cc = if_else(qsmk == 1, fitted(fit_a_cc), 1 - fitted(fit_a_cc)),
+    p_num_cc = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a_cc = p_num_cc / p_a_cc
+  )
+
+fit_out <- lm(
+  wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+    factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_joint
+)
+
+bind_rows(
+  list(
+    `1. Unadjusted complete-case (C = 0)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, id = seqn),
+    `2. IPCW only (W^C, ignores confounding)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = w_c, id = seqn),
+    `3. Complete-case IPW (SW^A, n = 1,566)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_a_cc, id = seqn),
+    `4. Joint IPW x IPCW (SW^A x SW^C)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn),
+    `5. Joint IPW x IPCW (+ health conditions)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac_h, id = seqn)
+  ) |>
+    imap(\(m, nm) {
+      tidy(m, conf.int = TRUE) |>
+        filter(term == "qsmk") |>
+        transmute(estimator = nm, estimate, conf.low, conf.high)
+    }) |>
+    list_rbind(),
+  avg_comparisons(fit_out, variables = "qsmk", newdata = nhefs_c) |>
+    as_tibble() |>
+    transmute(
+      estimator = "6. Full-cohort standardization (N = 1,629)",
+      estimate, conf.low, conf.high
+    )
+) |>
+  ggplot(aes(x = estimate, y = fct_rev(estimator), xmin = conf.low, xmax = conf.high)) +
+  geom_pointrange() +
+  geom_vline(xintercept = 2.54, linetype = "dashed")
+```
+
+###
+
+Plotting all six intervals together makes the bias decomposition immediate: confounding accounts for the `+0.90` kg jump from `2.54` kg to `3.44` kg, while differential censoring adds another `+0.06` to `+0.08` kg up to `3.50`–`3.52` kg.
+
+### Exercise 13
+
+Polish that six-estimator comparison into a publication-ready graphic. Color-code each row by bias-adjustment category (`"Neither bias"`, `"Selection bias only"`, `"Confounding only"`, and `"Confounding + Selection"`), format x-axis tick labels with `" kg"` suffixes via **scales**, apply a clean minimal theme with the legend on top, drop the y-axis title, and add a declarative title, a takeaway subtitle citing `3.50`–`3.52` kg under joint adjustment versus `3.44` kg complete-case IPW and `2.54` kg unadjusted, and a source caption (`NHEFS, 1971–1982, N = 1,629 baseline smokers, 1,566 uncensored, 63 censored`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-13
+#| echo: false
+learnr2::question(
+  "Polish that six-estimator comparison into a publication-ready graphic. Color-code each row by bias-adjustment category (\"Neither bias\", \"Selection bias only\", \"Confounding only\", and \"Confounding + Selection\"), format x-axis tick labels with \" kg\" suffixes via scales, apply a clean minimal theme with the legend on top, drop the y-axis title, and add a declarative title, a takeaway subtitle citing 3.50-3.52 kg under joint adjustment versus 3.44 kg complete-case IPW and 2.54 kg unadjusted, and a source caption (NHEFS, 1971-1982, N = 1,629 baseline smokers, 1,566 uncensored, 63 censored). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adjusting-for-differential-loss-to-follow-up-in-the-nhefs-cohort-13-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of six NHEFS 11-year weight-gain estimates color-coded by bias adjustment category, with x-axis ticks in kilograms and a dashed vertical line at 2.54 kg. Joint IPW x IPCW and full-cohort standardization (red) estimate 3.50 to 3.52 kg, compared with 3.44 kg for complete-case IPW (blue), 2.45 kg for IPCW only (gold), and 2.54 kg unadjusted (gray)."
+nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82_71)))
+
+fit_a_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_den <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_h <- glm(
+  cens ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2) +
+    bronch + chroniccough + pepticulcer + infection,
+  family = binomial(),
+  data = nhefs_c
+)
+fit_c_num <- glm(cens ~ qsmk, family = binomial(), data = nhefs_c)
+
+nhefs_joint <- nhefs_c |>
+  mutate(
+    p_a_obs = if_else(qsmk == 1, fitted(fit_a_den), 1 - fitted(fit_a_den)),
+    p_a_num = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a = p_a_num / p_a_obs,
+    p_c0 = 1 - fitted(fit_c_den),
+    p_c0_h = 1 - fitted(fit_c_h),
+    p_c0_num = 1 - fitted(fit_c_num),
+    w_c = 1 / p_c0,
+    sw_ac = sw_a * (p_c0_num / p_c0),
+    sw_ac_h = sw_a * (p_c0_num / p_c0_h)
+  ) |>
+  filter(cens == 0L)
+
+fit_a_cc <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_joint
+)
+nhefs_joint <- nhefs_joint |>
+  mutate(
+    p_a_cc = if_else(qsmk == 1, fitted(fit_a_cc), 1 - fitted(fit_a_cc)),
+    p_num_cc = if_else(qsmk == 1, mean(qsmk), 1 - mean(qsmk)),
+    sw_a_cc = p_num_cc / p_a_cc
+  )
+
+fit_out <- lm(
+  wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+    factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_joint
+)
+
+bind_rows(
+  list(
+    `1. Unadjusted complete-case (C = 0)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, id = seqn),
+    `2. IPCW only (W^C, ignores confounding)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = w_c, id = seqn),
+    `3. Complete-case IPW (SW^A, n = 1,566)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_a_cc, id = seqn),
+    `4. Joint IPW x IPCW (SW^A x SW^C)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac, id = seqn),
+    `5. Joint IPW x IPCW (+ health conditions)` = geeglm(wt82_71 ~ qsmk, data = nhefs_joint, weights = sw_ac_h, id = seqn)
+  ) |>
+    imap(\(m, nm) {
+      tidy(m, conf.int = TRUE) |>
+        filter(term == "qsmk") |>
+        transmute(estimator = nm, estimate, conf.low, conf.high)
+    }) |>
+    list_rbind(),
+  avg_comparisons(fit_out, variables = "qsmk", newdata = nhefs_c) |>
+    as_tibble() |>
+    transmute(
+      estimator = "6. Full-cohort standardization (N = 1,629)",
+      estimate, conf.low, conf.high
+    )
+) |>
+  mutate(
+    bias_adjusted = c(
+      "Neither bias",
+      "Selection bias only",
+      "Confounding only",
+      "Confounding + Selection",
+      "Confounding + Selection",
+      "Confounding + Selection"
+    )
+  ) |>
+  ggplot(aes(
+    x = estimate,
+    y = fct_rev(estimator),
+    xmin = conf.low,
+    xmax = conf.high,
+    color = bias_adjusted
+  )) +
+  geom_vline(xintercept = 2.540581, linetype = "dashed", color = "gray45", linewidth = 0.7) +
+  geom_pointrange(linewidth = 0.85, size = 0.55) +
+  scale_x_continuous(labels = label_number(suffix = " kg")) +
+  scale_color_manual(
+    values = c(
+      "Neither bias" = "#718096",
+      "Selection bias only" = "#d69e2e",
+      "Confounding only" = "#2b6cb0",
+      "Confounding + Selection" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    panel.grid.minor = element_blank()
+  ) +
+  labs(
+    title = "Estimated 11-Year Weight Gain From Smoking Cessation Across Adjustment Strategies",
+    subtitle = "Joint IPW x IPCW and full-cohort standardization estimate 3.50-3.52 kg\nversus 3.44 kg under complete-case IPW and 2.54 kg unadjusted",
+    x = "Estimated Causal Effect on 1971-1982 Weight Change",
+    y = NULL,
+    color = "Adjustment Target",
+    caption = "Source: NHEFS (1971-1982, N = 1,629 baseline smokers, 1,566 uncensored, 63 censored)"
+  )
+```
+
+###
+
+Whenever missingness or loss to follow-up occurs in an empirical cohort, checking whether predictors of censoring overlap with treatment and health outcomes—and reporting joint $SW^A \times SW^C$ alongside complete-case estimates—documents whether attrition materially alters substantive conclusions.
+
+## Summary
+
+This tutorial covered Chapter 8: Selection Bias from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how restricting an analysis to collider strata—whether driven directly by treatment and outcome or by their upstream causes—induces selection bias even in randomized experiments under the null, why covariate stratification fails when prior treatment affects predictors of dropout, and how inverse probability of censoring weights recover full-cohort effects in the NHEFS study.
+
+For foundational papers behind these graphical definitions and survival critiques, see Miguel A. Hernán, Sonia Hernández-Díaz, and James M. Robins's `2004` *Epidemiology* article [*A Structural Approach to Selection Bias*](https://doi.org/10.1097/01.ede.0000135174.63482.43) and Miguel A. Hernán's `2010` *Epidemiology* article [*The Hazards of Hazard Ratios*](https://doi.org/10.1097/EDE.0b013e3181c1ea43).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/selection-bias/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto report pairs `200`-trial Monte Carlo evidence showing why $L$-stratification induces `-9.4` percentage points of collider bias under Figure 8.4 while IPCW recovers `0%` with joint $SW^A \times SW^C$ and g-computation estimates (`3.50`–`3.52` kg) across all `1,629` NHEFS baseline smokers.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/selection-bias/`.
+
+###
+
+The next tutorial, "Measurement Bias and Noncausal Diagrams," examines how nondifferential and differential misclassification or measurement error of treatment, confounders, and outcomes distort causal estimates even when confounding and selection bias are absent.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "selection-bias")
+```

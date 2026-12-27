@@ -1,0 +1,1494 @@
+---
+title: "Standardization and the Parametric G-Formula"
+subtitle: "Outcome modeling, clone-and-predict standardization, bootstrap intervals, and doubly robust comparison on NHEFS."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(boot)
+library(marginaleffects)
+library(geepack)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 13: Standardization and the Parametric G-Formula" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to estimate average causal effects in high-dimensional observational cohorts using parametric outcome regressions, three-block clone-and-predict standardization, nonparametric bootstrap intervals, and doubly robust combinations with inverse probability weighting.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `standardization-g-formula`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Standardization and the Parametric G-Formula"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named standardization-g-formula. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Standardization and the Parametric G-Formula\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Observational investigators typically choose between modeling treatment assignment (inverse probability weighting) and modeling conditional outcomes (standardization) to adjust for baseline confounders $L$. Both approaches target the exact same uncensored counterfactual contrast $E[Y^{a=1}] - E[Y^{a=0}]$ under conditional exchangeability, positivity, and consistency, yet rely on distinct parametric assumptions when $L$ has many dimensions.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[broom](https://broom.tidymodels.org/)**, **[boot](https://cran.r-project.org/package=boot)**, **[marginaleffects](https://marginaleffects.com/)**, **[geepack](https://cran.r-project.org/package=geepack)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, broom, boot, marginaleffects, geepack, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(boot)
+library(marginaleffects)
+library(geepack)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **causaldata**, which ships the National Health and Nutrition Examination Survey Data I Epidemiologic Follow-up Study (`nhefs` and `nhefs_complete`) and the `20`-row `greek_data` teaching cohort. Pairing **marginaleffects**, **boot**, and **geepack** lets us verify marginal standardization, resample confidence intervals, and benchmark outcome plug-in estimates against weighted marginal structural models.
+
+## Estimating standardized means with the parametric g-formula
+
+Standardization estimates each counterfactual mean $E[Y^{a, c=0}]$ by computing conditional mean outcomes $E[Y \mid A = a, C = 0, L = l]$ within confounder levels and averaging them over the population distribution of $L$. This section shows why high-dimensional confounders defeat table-based standardization, verifies the three-block clone-and-predict algorithm on `greek_data`, applies the Chapter 13 parametric outcome model to `nhefs_complete`, and explores subgroup standardization and sparse-tail extrapolation.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that summarizes `nhefs_complete` by `qsmk` (`0` for continuing smokers, `1` for quitters), reporting group size `n`, mean and standard deviation of weight change `wt82_71` (in kg), mean baseline `age` (in years), and mean daily cigarettes `smokeintensity`, ordered by `qsmk`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that summarizes nhefs_complete by qsmk (0 for continuing smokers, 1 for quitters), reporting group size n, mean and standard deviation of weight change wt82_71 (in kg), mean baseline age (in years), and mean daily cigarettes smokeintensity, ordered by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-1-answer
+#| echo: true
+nhefs_complete |>
+  summarize(
+    n = n(),
+    mean_wt = mean(wt82_71),
+    sd_wt = sd(wt82_71),
+    mean_age = mean(age),
+    mean_cigs = mean(smokeintensity),
+    .by = qsmk
+  ) |>
+  arrange(qsmk)
+```
+
+###
+
+Among the `1,566` uncensored smokers in `nhefs_complete` (out of `1,629` baseline smokers in `nhefs`), the `403` quitters gained `4.53` kg on average versus `1.98` kg among the `1,163` continuing smokers, an unadjusted difference of `2.54` kg. Quitters were also `3.4` years older (`46.2` vs. `42.8`) and smoked fewer cigarettes per day at baseline (`18.6` vs. `21.2`), confounding that raw `2.54` kg gap.
+
+### Exercise 2
+
+Check why nonparametric stratum-by-stratum standardization cannot adjust for the nine baseline confounders (`sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, `wt71`) in `nhefs_complete`. Replace the code in that chunk to report total rows `n_total`, the number of distinct exact nine-covariate profiles `exact_cells`, the number of coarsened cells `coarse_cells` after binning `age`, `wt71`, `smokeintensity`, and `smokeyrs` into `10`-unit intervals, and both the count (`empty_arm_cells`) and proportion (`prop_empty_arm`) of coarsened cells missing either quitters or continuing smokers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-2
+#| echo: false
+learnr2::question(
+  "Check why nonparametric stratum-by-stratum standardization cannot adjust for the nine baseline confounders (sex, race, age, education, smokeintensity, smokeyrs, exercise, active, wt71) in nhefs_complete. Replace the code in that chunk to report total rows n_total, the number of distinct exact nine-covariate profiles exact_cells, the number of coarsened cells coarse_cells after binning age, wt71, smokeintensity, and smokeyrs into 10-unit intervals, and both the count (empty_arm_cells) and proportion (prop_empty_arm) of coarsened cells missing either quitters or continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-2-answer
+#| echo: true
+nhefs_complete |>
+  mutate(
+    age_bin = floor(age / 10) * 10,
+    wt_bin = floor(wt71 / 10) * 10,
+    cigs_bin = floor(smokeintensity / 10) * 10,
+    yrs_bin = floor(smokeyrs / 10) * 10
+  ) |>
+  summarize(
+    n_quit = sum(qsmk == 1),
+    n_cont = sum(qsmk == 0),
+    .by = c(sex, race, age_bin, education, cigs_bin, yrs_bin, exercise, active, wt_bin)
+  ) |>
+  summarize(
+    n_total = nrow(nhefs_complete),
+    exact_cells = n_distinct(select(
+      nhefs_complete, sex, race, age, education, smokeintensity, smokeyrs, exercise, active, wt71
+    )),
+    coarse_cells = n(),
+    empty_arm_cells = sum(n_quit == 0 | n_cont == 0),
+    prop_empty_arm = mean(n_quit == 0 | n_cont == 0)
+  )
+```
+
+###
+
+Every single one of the `1,566` smokers occupies a unique exact nine-covariate profile (`exact_cells = 1,566`), and even after rounding four continuous predictors into `10`-unit buckets, `1,378` of `1,424` cells (`96.8%`) contain zero quitters or zero continuing smokers. Computing $\sum_l \Pr[L = l] \, E[Y \mid A = a, C = 0, L = l]$ cell by cell is impossible when `403` treated individuals spread across millions of covariate combinations, forcing us to borrow strength via a parametric outcome model.
+
+### Exercise 3
+
+Before fitting a high-dimensional model, verify the four-step clone-and-predict standardization procedure on the `20`-row `greek_data` cohort (`l`, `a`, `y`). Replace the code in that chunk to stack three `20`-row copies of `greek_data`—`"1. Observed"` keeping original `a` and `y`, `"2. Untreated (a = 0)"` setting `a = 0` and `y` to missing, and `"3. Treated (a = 1)"` setting `a = 1` and `y` to missing—fit a saturated linear regression of `y` on `a`, `l`, and their product across the `60`-row dataset, predict `y` for all `60` rows, and report row count, non-missing `y` count, proportion with `l == 1`, and mean predicted risk `std_risk` by block. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-3
+#| echo: false
+learnr2::question(
+  "Before fitting a high-dimensional model, verify the four-step clone-and-predict standardization procedure on the 20-row greek_data cohort (l, a, y). Replace the code in that chunk to stack three 20-row copies of greek_data—\"1. Observed\" keeping original a and y, \"2. Untreated (a = 0)\" setting a = 0 and y to missing, and \"3. Treated (a = 1)\" setting a = 1 and y to missing—fit a saturated linear regression of y on a, l, and their product across the 60-row dataset, predict y for all 60 rows, and report row count, non-missing y count, proportion with l == 1, and mean predicted risk std_risk by block. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-3-answer
+#| echo: true
+greek_blocks <- bind_rows(
+  greek_data |> mutate(block = "1. Observed"),
+  greek_data |> mutate(block = "2. Untreated (a = 0)", a = 0, y = NA_real_),
+  greek_data |> mutate(block = "3. Treated (a = 1)", a = 1, y = NA_real_)
+)
+
+greek_fit <- lm(y ~ a * l, data = greek_blocks)
+
+greek_blocks |>
+  mutate(pred_y = predict(greek_fit, newdata = greek_blocks)) |>
+  summarize(
+    rows = n(),
+    observed_y = sum(!is.na(y)),
+    prop_l1 = mean(l == 1),
+    std_risk = mean(pred_y),
+    .by = block
+  )
+```
+
+###
+
+Only the `20` rows in `"1. Observed"` have non-missing outcomes and contribute to parameter estimation, while averaging predicted risks in `"2. Untreated (a = 0)"` and `"3. Treated (a = 1)"` recovers exact nonparametric standardized risks of `0.50` and `0.50` (`0.50 - 0.50 = 0.00`). Because `60%` of individuals in every clone carry `l == 1` and `40%` carry `l == 0`, simple sample averaging evaluates the iterated expectation $E[E[Y \mid A = a, L]]$ without ever tabulating $\Pr[L = l]$ by hand.
+
+### Exercise 4
+
+Return to `nhefs_complete` and fit the Chapter 13 parametric outcome model for 1971–1982 weight change `wt82_71` given smoking cessation `qsmk` and all nine baseline confounders: include `qsmk`, `smokeintensity`, and their multiplicative interaction, plus `sex`, `race`, categorical `education`, `exercise`, and `active`, and both linear and quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Replace the code in that chunk to display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` for the intercept and all terms involving `qsmk` or `smokeintensity`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-4
+#| echo: false
+learnr2::question(
+  "Return to nhefs_complete and fit the Chapter 13 parametric outcome model for 1971-1982 weight change wt82_71 given smoking cessation qsmk and all nine baseline confounders: include qsmk, smokeintensity, and their multiplicative interaction, plus sex, race, categorical education, exercise, and active, and both linear and quadratic terms for age, smokeintensity, smokeyrs, and wt71. Replace the code in that chunk to display term, estimate, std.error, conf.low, and conf.high for the intercept and all terms involving qsmk or smokeintensity. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-4-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+lm(out_formula, data = nhefs_complete) |>
+  tidy(conf.int = TRUE) |>
+  filter(str_detect(term, "Intercept|qsmk|smokeintensity")) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Because `qsmk` (`2.56` kg) interacts with `smokeintensity` (`0.0467` kg per daily cigarette), `qsmk` alone is **not** the population average causal effect: it represents the conditional effect extrapolated to `smokeintensity = 0`. Under this specification, a quitter who previously smoked `20` cigarettes per day has a predicted conditional gain `2.56 + 20 * 0.0467 = 3.49` kg higher than an identical continuing smoker, rising to `4.43` kg at `40` cigarettes per day.
+
+### Exercise 5
+
+Examine how that fitted outcome regression behaves for a single participant (`seqn == 24770`, the worked example in Chapter 13). Replace the code in that chunk to fit the same Chapter 13 outcome model on `nhefs_complete`, filter to `seqn == 24770`, and display `seqn`, `age`, daily cigarettes `cigs`, observed weight change `obs_wt`, predicted mean weight change under continued smoking `pred_cont` (`qsmk = 0`), and predicted mean weight change under quitting `pred_quit` (`qsmk = 1`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-5
+#| echo: false
+learnr2::question(
+  "Examine how that fitted outcome regression behaves for a single participant (seqn == 24770, the worked example in Chapter 13). Replace the code in that chunk to fit the same Chapter 13 outcome model on nhefs_complete, filter to seqn == 24770, and display seqn, age, daily cigarettes cigs, observed weight change obs_wt, predicted mean weight change under continued smoking pred_cont (qsmk = 0), and predicted mean weight change under quitting pred_quit (qsmk = 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-5-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+nhefs_complete |>
+  filter(seqn == 24770) |>
+  transmute(
+    seqn,
+    age,
+    cigs = smokeintensity,
+    obs_wt = wt82_71,
+    pred_cont = predict(fit_out, newdata = pick(everything())),
+    pred_quit = predict(fit_out, newdata = mutate(pick(everything()), qsmk = 1))
+  )
+```
+
+###
+
+Participant `24770`—a `26`-year-old white man weighing `111.6` kg who continued smoking `15` cigarettes per day—has an estimated stratum mean of `0.342` kg under continued smoking (`pred_cont`) versus `3.60` kg had he quit (`pred_quit`), an individual conditional contrast of `+3.26` kg. His actual `3.18` kg gain exceeds `0.342` kg because regression predicts the conditional stratum expectation $\widehat{E}[Y \mid A, C = 0, L]$ rather than unmodeled person-specific noise.
+
+### Exercise 6
+
+Compare the distribution of observed weight changes against the fitted conditional expectations across all `1,566` smokers. Replace the code in that chunk to fit the Chapter 13 outcome regression on `nhefs_complete` and return a two-row summary comparing `"Observed wt82_71"` and `"Fitted E[Y | A, C=0, L]"` on `mean_kg`, `sd_kg`, `min_kg`, and `max_kg`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-6
+#| echo: false
+learnr2::question(
+  "Compare the distribution of observed weight changes against the fitted conditional expectations across all 1,566 smokers. Replace the code in that chunk to fit the Chapter 13 outcome regression on nhefs_complete and return a two-row summary comparing \"Observed wt82_71\" and \"Fitted E[Y | A, C=0, L]\" on mean_kg, sd_kg, min_kg, and max_kg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-6-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+nhefs_complete |>
+  mutate(fitted_wt = predict(fit_out)) |>
+  reframe(
+    series = c("Observed wt82_71", "Fitted E[Y | A, C=0, L]"),
+    mean_kg = c(mean(wt82_71), mean(fitted_wt)),
+    sd_kg = c(sd(wt82_71), sd(fitted_wt)),
+    min_kg = c(min(wt82_71), min(fitted_wt)),
+    max_kg = c(max(wt82_71), max(fitted_wt))
+  )
+```
+
+###
+
+Ordinary least squares with an intercept guarantees that the average fitted prediction (`2.64` kg) equals the observed sample mean (`2.64` kg) exactly. Smoothing over residual variation compresses the spread from `sd_kg = 7.88` kg (`-41.3` to `48.5` kg) down to `3.03` kg (`-10.9` to `9.88` kg), isolating systematic differences across treatment and baseline covariates.
+
+### Exercise 7
+
+Now implement the full three-block clone-and-predict parametric g-formula on `nhefs_complete`. Replace the code in that chunk to stack `"1. Observed"` (`1,566` original rows), `"2. None quit (qsmk = 0)"` (`qsmk = 0`, `wt82_71` set to missing), and `"3. All quit (qsmk = 1)"` (`qsmk = 1`, `wt82_71` set to missing), fit the Chapter 13 outcome model on the `4,698`-row stacked dataset, predict conditional outcomes for every row, and summarize `rows`, `observed_y`, standardized mean `std_mean`, and prediction spread `pred_sd` by `block`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-7
+#| echo: false
+learnr2::question(
+  "Now implement the full three-block clone-and-predict parametric g-formula on nhefs_complete. Replace the code in that chunk to stack \"1. Observed\" (1,566 original rows), \"2. None quit (qsmk = 0)\" (qsmk = 0, wt82_71 set to missing), and \"3. All quit (qsmk = 1)\" (qsmk = 1, wt82_71 set to missing), fit the Chapter 13 outcome model on the 4,698-row stacked dataset, predict conditional outcomes for every row, and summarize rows, observed_y, standardized mean std_mean, and prediction spread pred_sd by block. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-7-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+nhefs_blocks <- bind_rows(
+  nhefs_complete |> mutate(block = "1. Observed"),
+  nhefs_complete |> mutate(block = "2. None quit (qsmk = 0)", qsmk = 0, wt82_71 = NA_real_),
+  nhefs_complete |> mutate(block = "3. All quit (qsmk = 1)", qsmk = 1, wt82_71 = NA_real_)
+)
+
+fit_blocks <- lm(out_formula, data = nhefs_blocks)
+
+nhefs_blocks |>
+  mutate(pred_wt = predict(fit_blocks, newdata = nhefs_blocks)) |>
+  summarize(
+    rows = n(),
+    observed_y = sum(!is.na(wt82_71)),
+    std_mean = mean(pred_wt),
+    pred_sd = sd(pred_wt),
+    .by = block
+  )
+```
+
+###
+
+Averaging across all `1,566` baseline covariate profiles estimates a counterfactual mean gain of `5.27` kg if everyone quit versus `1.76` kg if nobody quit, yielding a parametric g-formula causal effect of `5.27 - 1.76 = 3.52` kg—nearly a full kilogram larger than the confounded `2.54` kg raw difference. Standardizing across all `1,629` baseline rows in `nhefs` (including the `63` censored smokers whose `wt82_71` is already missing) shifts both arm means slightly to `5.18` and `1.66` kg while leaving their causal difference unchanged at `3.52` kg.
+
+### Exercise 8
+
+Verify that manual three-block cloning matches automated g-computation in **marginaleffects**. Replace the code in that chunk to fit the Chapter 13 outcome model on `nhefs_complete` and combine the standardized marginal predictions at `qsmk = 0` and `qsmk = 1` with the average counterfactual contrast (`1 - 0`) into a single three-row table showing `quantity`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-8
+#| echo: false
+learnr2::question(
+  "Verify that manual three-block cloning matches automated g-computation in marginaleffects. Replace the code in that chunk to fit the Chapter 13 outcome model on nhefs_complete and combine the standardized marginal predictions at qsmk = 0 and qsmk = 1 with the average counterfactual contrast (1 - 0) into a single three-row table showing quantity, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-8-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+bind_rows(
+  avg_predictions(fit_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(quantity = paste0("Mean (qsmk = ", qsmk, ")"), estimate, std.error, conf.low, conf.high),
+  avg_comparisons(fit_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(quantity = "Causal contrast (1 - 0)", estimate, std.error, conf.low, conf.high)
+)
+```
+
+###
+
+**marginaleffects** reproduces the exact `1.76` kg, `5.27` kg, and `3.52` kg point estimates from our three-block clone-and-predict table, reporting a delta-method standard error of `0.440` kg (`95%` CI `[2.65, 4.38]`). That analytical delta-method standard error treats the sample's `1,566` covariate rows as fixed constants rather than random draws from a super-population, a distinction we will test with nonparametric bootstrapping in the second topic.
+
+### Exercise 9
+
+Standardization can target any subpopulation simply by averaging individual counterfactual predictions over that subgroup's empirical distribution of $L$. Replace the code in that chunk to compute each participant's predicted outcome under `qsmk = 0` (`pred_0`), under `qsmk = 1` (`pred_1`), and their difference (`diff_10`), then summarize `n`, `mean_0`, `mean_1`, and `effect` across five target populations: `"Entire cohort (ATE)"`, `"Quitters (ATT)"` (`qsmk == 1`), `"Non-quitters (ATU)"` (`qsmk == 0`), `"Men (sex = 0)"`, and `"Women (sex = 1)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-9
+#| echo: false
+learnr2::question(
+  "Standardization can target any subpopulation simply by averaging individual counterfactual predictions over that subgroup's empirical distribution of L. Replace the code in that chunk to compute each participant's predicted outcome under qsmk = 0 (pred_0), under qsmk = 1 (pred_1), and their difference (diff_10), then summarize n, mean_0, mean_1, and effect across five target populations: \"Entire cohort (ATE)\", \"Quitters (ATT)\" (qsmk == 1), \"Non-quitters (ATU)\" (qsmk == 0), \"Men (sex = 0)\", and \"Women (sex = 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-9-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+preds_df <- nhefs_complete |>
+  mutate(
+    pred_0 = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0)),
+    pred_1 = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1)),
+    diff_10 = pred_1 - pred_0
+  )
+
+bind_rows(
+  preds_df |> summarize(group = "Entire cohort (ATE)", n = n(), mean_0 = mean(pred_0), mean_1 = mean(pred_1), effect = mean(diff_10)),
+  preds_df |> filter(qsmk == 1) |> summarize(group = "Quitters (ATT)", n = n(), mean_0 = mean(pred_0), mean_1 = mean(pred_1), effect = mean(diff_10)),
+  preds_df |> filter(qsmk == 0) |> summarize(group = "Non-quitters (ATU)", n = n(), mean_0 = mean(pred_0), mean_1 = mean(pred_1), effect = mean(diff_10)),
+  preds_df |> filter(sex == 0) |> summarize(group = "Men (sex = 0)", n = n(), mean_0 = mean(pred_0), mean_1 = mean(pred_1), effect = mean(diff_10)),
+  preds_df |> filter(sex == 1) |> summarize(group = "Women (sex = 1)", n = n(), mean_0 = mean(pred_0), mean_1 = mean(pred_1), effect = mean(diff_10))
+)
+```
+
+###
+
+Notice why the raw difference `4.53 - 1.98 = 2.54` kg understated causation: among actual `"Quitters (ATT)"`, `mean_1` matches their `4.53` kg observed gain, but their older baseline profile would have produced just `1.10` kg (`mean_0`) had they kept smoking rather than the `1.98` kg seen in younger continuing smokers, yielding an ATT of `3.43` kg. Likewise, `"Men (sex = 0)"` show a slightly larger standardized effect than `"Women (sex = 1)"` (`3.65` vs. `3.40` kg) because male smokers averaged `23.3` versus `17.9` baseline cigarettes per day, which feeds through the `qsmk:smokeintensity` term.
+
+### Exercise 10
+
+Inspect how parametric standardization smooths across sparse positivity regions at high daily cigarette counts (Fine Point 13.1). Replace the code in that chunk to group `smokeintensity` into five brackets (`"1-10"`, `"11-20"`, `"21-30"`, `"31-40"`, and `"41+"` cigarettes per day) and report continuing smoker count `n_cont`, quitter count `n_quit`, raw within-bracket mean difference `obs_diff`, and mean model-predicted causal effect `gformula_diff` ordered from lightest to heaviest bracket. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-10
+#| echo: false
+learnr2::question(
+  "Inspect how parametric standardization smooths across sparse positivity regions at high daily cigarette counts (Fine Point 13.1). Replace the code in that chunk to group smokeintensity into five brackets (\"1-10\", \"11-20\", \"21-30\", \"31-40\", and \"41+\" cigarettes per day) and report continuing smoker count n_cont, quitter count n_quit, raw within-bracket mean difference obs_diff, and mean model-predicted causal effect gformula_diff ordered from lightest to heaviest bracket. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-10-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+nhefs_complete |>
+  mutate(
+    diff_10 = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1)) -
+      predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0)),
+    cigs_group = cut(
+      smokeintensity,
+      breaks = c(0, 10, 20, 30, 40, Inf),
+      labels = c("1-10", "11-20", "21-30", "31-40", "41+")
+    )
+  ) |>
+  summarize(
+    n_cont = sum(qsmk == 0),
+    n_quit = sum(qsmk == 1),
+    obs_diff = mean(wt82_71[qsmk == 1]) - mean(wt82_71[qsmk == 0]),
+    gformula_diff = mean(diff_10),
+    .by = cigs_group
+  ) |>
+  arrange(cigs_group)
+```
+
+###
+
+Only `10` quitters and `34` continuing smokers appear in the `"41+"` bracket, where noisy small-sample variation flips `obs_diff` to `-3.42` kg while `gformula_diff` extrapolates linearly up to `+5.03` kg from data below `40` cigarettes per day. Parametric standardization always delivers tight standard errors across near-empty strata, yet its accuracy in sparse tails rests entirely on whether the linear interaction extrapolates faithfully.
+
+### Exercise 11
+
+Build a rough scatterplot of individual counterfactual predicted weight changes across baseline `smokeintensity` for all `1,566` smokers under two stacked regimes—`"None Quit (qsmk = 0)"` and `"All Quit (qsmk = 1)"`—coloring semi-transparent points and quadratic smooth trend curves (`se = FALSE`) by regime. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-11
+#| echo: false
+learnr2::question(
+  "Build a rough scatterplot of individual counterfactual predicted weight changes across baseline smokeintensity for all 1,566 smokers under two stacked regimes—\"None Quit (qsmk = 0)\" and \"All Quit (qsmk = 1)\"—coloring semi-transparent points and quadratic smooth trend curves (se = FALSE) by regime. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of counterfactual predicted weight changes (-11 to 13 kg) against baseline smoking intensity (1 to 80 cigarettes per day) for 1,566 NHEFS participants under All Quit (qsmk = 1) and None Quit (qsmk = 0), with two quadratic trend curves. The All Quit cloud and curve sit roughly 3 to 5 kg above None Quit across all smoking intensities, and the vertical gap widens steadily as daily cigarette count increases."
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+bind_rows(
+  nhefs_complete |>
+    mutate(
+      regime = "None Quit (qsmk = 0)",
+      pred_wt = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0))
+    ),
+  nhefs_complete |>
+    mutate(
+      regime = "All Quit (qsmk = 1)",
+      pred_wt = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1))
+    )
+) |>
+  ggplot(aes(x = smokeintensity, y = pred_wt, color = regime)) +
+  geom_point(alpha = 0.25, size = 1.2) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), se = FALSE)
+```
+
+###
+
+Plotting all `3,132` counterfactual predictions (`1,566` smokers under each regime) shows both ingredients of the parametric g-formula at once: vertical scatter at any fixed `smokeintensity` reflects individual differences in `age`, `wt71`, and `sex`, while the widening vertical distance between the two quadratic curves visualizes the `0.0467` kg-per-cigarette cessation interaction—including the sparse data tail past `50` cigarettes per day.
+
+### Exercise 12
+
+Polish that counterfactual prediction plot into a publication-ready graphic. Label the two regimes `"All Quit Smoking (Mean = 5.27 kg)"` and `"None Quit Smoking (Mean = 1.76 kg)"`, add a dotted zero-change reference line, format the horizontal axis in `" cigs/day"` and vertical axis in `" kg"`, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `+3.52` kg standardized effect (`5.27` vs. `1.76` kg), readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-12
+#| echo: false
+learnr2::question(
+  "Polish that counterfactual prediction plot into a publication-ready graphic. Label the two regimes \"All Quit Smoking (Mean = 5.27 kg)\" and \"None Quit Smoking (Mean = 1.76 kg)\", add a dotted zero-change reference line, format the horizontal axis in \" cigs/day\" and vertical axis in \" kg\", apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the +3.52 kg standardized effect (5.27 vs. 1.76 kg), readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of predicted 1971-1982 weight change (in kg) against baseline smoking intensity (in cigs/day) across 1,566 NHEFS smokers, contrasting red All Quit Smoking (Mean = 5.27 kg) points and quadratic curve against blue None Quit Smoking (Mean = 1.76 kg). Standardization predicts +3.52 kg from quitting overall, with the vertical gap between curves widening among heavier baseline smokers and very few observations beyond 50 cigs/day."
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+
+bind_rows(
+  nhefs_complete |>
+    mutate(
+      regime = "All Quit Smoking (Mean = 5.27 kg)",
+      pred_wt = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1))
+    ),
+  nhefs_complete |>
+    mutate(
+      regime = "None Quit Smoking (Mean = 1.76 kg)",
+      pred_wt = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0))
+    )
+) |>
+  ggplot(aes(x = smokeintensity, y = pred_wt, color = regime)) +
+  geom_hline(yintercept = 0, linetype = "dotted", color = "gray45") +
+  geom_point(alpha = 0.2, size = 1.2) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), se = FALSE, linewidth = 1.1) +
+  scale_x_continuous(labels = label_number(suffix = " cigs/day")) +
+  scale_y_continuous(labels = label_number(suffix = " kg")) +
+  scale_color_manual(
+    values = c(
+      "All Quit Smoking (Mean = 5.27 kg)" = "#c53030",
+      "None Quit Smoking (Mean = 1.76 kg)" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Counterfactual Predicted Weight Change by Baseline Smoking Intensity",
+    subtitle = "Standardization predicts +3.52 kg from quitting (5.27 vs. 1.76 kg),\nwith larger gains among heavier baseline smokers",
+    x = "Baseline Smoking Intensity",
+    y = "Predicted 1971-1982 Weight Change",
+    color = NULL,
+    caption = "Source: NHEFS complete-outcome cohort (1971-1982, n = 1,566)"
+  )
+```
+
+###
+
+Because 89% of the cohort (`1,392` of `1,566` smokers) smoked `1` to `30` cigarettes per day at baseline, averaging across the empirical distribution weights the dense left half of the plot heavily while assigning tiny empirical weight to the extrapolated `50+` cigs/day tail, producing the `5.27 - 1.76 = 3.52` kg population contrast.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate standardized causal effects via the parametric g-formula
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: estimating-standardized-means-with-the-parametric-g-formula-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate standardized causal effects via the parametric g-formula In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+standardization-g-formula $ git log --oneline -3
+a4c8e12 (HEAD -> main, origin/main) Estimate standardized causal effects via the parametric g-formula
+7f21b09 Initial setup and libraries
+```
+
+###
+
+Point estimates alone cannot tell us how much random sampling variability surrounds `3.52` kg or how sensitive that conclusion is to choosing an outcome regression over a propensity score model. Resampling the entire standardization pipeline and pairing outcome predictions with inverse probability weights lets us quantify both statistical uncertainty and modeling robustness.
+
+## Bootstrapping intervals and comparing g-methods
+
+Standardized means combine two random quantities from the same sample: estimated regression parameters $\hat{\beta}$ and the empirical confounder distribution $\hat{F}_L$. This section builds nonparametric bootstrap confidence intervals, contrasts parametric standardization against inverse probability weighting, constructs both augmented IPW and clever-covariate doubly robust estimators, and tests how each estimator behaves under model misspecification.
+
+### Exercise 1
+
+See how a single nonparametric bootstrap draw perturbs both the outcome regression and the empirical confounder distribution on `nhefs_complete`. Add a new chunk to `analysis.qmd` that sets `set.seed(1)`, draws one with-replacement sample of `1,566` rows from `nhefs_complete`, fits the Chapter 13 outcome model on that resample, and summarizes total rows drawn `rows_drawn`, count of distinct original `seqn` identifiers `unique_ids`, maximum copies of any single person `max_copies`, and that single resample's standardized means (`boot_mu0`, `boot_mu1`) and causal contrast (`boot_ate`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-1
+#| echo: false
+learnr2::question(
+  "See how a single nonparametric bootstrap draw perturbs both the outcome regression and the empirical confounder distribution on nhefs_complete. Add a new chunk to analysis.qmd that sets set.seed(1), draws one with-replacement sample of 1,566 rows from nhefs_complete, fits the Chapter 13 outcome model on that resample, and summarizes total rows drawn rows_drawn, count of distinct original seqn identifiers unique_ids, maximum copies of any single person max_copies, and that single resample's standardized means (boot_mu0, boot_mu1) and causal contrast (boot_ate). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-1-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+set.seed(1)
+boot_idx1 <- sample(nrow(nhefs_complete), replace = TRUE)
+d_boot1 <- nhefs_complete[boot_idx1, ]
+m_boot1 <- lm(out_formula, data = d_boot1)
+
+tibble(
+  rows_drawn = nrow(d_boot1),
+  unique_ids = n_distinct(d_boot1$seqn),
+  max_copies = max(tabulate(boot_idx1)),
+  boot_mu0 = mean(predict(m_boot1, newdata = transform(d_boot1, qsmk = 0))),
+  boot_mu1 = mean(predict(m_boot1, newdata = transform(d_boot1, qsmk = 1))),
+  boot_ate = boot_mu1 - boot_mu0
+)
+```
+
+###
+
+Sampling `1,566` participants with replacement retains `1,001` unique individuals (`63.9%`, matching the theoretical $1 - e^{-1} \approx 63.2\%$ limit), omits the remaining `565`, and repeats one participant `6` times. Re-estimating the regression and averaging predictions on `d_boot1` shifts the standardized effect from `3.52` to `3.61` kg (`5.25 - 1.64`), capturing sampling variation in both $\hat{\beta}$ and the covariate weights simultaneously.
+
+### Exercise 2
+
+Scale that resampling step to `300` replicates using **boot** (Technical Point 13.1). Replace the code in that chunk to set `set.seed(1)` and run `300` nonparametric bootstrap replications on the `11` analysis columns of `nhefs_complete`, re-estimating the Chapter 13 outcome model and returning the untreated standardized mean, treated standardized mean, and causal difference in every draw to display `estimand`, `estimate`, `boot_se`, and normal-approximation 95% confidence bounds (`estimate +/- 1.96 * boot_se`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-2
+#| echo: false
+learnr2::question(
+  "Scale that resampling step to 300 replicates using boot (Technical Point 13.1). Replace the code in that chunk to set set.seed(1) and run 300 nonparametric bootstrap replications on the 11 analysis columns of nhefs_complete, re-estimating the Chapter 13 outcome model and returning the untreated standardized mean, treated standardized mean, and causal difference in every draw to display estimand, estimate, boot_se, and normal-approximation 95% confidence bounds (estimate +/- 1.96 * boot_se). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-2-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+nhefs_sub <- nhefs_complete |>
+  select(wt82_71, qsmk, smokeintensity, sex, race, age, education, smokeyrs, exercise, active, wt71)
+
+gf_stat <- function(data, indices) {
+  d <- data[indices, ]
+  m <- lm(out_formula, data = d)
+  d0 <- d
+  d0$qsmk <- 0
+  d1 <- d
+  d1$qsmk <- 1
+  mu0 <- mean(predict(m, newdata = d0))
+  mu1 <- mean(predict(m, newdata = d1))
+  c(mu0, mu1, mu1 - mu0)
+}
+
+set.seed(1)
+boot_gf <- boot(data = nhefs_sub, statistic = gf_stat, R = 300)
+
+tibble(
+  estimand = c("None quit: E[Y^(a=0)]", "All quit: E[Y^(a=1)]", "Causal effect (1 - 0)"),
+  estimate = as.numeric(boot_gf$t0),
+  boot_se = apply(boot_gf$t, 2, sd),
+  conf_low = estimate - 1.96 * boot_se,
+  conf_high = estimate + 1.96 * boot_se
+)
+```
+
+###
+
+Across `300` resamples, the standardized causal effect `3.52` kg carries `boot_se = 0.493` kg and a `95%` confidence interval of `[2.55, 4.48]` kg, matching Hernán and Robins's `[2.6, 4.5]` kg interval to one decimal place. Notice that `boot_se = 0.493` kg is slightly wider than the conditional delta-method `0.440` kg from **marginaleffects**, and notice also that the treated mean (`boot_se = 0.438`) is nearly twice as uncertain as the untreated mean (`0.220`) because only `403` smokers quit versus `1,163` who continued.
+
+### Exercise 3
+
+To compare outcome standardization against inverse probability weighting (Section 13.4), fit a logistic regression for `qsmk` on the nine baseline confounders (`sex`, `race`, categorical `education`, `exercise`, and `active`, plus linear and quadratic `age`, `smokeintensity`, `smokeyrs`, and `wt71`) in `nhefs_complete`. Replace the code in that chunk to compute each smoker's predicted cessation probability `ps`, unstabilized IP weight (`1 / ps` for quitters, `1 / (1 - ps)` for continuing smokers), and stabilized IP weight (multiplying by marginal treatment prevalence), summarizing `n`, `min_ps`, `max_ps`, `max_unstd_w`, `mean_stab_w`, and `max_stab_w` by `qsmk`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-3
+#| echo: false
+learnr2::question(
+  "To compare outcome standardization against inverse probability weighting (Section 13.4), fit a logistic regression for qsmk on the nine baseline confounders (sex, race, categorical education, exercise, and active, plus linear and quadratic age, smokeintensity, smokeyrs, and wt71) in nhefs_complete. Replace the code in that chunk to compute each smoker's predicted cessation probability ps, unstabilized IP weight (1 / ps for quitters, 1 / (1 - ps) for continuing smokers), and stabilized IP weight (multiplying by marginal treatment prevalence), summarizing n, min_ps, max_ps, max_unstd_w, mean_stab_w, and max_stab_w by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-3-answer
+#| echo: true
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_ps <- glm(ps_formula, family = binomial(), data = nhefs_complete)
+
+nhefs_complete |>
+  mutate(
+    ps = predict(fit_ps, type = "response"),
+    unstd_w = if_else(qsmk == 1, 1 / ps, 1 / (1 - ps)),
+    stab_w = if_else(qsmk == 1, mean(qsmk) / ps, (1 - mean(qsmk)) / (1 - ps))
+  ) |>
+  summarize(
+    n = n(),
+    min_ps = min(ps),
+    max_ps = max(ps),
+    max_unstd_w = max(unstd_w),
+    mean_stab_w = mean(stab_w),
+    max_stab_w = max(stab_w),
+    .by = qsmk
+  ) |>
+  arrange(qsmk)
+```
+
+###
+
+Predicted cessation probabilities overlap cleanly across `[0.051, 0.681]` in continuing smokers and `[0.060, 0.777]` in quitters, with stabilized weights centered right at `1.00` (`mean_stab_w` of `1.000` and `0.997`). Even without structural positivity zeroes, quitters with a `0.060` propensity score receive unstabilized weights up to `16.7` (`4.30` stabilized), illustrating why **[WeightIt](https://ngreifer.github.io/WeightIt/)** and IP-weighted estimators incur larger variance than outcome standardization when propensity tails grow thin.
+
+### Exercise 4
+
+Compare the stabilized IP-weighted marginal structural model directly against the parametric g-formula and unadjusted regression. Replace the code in that chunk to fit a linear regression of `wt82_71` on `qsmk` weighted by stabilized IP weights with participant-clustered (`id = seqn`) sandwich standard errors in **geepack**, then stack a three-row comparison table (`"Unadjusted OLS"`, `"IP weighting (MSM)"`, and `"Parametric g-formula"`) displaying `method`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-4
+#| echo: false
+learnr2::question(
+  "Compare the stabilized IP-weighted marginal structural model directly against the parametric g-formula and unadjusted regression. Replace the code in that chunk to fit a linear regression of wt82_71 on qsmk weighted by stabilized IP weights with participant-clustered (id = seqn) sandwich standard errors in geepack, then stack a three-row comparison table (\"Unadjusted OLS\", \"IP weighting (MSM)\", and \"Parametric g-formula\") displaying method, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-4-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+fit_ps <- glm(ps_formula, family = binomial(), data = nhefs_complete)
+
+nhefs_ipw <- nhefs_complete |>
+  mutate(
+    ps = predict(fit_ps, type = "response"),
+    sw = if_else(qsmk == 1, mean(qsmk) / ps, (1 - mean(qsmk)) / (1 - ps))
+  )
+
+fit_msm <- geeglm(wt82_71 ~ qsmk, data = nhefs_ipw, weights = sw, id = seqn, corstr = "independence")
+
+bind_rows(
+  lm(wt82_71 ~ qsmk, data = nhefs_complete) |>
+    tidy(conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "Unadjusted OLS", estimate, std.error, conf.low, conf.high),
+  fit_msm |>
+    tidy(conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "IP weighting (MSM)", estimate, std.error, conf.low, conf.high),
+  avg_comparisons(fit_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(method = "Parametric g-formula", estimate, std.error, conf.low, conf.high)
+)
+```
+
+###
+
+Both causal g-methods move nearly a full kilogram above `"Unadjusted OLS"` (`2.54` kg), landing within `0.08` kg of each other: `3.44` kg (`SE = 0.525`, `[2.41, 4.47]`) via `"IP weighting (MSM)"` versus `3.52` kg (`SE = 0.440`, `[2.65, 4.38]`) via `"Parametric g-formula"`. Nonparametric standardization and IP weighting are algebraically identical, so this minor `0.08` kg discrepancy comes purely from modeling $\Pr[A = 1 \mid C = 0, L]$ logistically versus modeling $E[Y \mid A, C = 0, L]$ linearly—and their close agreement argues against severe misspecification in one model alone.
+
+### Exercise 5
+
+Instead of choosing between the outcome model and the treatment model, combine both into Technical Point 13.2's augmented IP weighted (AIPW) estimator:
+
+$$
+\widehat{E}[Y^a]_{\text{AIPW}} = \frac{1}{n}\sum_{i=1}^n \hat{b}_a(L_i) + \frac{1}{n}\sum_{i=1}^n \frac{I(A_i = a)}{\hat{f}(A_i \mid L_i)}\bigl(Y_i - \hat{b}_a(L_i)\bigr)
+$$
+
+Replace the code in that chunk to compute each arm's outcome plug-in average `plugin_mean`, its IP-weighted residual adjustment `ipw_resid_adj`, and their sum `aipw_estimate` across `"None quit (a = 0)"`, `"All quit (a = 1)"`, and `"Causal effect (1 - 0)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-5
+#| echo: false
+learnr2::question(
+  "Instead of choosing between the outcome model and the treatment model, combine both into Technical Point 13.2's augmented IP weighted (AIPW) estimator. Replace the code in that chunk to compute each arm's outcome plug-in average plugin_mean, its IP-weighted residual adjustment ipw_resid_adj, and their sum aipw_estimate across \"None quit (a = 0)\", \"All quit (a = 1)\", and \"Causal effect (1 - 0)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-5-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+fit_ps <- glm(ps_formula, family = binomial(), data = nhefs_complete)
+
+nhefs_complete |>
+  mutate(
+    ps = predict(fit_ps, type = "response"),
+    b0 = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0)),
+    b1 = predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1)),
+    aug0 = (1 - qsmk) * (wt82_71 - b0) / (1 - ps),
+    aug1 = qsmk * (wt82_71 - b1) / ps
+  ) |>
+  reframe(
+    quantity = c("None quit (a = 0)", "All quit (a = 1)", "Causal effect (1 - 0)"),
+    plugin_mean = c(mean(b0), mean(b1), mean(b1 - b0)),
+    ipw_resid_adj = c(mean(aug0), mean(aug1), mean(aug1 - aug0)),
+    aipw_estimate = plugin_mean + ipw_resid_adj
+  )
+```
+
+###
+
+Decomposing AIPW reveals how little correction our outcome model needs: IP-weighted residuals shift `"None quit (a = 0)"` by `+0.0110` kg (`1.76` to `1.77` kg) and `"All quit (a = 1)"` by `-0.0491` kg (`5.27` to `5.22` kg), nudging the causal contrast by `-0.0601` kg from `3.52` to `3.46` kg. Whenever the outcome regression already captures conditional expectations well, $Y_i - \hat{b}_a(L_i)$ averages near zero within propensity strata so the augmentation term vanishes asymptotically.
+
+### Exercise 6
+
+Implement Fine Point 13.2 and Technical Point 13.3's doubly robust plug-in estimator (a targeted minimum loss-based estimator, or TMLE). Replace the code in that chunk to add the signed inverse-probability "clever covariate" (`1 / ps` when `qsmk == 1` and `-1 / (1 - ps)` when `qsmk == 0`) to the Chapter 13 outcome regression, generate counterfactual predictions setting `qsmk = 1` (with clever covariate `1 / ps`) and `qsmk = 0` (with clever covariate `-1 / (1 - ps)`), and compare `mean_a0`, `mean_a1`, and `causal_effect` across `"Standard g-formula"`, `"Clever-covariate DR"`, and `"Augmented IPW (AIPW)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-6
+#| echo: false
+learnr2::question(
+  "Implement Fine Point 13.2 and Technical Point 13.3's doubly robust plug-in estimator (a targeted minimum loss-based estimator, or TMLE). Replace the code in that chunk to add the signed inverse-probability \"clever covariate\" (1 / ps when qsmk == 1 and -1 / (1 - ps) when qsmk == 0) to the Chapter 13 outcome regression, generate counterfactual predictions setting qsmk = 1 (with clever covariate 1 / ps) and qsmk = 0 (with clever covariate -1 / (1 - ps)), and compare mean_a0, mean_a1, and causal_effect across \"Standard g-formula\", \"Clever-covariate DR\", and \"Augmented IPW (AIPW)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-6-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+fit_ps <- glm(ps_formula, family = binomial(), data = nhefs_complete)
+ps_hat <- predict(fit_ps, type = "response")
+
+b0 <- predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0))
+b1 <- predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1))
+
+nhefs_tmle <- nhefs_complete |>
+  mutate(ps = ps_hat, clever_r = if_else(qsmk == 1, 1 / ps, -1 / (1 - ps)))
+
+fit_tmle <- lm(update(out_formula, . ~ . + clever_r), data = nhefs_tmle)
+
+tibble(
+  estimator = c("Standard g-formula", "Clever-covariate DR", "Augmented IPW (AIPW)"),
+  mean_a0 = c(
+    mean(b0),
+    mean(predict(fit_tmle, newdata = mutate(nhefs_tmle, qsmk = 0, clever_r = -1 / (1 - ps)))),
+    mean(b0 + (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - b0) / (1 - ps_hat))
+  ),
+  mean_a1 = c(
+    mean(b1),
+    mean(predict(fit_tmle, newdata = mutate(nhefs_tmle, qsmk = 1, clever_r = 1 / ps))),
+    mean(b1 + nhefs_complete$qsmk * (nhefs_complete$wt82_71 - b1) / ps_hat)
+  ),
+  causal_effect = mean_a1 - mean_a0
+)
+```
+
+###
+
+Including the signed inverse-probability regressor in the linear outcome model forces its normal-equation score $\frac{1}{n}\sum_i \{I(A_i = 1) - I(A_i = 0)\}\{Y_i - \hat{b}(A_i, L_i)\}/\hat{f}(A_i \mid L_i)$ to equal zero in every sample. As Technical Point 13.3 proves, zeroing out that residual difference converts pure standardization (`3.52` kg) into a doubly robust plug-in estimate (`3.45` kg, from `5.21 - 1.75`) that tracks `"Augmented IPW (AIPW)"` (`3.46` kg) within `0.01` kg.
+
+### Exercise 7
+
+Verify the "two chances to get it right" guarantee empirically by deliberately breaking one model at a time on `nhefs_complete`. Replace the code in that chunk to evaluate three estimators—outcome standardization `g_formula`, Horvitz-Thompson IP weighting `ipw_ht`, and `aipw`—across four pairings of nuisance models: `"1. Both models adjust for L"`, `"2. Full outcome, null treatment"` (`qsmk ~ 1`), `"3. Null outcome, full treatment"` (`wt82_71 ~ qsmk`), and `"4. Both models unadjusted"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-7
+#| echo: false
+learnr2::question(
+  "Verify the \"two chances to get it right\" guarantee empirically by deliberately breaking one model at a time on nhefs_complete. Replace the code in that chunk to evaluate three estimators—outcome standardization g_formula, Horvitz-Thompson IP weighting ipw_ht, and aipw—across four pairings of nuisance models: \"1. Both models adjust for L\", \"2. Full outcome, null treatment\" (qsmk ~ 1), \"3. Null outcome, full treatment\" (wt82_71 ~ qsmk), and \"4. Both models unadjusted\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-7-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+fit_out <- lm(out_formula, data = nhefs_complete)
+fit_out_null <- lm(wt82_71 ~ qsmk, data = nhefs_complete)
+ps_full <- predict(glm(ps_formula, family = binomial(), data = nhefs_complete), type = "response")
+ps_null <- predict(glm(qsmk ~ 1, family = binomial(), data = nhefs_complete), type = "response")
+
+b0_full <- predict(fit_out, newdata = transform(nhefs_complete, qsmk = 0))
+b1_full <- predict(fit_out, newdata = transform(nhefs_complete, qsmk = 1))
+b0_null <- predict(fit_out_null, newdata = transform(nhefs_complete, qsmk = 0))
+b1_null <- predict(fit_out_null, newdata = transform(nhefs_complete, qsmk = 1))
+
+calc_three <- function(b0_v, b1_v, ps_v) {
+  y <- nhefs_complete$wt82_71
+  a <- nhefs_complete$qsmk
+  tibble(
+    g_formula = mean(b1_v - b0_v),
+    ipw_ht = mean(a * y / ps_v) - mean((1 - a) * y / (1 - ps_v)),
+    aipw = mean(b1_v + a * (y - b1_v) / ps_v) - mean(b0_v + (1 - a) * (y - b0_v) / (1 - ps_v))
+  )
+}
+
+bind_rows(
+  `1. Both models adjust for L` = calc_three(b0_full, b1_full, ps_full),
+  `2. Full outcome, null treatment` = calc_three(b0_full, b1_full, ps_null),
+  `3. Null outcome, full treatment` = calc_three(b0_null, b1_null, ps_full),
+  `4. Both models unadjusted` = calc_three(b0_null, b1_null, ps_null),
+  .id = "specification"
+)
+```
+
+###
+
+Throwing away the treatment model (`"2. Full outcome, null treatment"`) collapses `ipw_ht` to the confounded `2.54` kg benchmark while `aipw` holds steady at `3.52` kg, and throwing away the outcome model (`"3. Null outcome, full treatment"`) collapses `g_formula` to `2.54` kg while `aipw` recovers `3.44` kg. Because AIPW's asymptotic bias equals the product of inverse-propensity error and outcome-regression error (Technical Point 13.2), `aipw` only fails in row `4` (`2.54` kg) when both models omit $L$ simultaneously.
+
+### Exercise 8
+
+Section 13.5 reminds us that causal validity requires exchangeability, positivity, consistency, accurate measurement, and no model misspecification. Test how sensitive the parametric g-formula is to outcome functional form by replacing the code in that chunk to fit four progressively richer linear models on `nhefs_complete`—`"1. Unadjusted (qsmk only)"`, `"2. Linear confounders"` (all nine covariates without quadratics or interactions), `"3. Add quadratic terms"`, and `"4. Full Ch. 13 (+ qsmk * cigs)"`—reporting `outcome_spec`, `r_squared`, residual `sigma`, standardized `estimate`, and delta-method `std_error`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-8
+#| echo: false
+learnr2::question(
+  "Section 13.5 reminds us that causal validity requires exchangeability, positivity, consistency, accurate measurement, and no model misspecification. Test how sensitive the parametric g-formula is to outcome functional form by replacing the code in that chunk to fit four progressively richer linear models on nhefs_complete—\"1. Unadjusted (qsmk only)\", \"2. Linear confounders\" (all nine covariates without quadratics or interactions), \"3. Add quadratic terms\", and \"4. Full Ch. 13 (+ qsmk * cigs)\"—reporting outcome_spec, r_squared, residual sigma, standardized estimate, and delta-method std_error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-8-answer
+#| echo: true
+out_specs <- list(
+  `1. Unadjusted (qsmk only)` = wt82_71 ~ qsmk,
+  `2. Linear confounders` = wt82_71 ~ qsmk + sex + race + age + factor(education) +
+    smokeintensity + smokeyrs + factor(exercise) + factor(active) + wt71,
+  `3. Add quadratic terms` = wt82_71 ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  `4. Full Ch. 13 (+ qsmk * cigs)` = wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+    factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2)
+)
+
+imap(out_specs, \(fml, nm) {
+  m <- lm(fml, data = nhefs_complete)
+  cmp <- avg_comparisons(m, variables = "qsmk") |> as_tibble()
+  tibble(
+    outcome_spec = nm,
+    r_squared = glance(m)$r.squared,
+    sigma = glance(m)$sigma,
+    estimate = cmp$estimate,
+    std_error = cmp$std.error
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Adjusting linearly for the nine baseline confounders supplies most of the confounding correction (`2.54` to `3.38` kg), while adding quadratic curvature (`3.46` kg) and the smoking-intensity interaction (`3.52` kg) refines the estimate by another `0.14` kg. Even the richest specification explains only `14.8%` of person-level weight-change variance (`r_squared = 0.148`, `sigma = 7.32` kg) and cannot verify unmeasured confounding or distinguish abrupt from gradual smoking cessation.
+
+### Exercise 9
+
+Assemble a unified five-estimator summary table on `nhefs_complete` so you can plot all Chapter 13 methods side by side: `"Unadjusted difference"`, `"Parametric g-formula"`, `"IP weighting (MSM)"`, `"Doubly robust (AIPW)"`, and `"Clever-covariate plug-in"`, reporting `method`, `estimate`, `std_error`, `conf_low`, and `conf_high` (using the sample standard deviation of each participant's efficient influence function divided by $\sqrt{n}$ for the two doubly robust rows). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-9
+#| echo: false
+learnr2::question(
+  "Assemble a unified five-estimator summary table on nhefs_complete so you can plot all Chapter 13 methods side by side: \"Unadjusted difference\", \"Parametric g-formula\", \"IP weighting (MSM)\", \"Doubly robust (AIPW)\", and \"Clever-covariate plug-in\", reporting method, estimate, std_error, conf_low, and conf_high (using the sample standard deviation of each participant's efficient influence function divided by sqrt(n) for the two doubly robust rows). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-9-answer
+#| echo: true
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+m_unadj <- lm(wt82_71 ~ qsmk, data = nhefs_complete)
+m_out <- lm(out_formula, data = nhefs_complete)
+ps <- predict(glm(ps_formula, family = binomial(), data = nhefs_complete), type = "response")
+sw <- ifelse(nhefs_complete$qsmk == 1, mean(nhefs_complete$qsmk) / ps, (1 - mean(nhefs_complete$qsmk)) / (1 - ps))
+m_msm <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = sw, id = seqn, corstr = "independence")
+
+b0 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 0))
+b1 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 1))
+y <- nhefs_complete$wt82_71
+a <- nhefs_complete$qsmk
+psi_aipw <- (b1 + a * (y - b1) / ps) - (b0 + (1 - a) * (y - b0) / (1 - ps))
+
+d_tmle <- nhefs_complete |> mutate(clever_r = if_else(qsmk == 1, 1 / ps, -1 / (1 - ps)))
+m_tmle <- lm(update(out_formula, . ~ . + clever_r), data = d_tmle)
+b1_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 1, clever_r = 1 / ps))
+b0_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 0, clever_r = -1 / (1 - ps)))
+psi_tmle <- (b1_tmle + a * (y - b1_tmle) / ps) - (b0_tmle + (1 - a) * (y - b0_tmle) / (1 - ps))
+
+bind_rows(
+  tidy(m_unadj, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "Unadjusted difference", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  avg_comparisons(m_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(method = "Parametric g-formula", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tidy(m_msm, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "IP weighting (MSM)", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tibble(
+    method = "Doubly robust (AIPW)",
+    estimate = mean(psi_aipw),
+    std_error = sd(psi_aipw) / sqrt(length(psi_aipw)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  ),
+  tibble(
+    method = "Clever-covariate plug-in",
+    estimate = mean(b1_tmle - b0_tmle),
+    std_error = sd(psi_tmle) / sqrt(length(psi_tmle)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  )
+)
+```
+
+###
+
+All four confounding-adjusted estimators cluster tightly between `3.44` and `3.52` kg, with standard errors ordered exactly as theory predicts: pure outcome standardization is tightest (`0.440` kg), doubly robust estimators sit in the middle (`0.487` and `0.489` kg, nearly matching our `0.493` kg bootstrap SE), and pure IP weighting is widest (`0.525` kg).
+
+### Exercise 10
+
+Replace the code in that chunk to turn that five-estimator summary table into a rough horizontal point-and-interval comparison plot (`estimate` from `conf_low` to `conf_high` on the horizontal axis, ordered top-to-bottom from `"Unadjusted difference"` down to `"Clever-covariate plug-in"`), adding a dashed vertical reference line at the `2.54` kg unadjusted estimate. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to turn that five-estimator summary table into a rough horizontal point-and-interval comparison plot (estimate from conf_low to conf_high on the horizontal axis, ordered top-to-bottom from \"Unadjusted difference\" down to \"Clever-covariate plug-in\"), adding a dashed vertical reference line at the 2.54 kg unadjusted estimate. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-10-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of five weight-gain effect estimates (in kg) from NHEFS: Unadjusted difference at 2.54 kg (95% CI 1.66 to 3.43), Parametric g-formula at 3.52 kg, IP weighting (MSM) at 3.44 kg, Doubly robust (AIPW) at 3.46 kg, and Clever-covariate plug-in at 3.45 kg. A vertical dashed line through 2.54 kg lies near the left edge of all four confounding-adjusted 95% confidence intervals."
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+m_unadj <- lm(wt82_71 ~ qsmk, data = nhefs_complete)
+m_out <- lm(out_formula, data = nhefs_complete)
+ps <- predict(glm(ps_formula, family = binomial(), data = nhefs_complete), type = "response")
+sw <- ifelse(nhefs_complete$qsmk == 1, mean(nhefs_complete$qsmk) / ps, (1 - mean(nhefs_complete$qsmk)) / (1 - ps))
+m_msm <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = sw, id = seqn, corstr = "independence")
+
+b0 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 0))
+b1 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 1))
+y <- nhefs_complete$wt82_71
+a <- nhefs_complete$qsmk
+psi_aipw <- (b1 + a * (y - b1) / ps) - (b0 + (1 - a) * (y - b0) / (1 - ps))
+
+d_tmle <- nhefs_complete |> mutate(clever_r = if_else(qsmk == 1, 1 / ps, -1 / (1 - ps)))
+m_tmle <- lm(update(out_formula, . ~ . + clever_r), data = d_tmle)
+b1_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 1, clever_r = 1 / ps))
+b0_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 0, clever_r = -1 / (1 - ps)))
+psi_tmle <- (b1_tmle + a * (y - b1_tmle) / ps) - (b0_tmle + (1 - a) * (y - b0_tmle) / (1 - ps))
+
+est_tbl <- bind_rows(
+  tidy(m_unadj, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "Unadjusted difference", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  avg_comparisons(m_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(method = "Parametric g-formula", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tidy(m_msm, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "IP weighting (MSM)", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tibble(
+    method = "Doubly robust (AIPW)",
+    estimate = mean(psi_aipw),
+    std_error = sd(psi_aipw) / sqrt(length(psi_aipw)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  ),
+  tibble(
+    method = "Clever-covariate plug-in",
+    estimate = mean(b1_tmle - b0_tmle),
+    std_error = sd(psi_tmle) / sqrt(length(psi_tmle)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  )
+)
+
+est_tbl |>
+  ggplot(aes(x = estimate, y = fct_rev(fct_inorder(method)))) +
+  geom_vline(xintercept = est_tbl$estimate[1], linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf_low, xmax = conf_high))
+```
+
+###
+
+Stacking the five intervals visually separates confounding bias from modeling choice: shifting from unadjusted comparison to any confounder-adjusted g-method adds roughly `+0.9` to `+1.0` kg, whereas switching among outcome, propensity, and doubly robust specifications moves the dot by less than a tenth of a kilogram (`3.44` to `3.52` kg).
+
+### Exercise 11
+
+Polish that five-estimator comparison into a publication-ready figure. Color `"Unadjusted Benchmark"` versus `"Confounding-Adjusted G-Methods"`, add a dotted reference line at `0` kg alongside the dashed line at `2.54` kg, format the horizontal axis from `0` to `5` kg with `" kg"` tick suffixes, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `3.44` to `3.52` kg agreement versus `2.54` kg unadjusted, a readable horizontal axis label, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-11
+#| echo: false
+learnr2::question(
+  "Polish that five-estimator comparison into a publication-ready figure. Color \"Unadjusted Benchmark\" versus \"Confounding-Adjusted G-Methods\", add a dotted reference line at 0 kg alongside the dashed line at 2.54 kg, format the horizontal axis from 0 to 5 kg with \" kg\" tick suffixes, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 3.44 to 3.52 kg agreement versus 2.54 kg unadjusted, a readable horizontal axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bootstrapping-intervals-and-comparing-g-methods-11-answer
+#| echo: true
+#| fig-alt: "Horizontal forest plot comparing five estimates and 95% confidence intervals for 1971-1982 weight gain from quitting smoking across 1,566 NHEFS participants, colored gray for the Unadjusted Benchmark (2.54 kg, 95% CI 1.66 to 3.43 kg) and blue for four Confounding-Adjusted G-Methods: Parametric g-formula (3.52 kg), IP weighting MSM (3.44 kg), Doubly robust AIPW (3.46 kg), and Clever-covariate plug-in (3.45 kg). All four causal g-methods align tightly near 3.5 kg well to the right of both 0 kg and the 2.54 kg unadjusted line."
+out_formula <- wt82_71 ~ qsmk * smokeintensity + sex + race + age + I(age^2) +
+  factor(education) + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+ps_formula <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+m_unadj <- lm(wt82_71 ~ qsmk, data = nhefs_complete)
+m_out <- lm(out_formula, data = nhefs_complete)
+ps <- predict(glm(ps_formula, family = binomial(), data = nhefs_complete), type = "response")
+sw <- ifelse(nhefs_complete$qsmk == 1, mean(nhefs_complete$qsmk) / ps, (1 - mean(nhefs_complete$qsmk)) / (1 - ps))
+m_msm <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = sw, id = seqn, corstr = "independence")
+
+b0 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 0))
+b1 <- predict(m_out, newdata = transform(nhefs_complete, qsmk = 1))
+y <- nhefs_complete$wt82_71
+a <- nhefs_complete$qsmk
+psi_aipw <- (b1 + a * (y - b1) / ps) - (b0 + (1 - a) * (y - b0) / (1 - ps))
+
+d_tmle <- nhefs_complete |> mutate(clever_r = if_else(qsmk == 1, 1 / ps, -1 / (1 - ps)))
+m_tmle <- lm(update(out_formula, . ~ . + clever_r), data = d_tmle)
+b1_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 1, clever_r = 1 / ps))
+b0_tmle <- predict(m_tmle, newdata = mutate(d_tmle, qsmk = 0, clever_r = -1 / (1 - ps)))
+psi_tmle <- (b1_tmle + a * (y - b1_tmle) / ps) - (b0_tmle + (1 - a) * (y - b0_tmle) / (1 - ps))
+
+est_tbl <- bind_rows(
+  tidy(m_unadj, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "Unadjusted difference", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  avg_comparisons(m_out, variables = "qsmk") |>
+    as_tibble() |>
+    transmute(method = "Parametric g-formula", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tidy(m_msm, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(method = "IP weighting (MSM)", estimate, std_error = std.error, conf_low = conf.low, conf_high = conf.high),
+  tibble(
+    method = "Doubly robust (AIPW)",
+    estimate = mean(psi_aipw),
+    std_error = sd(psi_aipw) / sqrt(length(psi_aipw)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  ),
+  tibble(
+    method = "Clever-covariate plug-in",
+    estimate = mean(b1_tmle - b0_tmle),
+    std_error = sd(psi_tmle) / sqrt(length(psi_tmle)),
+    conf_low = estimate - 1.96 * std_error,
+    conf_high = estimate + 1.96 * std_error
+  )
+)
+
+est_tbl |>
+  mutate(
+    group = if_else(method == "Unadjusted difference", "Unadjusted Benchmark", "Confounding-Adjusted G-Methods"),
+    method = fct_rev(fct_inorder(method))
+  ) |>
+  ggplot(aes(x = estimate, y = method, color = group)) +
+  geom_vline(xintercept = 0, linetype = "dotted", color = "gray55") +
+  geom_vline(xintercept = est_tbl$estimate[1], linetype = "dashed", color = "#718096") +
+  geom_pointrange(aes(xmin = conf_low, xmax = conf_high), linewidth = 0.85, size = 0.65) +
+  scale_x_continuous(labels = label_number(suffix = " kg"), limits = c(0, 5)) +
+  scale_color_manual(
+    values = c(
+      "Unadjusted Benchmark" = "#718096",
+      "Confounding-Adjusted G-Methods" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Estimated Causal Effect of Smoking Cessation Across Five Estimators",
+    subtitle = "Outcome, IP-weighted, and doubly robust g-methods agree within 3.44 to 3.52 kg\nvs. 2.54 kg before confounder adjustment",
+    x = "Estimated 1971-1982 Weight Gain from Quitting",
+    y = NULL,
+    color = NULL,
+    caption = "Source: NHEFS complete-outcome cohort (1971-1982, n = 1,566)"
+  )
+```
+
+###
+
+Cross-method agreement between `3.44` and `3.52` kg rules out fragile dependence on either parametric nuisance model alone, leaving substantive credibility where Chapter 13 insists it belongs: expert scrutiny of conditional exchangeability, measurement fidelity, and how sharply "quitting smoking" defines a hypothetical target trial.
+
+## Summary
+
+This tutorial covered "Chapter 13: Standardization and the Parametric G-Formula" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to estimate average causal effects in high-dimensional observational cohorts using parametric outcome regressions, three-block clone-and-predict standardization, nonparametric bootstrap intervals, and doubly robust combinations with inverse probability weighting.
+
+For foundational derivations and modern software workflows on these methods, see James M. Robins's `1986` *Mathematical Modelling* paper introducing the g-computation algorithm formula ([DOI: 10.1016/0270-0255(86)90088-6](https://doi.org/10.1016/0270-0255(86)90088-6)), Heejung Bang and James M. Robins's `2005` *Biometrics* article [*Doubly Robust Estimation in Missing Data and Causal Inference Models*](https://doi.org/10.1111/j.1541-0420.2005.00377.x), and the [**marginaleffects** g-computation chapter](https://marginaleffects.com/chapters/gcomputation.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/standardization-g-formula/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs three-block clone-and-predict standardization (`5.27 - 1.76 = 3.52` kg, bootstrap `95%` CI `[2.55, 4.48]`) with stabilized IP weighting (`3.44` kg) and doubly robust AIPW and clever-covariate plug-in estimators (`3.46` and `3.45` kg) across `1,566` NHEFS smokers.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/standardization-g-formula/`.
+
+###
+
+The next tutorial, "G-Estimation of Structural Nested Models," introduces the third member of Robins's g-methods family, estimating conditional treatment effects directly from conditional independence between candidate blipped-down counterfactual outcomes and observed treatment.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "standardization-g-formula")
+```

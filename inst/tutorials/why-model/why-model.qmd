@@ -1,0 +1,1489 @@
+---
+title: "Why Model?"
+subtitle: "Saturated group means, parametric smoothing, and the bias-variance trade-off."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(patchwork)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 11: Why Model? from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why empirical subgroup averages fail in continuous or high-dimensional covariate spaces, how parametric and local smoothing models borrow information across observations, and how model complexity governs the bias-variance trade-off.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `why-model`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Why Model?"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named why-model. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Why Model?\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Identifiability conditions determine whether an unknown target quantity can be written as a function of an infinite super-population distribution, whereas statistical modeling addresses finite samples where most covariate combinations contain few or zero people. Even purely descriptive conditional expectations require modeling assumptions as soon as predictors take many distinct values.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[broom](https://broom.tidymodels.org/)**, **[patchwork](https://patchwork.data-imaginist.com/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, broom, patchwork, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(patchwork)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom**, **patchwork**, and **scales** for tidying fitted models, combining multi-panel graphics, and labeling axes. The `nhefs_complete` cohort in **causaldata** follows `1,566` adult cigarette smokers from the `1971` baseline NHANES I interview through `1982`.
+
+## Saturated means, parametric models, and smoothing
+
+When a variable splits a large sample into just two categories, subgroup sample averages estimate each conditional population mean directly without restricting functional form. Using `nhefs_complete` from **causaldata**, we trace how subdividing continuous predictors like `age` and `smokeintensity` empties empirical cells and forces analysts to borrow information across individuals via parametric and local smoothing models.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` using `nhefs_complete` to calculate, within each level of binary smoking cessation (`qsmk`), the participant count `n`, mean weight change `mean_wt` (`wt82_71`, in kg), standard error `se_wt`, and 95% Wald confidence bounds `ci_low` and `ci_high`, rounding decimal columns to `2` places and sorting by `qsmk`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd using nhefs_complete to calculate, within each level of binary smoking cessation (qsmk), the participant count n, mean weight change mean_wt (wt82_71, in kg), standard error se_wt, and 95% Wald confidence bounds ci_low and ci_high, rounding decimal columns to 2 places and sorting by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-1-answer
+#| echo: true
+nhefs_complete |>
+  summarize(
+    n = n(),
+    mean_wt = round(mean(wt82_71), 2),
+    se_wt = round(sd(wt82_71) / sqrt(n()), 2),
+    ci_low = round(mean(wt82_71) - 1.96 * sd(wt82_71) / sqrt(n()), 2),
+    ci_high = round(mean(wt82_71) + 1.96 * sd(wt82_71) / sqrt(n()), 2),
+    .by = qsmk
+  ) |>
+  arrange(qsmk)
+```
+
+###
+
+Subgroup sample averages consistently target the super-population conditional means $E[\text{Weight Change} \mid \text{Quit} = 0]$ and $E[\text{Weight Change} \mid \text{Quit} = 1]$, converging toward those unknown parameters as sample size grows unlike an inconsistent rule such as picking the first person in each group. Across `1,163` continuing smokers and `403` quitters, empirical weight gain averages `1.98` kg (`95%` CI `[1.56, 2.41]`) versus `4.53` kg (`95%` CI `[3.67, 5.38]`).
+
+### Exercise 2
+
+Replace the code in that chunk to fit an ordinary least squares linear model of `wt82_71` on binary `qsmk` in `nhefs_complete` and return a two-row tibble (`qsmk = 0` and `1`) showing the model's predicted conditional means (`estimate`), standard errors (`std.error`), and 95% Wald confidence intervals (`conf.low`, `conf.high`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to fit an ordinary least squares linear model of wt82_71 on binary qsmk in nhefs_complete and return a two-row tibble (qsmk = 0 and 1) showing the model's predicted conditional means (estimate), standard errors (std.error), and 95% Wald confidence intervals (conf.low, conf.high) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-2-answer
+#| echo: true
+fit_sat <- lm(wt82_71 ~ qsmk, data = nhefs_complete)
+pr_sat <- predict(fit_sat, newdata = tibble(qsmk = c(0, 1)), se.fit = TRUE)
+
+tibble(
+  qsmk = c(0L, 1L),
+  estimate = round(as.numeric(pr_sat$fit), 2),
+  std.error = round(as.numeric(pr_sat$se.fit), 2),
+  conf.low = round(as.numeric(pr_sat$fit) - 1.96 * as.numeric(pr_sat$se.fit), 2),
+  conf.high = round(as.numeric(pr_sat$fit) + 1.96 * as.numeric(pr_sat$se.fit), 2)
+)
+```
+
+###
+
+Writing $E[\text{Weight Change} \mid \text{Quit}] = \theta_0 + \theta_1 \cdot \text{Quit}$ uses two unrestricted parameters ($\hat{\theta}_0 = 1.98$, $\hat{\theta}_1 = 2.54$) to represent two unknown population means, reproducing the exact nonparametric sample averages `1.98` kg and `4.53` kg. Because a saturated conditional mean specification places zero mathematical restrictions on the two group means, it is Fisher consistent—evaluating it on the entire super-population returns the true conditional means automatically, with slight standard-error shifts (`0.23` and `0.39` vs. `0.22` and `0.44`) arising only because classical ordinary least squares pools residual variance across groups.
+
+### Exercise 3
+
+Replace the code in that chunk to group baseline daily cigarette consumption (`smokeintensity`) in `nhefs_complete` into four ordered categories—`"1. Light (1-10)"`, `"2. Moderate (11-20)"`, `"3. Heavy (21-30)"`, and `"4. Very heavy (31+)"`—and summarize each group's count `n`, mean weight change `mean_wt`, standard error `se_wt`, and 95% confidence interval width `ci_width`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to group baseline daily cigarette consumption (smokeintensity) in nhefs_complete into four ordered categories—\"1. Light (1-10)\", \"2. Moderate (11-20)\", \"3. Heavy (21-30)\", and \"4. Very heavy (31+)\"—and summarize each group's count n, mean weight change mean_wt, standard error se_wt, and 95% confidence interval width ci_width, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-3-answer
+#| echo: true
+nhefs_complete |>
+  mutate(
+    smoke_group = case_when(
+      smokeintensity <= 10 ~ "1. Light (1-10)",
+      smokeintensity <= 20 ~ "2. Moderate (11-20)",
+      smokeintensity <= 30 ~ "3. Heavy (21-30)",
+      TRUE ~ "4. Very heavy (31+)"
+    )
+  ) |>
+  summarize(
+    n = n(),
+    mean_wt = round(mean(wt82_71), 2),
+    se_wt = round(sd(wt82_71) / sqrt(n()), 2),
+    ci_width = round(2 * 1.96 * sd(wt82_71) / sqrt(n()), 2),
+    .by = smoke_group
+  ) |>
+  arrange(smoke_group)
+```
+
+###
+
+Partitioning the same `1,566` smokers into four categories leaves every category-specific sample mean (`2.03`, `2.86`, `3.32`, and `2.37` kg) unbiased for its stratum mean while shrinking cell counts in the upper tiers to `216` and `226`. Smaller cell denominators inflate standard errors from `0.28` kg in the `718`-person moderate group to `0.58` kg in the `31+` group, more than doubling the 95% confidence interval width from `1.12` kg to `2.26` kg.
+
+### Exercise 4
+
+Replace the code in that chunk to build the complete integer Cartesian grid of `qsmk` (`0` and `1`), `age` (spanning the observed minimum to maximum integer ages in `nhefs_complete`), and `smokeintensity` (spanning the observed minimum to maximum integer cigarette counts), join observed cell counts from `nhefs_complete`, and report `total_cells`, `occupied` (cells with at least one person), `empty` (cells with zero people), `prop_empty` (rounded to `3` decimals), and `n_at_65` (total participants smoking exactly `65` cigarettes per day). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to build the complete integer Cartesian grid of qsmk (0 and 1), age (spanning the observed minimum to maximum integer ages in nhefs_complete), and smokeintensity (spanning the observed minimum to maximum integer cigarette counts), join observed cell counts from nhefs_complete, and report total_cells, occupied (cells with at least one person), empty (cells with zero people), prop_empty (rounded to 3 decimals), and n_at_65 (total participants smoking exactly 65 cigarettes per day). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-4-answer
+#| echo: true
+expand_grid(
+  qsmk = c(0, 1),
+  age = min(nhefs_complete$age):max(nhefs_complete$age),
+  smokeintensity = min(nhefs_complete$smokeintensity):max(nhefs_complete$smokeintensity)
+) |>
+  left_join(
+    nhefs_complete |> count(qsmk, age, smokeintensity),
+    by = c("qsmk", "age", "smokeintensity")
+  ) |>
+  mutate(n = replace_na(n, 0L)) |>
+  summarize(
+    total_cells = n(),
+    occupied = sum(n > 0),
+    empty = sum(n == 0),
+    prop_empty = round(mean(n == 0), 3),
+    n_at_65 = sum(n[smokeintensity == 65])
+  )
+```
+
+###
+
+Cross-classifying binary cessation with `50` baseline ages (`25` to `74`) and `80` cigarette intensities (`1` to `80`) creates `8,000` cells, of which `7,337` (`91.7%`) contain zero participants and `n_at_65 = 0` across the entire study. Because sample averages divide by zero inside empty cells, the data cannot speak for themselves at unobserved covariate profiles without a model that borrows information from neighboring observations.
+
+### Exercise 5
+
+Replace the code in that chunk to fit a 2-parameter ordinary least squares linear conditional mean model of `wt82_71` on continuous `age` in `nhefs_complete` and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to fit a 2-parameter ordinary least squares linear conditional mean model of wt82_71 on continuous age in nhefs_complete and display term, estimate, std.error, conf.low, and conf.high rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-5-answer
+#| echo: true
+lm(wt82_71 ~ age, data = nhefs_complete) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 3)))
+```
+
+###
+
+Imposing the parametric restriction $E[\text{Weight Change} \mid \text{Age}] = \theta_0 + \theta_1 \cdot \text{Age}$ compresses `50` distinct age-specific population means into two parameters estimated by minimizing squared residuals across all `1,566` people: $\hat{\theta}_0 = 9.16$ (`95%` CI `[7.72, 10.6]`) and $\hat{\theta}_1 = -0.149$ kg per year (`95%` CI `[-0.181, -0.118]`). Because this conditional mean model restricts $E[Y \mid X]$ to a straight line while leaving the error distribution and marginal age distribution unrestricted, it is technically semiparametric for the full joint distribution $(X, Y)$.
+
+### Exercise 6
+
+Relax that constant-slope restriction by adding a quadratic age term `I(age^2)` to the ordinary least squares regression of `wt82_71` on `age`, displaying `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-6
+#| echo: false
+learnr2::question(
+  "Relax that constant-slope restriction by adding a quadratic age term I(age^2) to the ordinary least squares regression of wt82_71 on age, displaying term, estimate, std.error, conf.low, and conf.high rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-6-answer
+#| echo: true
+lm(wt82_71 ~ age + I(age^2), data = nhefs_complete) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 4)))
+```
+
+###
+
+Statisticians still classify $E[\text{Weight Change} \mid \text{Age}] = \theta_0 + \theta_1 \cdot \text{Age} + \theta_2 \cdot \text{Age}^2$ as linear in parameters because $(\theta_0, \theta_1, \theta_2)$ enter additively, even though squaring `age` bends the age-response curve into a downward-opening parabola. Here $\hat{\theta}_1 = 0.498$ (`95%` CI `[0.268, 0.726]`) and $\hat{\theta}_2 = -0.0072$ (`95%` CI `[-0.0097, -0.0047]`) show positive weight gain flattening near age `35` (`-0.498 / (2 * -0.0072)`) before turning sharply negative in older adults.
+
+### Exercise 7
+
+Compare global parametric smoothing against local neighborhood smoothing across baseline age. Replace the code in that chunk to fit three models of `wt82_71` on `age` in `nhefs_complete`—`"Linear"`, `"Quadratic"` (`age + I(age^2)`), and `"LOESS"` (local polynomial regression with `span = 0.75`)—and return a `9`-row tibble comparing `model`, `age`, `estimate`, `std.error`, `conf.low`, and `conf.high` at ages `30`, `50`, and `70`, sorted by `age` and `model` and rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-7
+#| echo: false
+learnr2::question(
+  "Compare global parametric smoothing against local neighborhood smoothing across baseline age. Replace the code in that chunk to fit three models of wt82_71 on age in nhefs_complete—\"Linear\", \"Quadratic\" (age + I(age^2)), and \"LOESS\" (local polynomial regression with span = 0.75)—and return a 9-row tibble comparing model, age, estimate, std.error, conf.low, and conf.high at ages 30, 50, and 70, sorted by age and model and rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-7-answer
+#| echo: true
+age_pts <- tibble(age = c(30L, 50L, 70L))
+models_age <- list(
+  Linear = lm(wt82_71 ~ age, data = nhefs_complete),
+  Quadratic = lm(wt82_71 ~ age + I(age^2), data = nhefs_complete),
+  LOESS = loess(wt82_71 ~ age, data = nhefs_complete, span = 0.75)
+)
+
+imap(models_age, function(fit, nm) {
+  pr <- predict(fit, newdata = age_pts, se = TRUE)
+  est <- as.numeric(pr$fit)
+  se <- as.numeric(pr$se.fit)
+  tibble(
+    model = nm,
+    age = age_pts$age,
+    estimate = round(est, 2),
+    std.error = round(se, 2),
+    conf.low = round(est - 1.96 * se, 2),
+    conf.high = round(est + 1.96 * se, 2)
+  )
+}) |>
+  list_rbind() |>
+  arrange(age, model)
+```
+
+###
+
+Local smoothers like `loess()` weight observations inside a sliding age window controlled by `span = 0.75` rather than enforcing one global polynomial across ages `25` to `74`. At age `70`, the rigid straight line predicts `-1.3` kg (`95%` CI `[-2.21, -0.38]`) because younger adults pull its slope upward, whereas the `3`-parameter parabola (`-4.69` kg, `SE = 0.76`) closely tracks the local smoother (`-5.13` kg, `SE = 0.92`) with a smaller standard error.
+
+### Exercise 8
+
+Extend parametric smoothing to a multidimensional response surface over cessation status, age, and smoking intensity. Replace the code in that chunk to fit an ordinary least squares model of `wt82_71` on `qsmk`, `age`, `I(age^2)`, `smokeintensity`, and `I(smokeintensity^2)` in `nhefs_complete`, returning `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-8
+#| echo: false
+learnr2::question(
+  "Extend parametric smoothing to a multidimensional response surface over cessation status, age, and smoking intensity. Replace the code in that chunk to fit an ordinary least squares model of wt82_71 on qsmk, age, I(age^2), smokeintensity, and I(smokeintensity^2) in nhefs_complete, returning term, estimate, std.error, conf.low, and conf.high rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-8-answer
+#| echo: true
+lm(
+  wt82_71 ~ qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2),
+  data = nhefs_complete
+) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 4)))
+```
+
+###
+
+Only `6` parameters summarize all `8,000` `(qsmk, age, smokeintensity)` cells by assuming an additive quadratic response surface:
+
+$$
+\begin{aligned}
+\widehat{\text{Weight Change}} =\ & -5.61 + 3.23 \cdot \text{Quit} + 0.488 \cdot \text{Age} \\
+&{} - 0.0072 \cdot \text{Age}^2 + 0.0741 \cdot \text{Intensity} \\
+&{} - 0.0012 \cdot \text{Intensity}^2
+\end{aligned}
+$$
+
+Holding age and baseline smoking intensity fixed along this smooth surface increases expected weight gain among quitters by `3.23` kg (`95%` CI `[2.36, 4.09]`) compared with `2.54` kg (`4.53 - 1.98`) in the unadjusted comparison, because older smokers both quit more frequently and lose weight with age.
+
+### Exercise 9
+
+Use parametric borrowing to estimate conditional means inside empty covariate cells and see how functional-form assumptions shift those estimates. Replace the code in that chunk to compare an additive `"Linear"` model (`qsmk + age + smokeintensity`) against the `"Quadratic"` surface (`qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2)`) across three profiles—`"1. Non-quit, 40y, 20/d"` (`qsmk = 0, age = 40, smokeintensity = 20`), `"2. Quit, 50y, 32/d (n=0)"` (`qsmk = 1, age = 50, smokeintensity = 32`), and `"3. Quit, 65y, 65/d (n=0)"` (`qsmk = 1, age = 65, smokeintensity = 65`)—displaying `model`, `profile`, `estimate`, `std.error`, `conf.low`, and `conf.high` sorted by `profile` and `model` and rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-9
+#| echo: false
+learnr2::question(
+  "Use parametric borrowing to estimate conditional means inside empty covariate cells and see how functional-form assumptions shift those estimates. Replace the code in that chunk to compare an additive \"Linear\" model (qsmk + age + smokeintensity) against the \"Quadratic\" surface (qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2)) across three profiles—\"1. Non-quit, 40y, 20/d\" (qsmk = 0, age = 40, smokeintensity = 20), \"2. Quit, 50y, 32/d (n=0)\" (qsmk = 1, age = 50, smokeintensity = 32), and \"3. Quit, 65y, 65/d (n=0)\" (qsmk = 1, age = 65, smokeintensity = 65)—displaying model, profile, estimate, std.error, conf.low, and conf.high sorted by profile and model and rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-9-answer
+#| echo: true
+fit_surf_lin <- lm(wt82_71 ~ qsmk + age + smokeintensity, data = nhefs_complete)
+fit_surf_quad <- lm(
+  wt82_71 ~ qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2),
+  data = nhefs_complete
+)
+target_profiles <- tibble(
+  profile = c(
+    "1. Non-quit, 40y, 20/d",
+    "2. Quit, 50y, 32/d (n=0)",
+    "3. Quit, 65y, 65/d (n=0)"
+  ),
+  qsmk = c(0L, 1L, 1L),
+  age = c(40L, 50L, 65L),
+  smokeintensity = c(20L, 32L, 65L)
+)
+
+imap(
+  list("Linear" = fit_surf_lin, "Quadratic" = fit_surf_quad),
+  function(fit, nm) {
+    pr <- predict(fit, newdata = target_profiles, se.fit = TRUE)
+    est <- as.numeric(pr$fit)
+    se <- as.numeric(pr$se.fit)
+    tibble(
+      model = nm,
+      profile = target_profiles$profile,
+      estimate = round(est, 2),
+      std.error = round(se, 2),
+      conf.low = round(est - 1.96 * se, 2),
+      conf.high = round(est + 1.96 * se, 2)
+    )
+  }
+) |>
+  list_rbind() |>
+  arrange(profile, model)
+```
+
+###
+
+Both models deliver finite estimates inside empty cells where sample means do not exist, yet their answers diverge sharply in sparse corners of the covariate space. For an empty cell near the center of the data (`50` years old, `32` cigarettes/day), linear and quadratic predictions sit within `1` kg (`4.22` vs. `5.2` kg), whereas at the extreme empty cell (`65` years old, `65` cigarettes/day) the linear plane predicts `+2.55` kg (`SE = 0.91`) while the curved quadratic surface predicts `-1.18` kg (`SE = 1.64`).
+
+### Exercise 10
+
+Conditional mean models for binary outcomes typically apply a logit link function so predicted probabilities stay inside `(0, 1)`. Replace the code in that chunk to model binary `qsmk` on `age + I(age^2) + smokeintensity + I(smokeintensity^2)` in `nhefs_complete` under both a `"Logit"` link (binomial generalized linear model) and an `"Identity"` link (ordinary least squares), comparing predicted quitting probabilities (`estimate`), `std.error`, `conf.low`, and `conf.high` rounded to `3` decimals at three `(age, cigs)` profiles: `(28, 65)`, `(50, 20)`, and `(72, 5)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-10
+#| echo: false
+learnr2::question(
+  "Conditional mean models for binary outcomes typically apply a logit link function so predicted probabilities stay inside (0, 1). Replace the code in that chunk to model binary qsmk on age + I(age^2) + smokeintensity + I(smokeintensity^2) in nhefs_complete under both a \"Logit\" link (binomial generalized linear model) and an \"Identity\" link (ordinary least squares), comparing predicted quitting probabilities (estimate), std.error, conf.low, and conf.high rounded to 3 decimals at three (age, cigs) profiles: (28, 65), (50, 20), and (72, 5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-10-answer
+#| echo: true
+fit_q_logit <- glm(
+  qsmk ~ age + I(age^2) + smokeintensity + I(smokeintensity^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+fit_q_lpm <- lm(
+  qsmk ~ age + I(age^2) + smokeintensity + I(smokeintensity^2),
+  data = nhefs_complete
+)
+q_profiles <- tibble(
+  age = c(28L, 50L, 72L),
+  smokeintensity = c(65L, 20L, 5L)
+)
+pr_logit <- predict(fit_q_logit, newdata = q_profiles, type = "response", se.fit = TRUE)
+pr_lpm <- predict(fit_q_lpm, newdata = q_profiles, se.fit = TRUE)
+
+bind_rows(
+  tibble(
+    link = "Logit",
+    age = q_profiles$age,
+    cigs = q_profiles$smokeintensity,
+    estimate = as.numeric(pr_logit$fit),
+    std.error = as.numeric(pr_logit$se.fit)
+  ),
+  tibble(
+    link = "Identity",
+    age = q_profiles$age,
+    cigs = q_profiles$smokeintensity,
+    estimate = as.numeric(pr_lpm$fit),
+    std.error = as.numeric(pr_lpm$se.fit)
+  )
+) |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error,
+    across(where(is.double), \(x) round(x, 3))
+  ) |>
+  arrange(age, link)
+```
+
+###
+
+Generalized linear models pair a linear predictor $\sum_{j=0}^{p} \theta_j X_j$ with a canonical link $g\{E[Y \mid X]\}$—identity for unrestricted continuous means, log for positive rates, and logit $\log\{p / (1 - p)\}$ for dichotomous indicators so $\widehat{E}[Y \mid X] = \text{expit}(\sum \hat{\theta}_j X_j)$ stays strictly between `0` and `1`. Across moderate and extreme smoker profiles, logit and identity links agree closely (`0.252` vs. `0.254` at age `50` and `20` cigarettes/day, and `0.511` vs. `0.493` at age `72` and `5` cigarettes/day), previewing the logistic propensity models used for inverse probability weighting.
+
+### Exercise 11
+
+Replace the code in that chunk with an exploratory scatterplot of `wt82_71` against `age` in `nhefs_complete` using semi-transparent points overlaid with three unshaded conditional-mean curves: a straight linear regression line, a quadratic `age + age^2` curve, and a dashed local LOESS smooth. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with an exploratory scatterplot of wt82_71 against age in nhefs_complete using semi-transparent points overlaid with three unshaded conditional-mean curves: a straight linear regression line, a quadratic age + age^2 curve, and a dashed local LOESS smooth. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 11-year weight change (-41 to +49 kg) against baseline age (25 to 74 years) for 1,566 NHEFS smokers, overlaid with a straight red linear regression line, a curved blue quadratic fit, and a dashed green LOESS smooth. The quadratic and LOESS curves stay near +4 kg between ages 25 and 45 before curving steeply downward below -5 kg past age 70, while the straight line misses both ends."
+nhefs_complete |>
+  ggplot(aes(x = age, y = wt82_71)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "firebrick") +
+  geom_smooth(method = "lm", formula = y ~ x + I(x^2), se = FALSE, color = "steelblue") +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, color = "darkgreen", linetype = "dashed")
+```
+
+###
+
+Individual weight changes scatter widely from `-41.3` kg to `+48.5` kg around any conditional mean curve, making raw point clouds hard to read by eye without smoothing. Overlaying the three smooths reveals immediately that the `3`-parameter quadratic parabola and local LOESS smoother bend together across age while the `2`-parameter straight line understates weight loss past age `60`.
+
+### Exercise 12
+
+Polish that figure into a publication-ready graphic comparing empirical `5`-year age-bin averages against the `"Linear (2 params)"`, `"Quadratic (3 params)"`, and `"LOESS Smooth"` conditional mean estimators on `nhefs_complete`. Plot faint background participant points, dark dots for `5`-year bin means (`floor(age / 5) * 5 + 2.5`), a dotted zero-change reference line, distinct colors and linetypes with the legend on top, tick labels with `" yr"` and `" kg"` suffixes, a minimal theme, a declarative title, a takeaway subtitle citing `-4.69 kg` versus `-1.30 kg` at age `70`, and a source caption stating `n = 1,566`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-12
+#| echo: false
+learnr2::question(
+  "Polish that figure into a publication-ready graphic comparing empirical 5-year age-bin averages against the \"Linear (2 params)\", \"Quadratic (3 params)\", and \"LOESS Smooth\" conditional mean estimators on nhefs_complete. Plot faint background participant points, dark dots for 5-year bin means (floor(age / 5) * 5 + 2.5), a dotted zero-change reference line, distinct colors and linetypes with the legend on top, tick labels with \" yr\" and \" kg\" suffixes, a minimal theme, a declarative title, a takeaway subtitle citing -4.69 kg versus -1.30 kg at age 70, and a source caption stating n = 1,566. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 11-year weight change (in kg) by baseline age (in yr) for 1,566 NHEFS smokers, showing faint gray individual points, ten black 5-year age-bin mean dots, a dashed red Linear (2 params) line, a solid blue Quadratic (3 params) curve, and a dot-dash green LOESS Smooth. Five-year bin means hover near +4 kg from ages 27.5 to 42.5 before dropping to -7.96 kg at age 72.5, closely matched by the quadratic and LOESS curves."
+age_bins <- nhefs_complete |>
+  mutate(age_mid = floor(age / 5) * 5 + 2.5) |>
+  summarize(mean_wt = mean(wt82_71), n = n(), .by = age_mid)
+
+nhefs_complete |>
+  ggplot(aes(x = age, y = wt82_71)) +
+  geom_hline(yintercept = 0, linetype = "dotted", color = "gray50") +
+  geom_point(alpha = 0.12, size = 1.2, color = "gray40") +
+  geom_point(
+    data = age_bins,
+    aes(x = age_mid, y = mean_wt),
+    size = 2.6,
+    color = "#1a202c"
+  ) +
+  geom_smooth(
+    aes(color = "Linear (2 params)", linetype = "Linear (2 params)"),
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    linewidth = 0.95
+  ) +
+  geom_smooth(
+    aes(color = "Quadratic (3 params)", linetype = "Quadratic (3 params)"),
+    method = "lm",
+    formula = y ~ x + I(x^2),
+    se = FALSE,
+    linewidth = 0.95
+  ) +
+  geom_smooth(
+    aes(color = "LOESS Smooth", linetype = "LOESS Smooth"),
+    method = "loess",
+    formula = y ~ x,
+    se = FALSE,
+    linewidth = 0.95
+  ) +
+  scale_x_continuous(labels = label_number(suffix = " yr")) +
+  scale_y_continuous(labels = label_number(suffix = " kg")) +
+  scale_color_manual(
+    values = c(
+      "Linear (2 params)" = "#c53030",
+      "Quadratic (3 params)" = "#2b6cb0",
+      "LOESS Smooth" = "#2f855a"
+    )
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Linear (2 params)" = "dashed",
+      "Quadratic (3 params)" = "solid",
+      "LOESS Smooth" = "dotdash"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Eleven-Year Weight Change by Baseline Age in NHEFS",
+    subtitle = "Quadratic and LOESS fits capture steep weight loss past age 55 (-4.69 kg at age 70 vs. -1.30 kg linear)",
+    x = "Baseline Age",
+    y = "Weight Change, 1971-1982",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: NHEFS complete-case cohort via causaldata (n = 1,566, black dots show 5-year bin means)"
+  )
+```
+
+###
+
+Plotting `5`-year empirical bin averages (`+3.60` kg at `27.5` yr, peaking at `+4.66` kg at `42.5` yr, and falling to `-7.96` kg in the `19`-person `72.5` yr bin) makes the parametric trade-off concrete. Adding a single quadratic parameter lets the global regression track nonlinear aging nearly as faithfully as LOESS while smoothing across noisy sparse tail bins.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare saturated means and parametric smooths on NHEFS
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: saturated-means-parametric-models-and-smoothing-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare saturated means and parametric smooths on NHEFS In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+why-model $ git log --oneline -3
+8b14e2a (HEAD -> main, origin/main) Compare saturated means and parametric smooths on NHEFS
+4d09c11 Initial commit
+```
+
+###
+
+Adding `I(age^2)` reduced visible misspecification on `nhefs_complete`, yet adding cubic, quartic, or tenth-degree terms would make the fitted curve increasingly wiggly. Deciding where to stop requires measuring how extra parameters trade reduced misspecification bias against inflated sampling variance.
+
+## Quantifying the bias-variance trade-off
+
+In empirical cohorts like `nhefs_complete`, the true super-population conditional mean function is unknown, so we cannot directly observe how much misspecification bias a straight line incurs. Simulating repeated samples from a known nonlinear dose-response curve lets us measure bias, variance, confidence interval calibration, and root mean squared error across polynomial degrees.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that sets `set.seed(1)` and simulates a `40`-person study `sim_40` where integer treatment dose `a` is sampled uniformly with replacement from `0:100` (mg/day) and continuous biomarker outcome `y` (in g/dL) follows $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ with normal noise $\varepsilon \sim \mathcal{N}(0, 1^2)$. Summarize total sample size `n`, the number of participants with `a == 90` (`n_at_90`), `min_a`, `max_a`, `mean_y` (rounded to `2` decimals), and the exact population parameter `true_mu_90` at $A = 90$ (rounded to `2` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that sets set.seed(1) and simulates a 40-person study sim_40 where integer treatment dose a is sampled uniformly with replacement from 0:100 (mg/day) and continuous biomarker outcome y (in g/dL) follows y = 1 + 8 * (1 - exp(-a / 35)) + epsilon with normal noise epsilon ~ N(0, 1^2). Summarize total sample size n, the number of participants with a == 90 (n_at_90), min_a, max_a, mean_y (rounded to 2 decimals), and the exact population parameter true_mu_90 at A = 90 (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-1-answer
+#| echo: true
+set.seed(1)
+sim_40 <- tibble(
+  a = sample(0:100, size = 40, replace = TRUE),
+  y = 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+)
+
+sim_40 |>
+  summarize(
+    n = n(),
+    n_at_90 = sum(a == 90),
+    min_a = min(a),
+    max_a = max(a),
+    mean_y = round(mean(y), 2),
+    true_mu_90 = round(1 + 8 * (1 - exp(-90 / 35)), 2)
+  )
+```
+
+###
+
+Diminishing returns cause $E[Y \mid A = a] = 1 + 8(1 - e^{-a / 35})$ to climb steeply at low doses (`1.00` to `6.08` g/dL across `a = 0` to `35`) and flatten at high doses, reaching `true_mu_90 = 8.39` g/dL at $A = 90$. Because `40` draws across `101` integer doses leave `n_at_90 = 0`, no empirical sample average exists at $A = 90$.
+
+### Exercise 2
+
+Compare underfit, moderate, and overfit polynomial estimators of $E[Y \mid A = 90]$ on that `40`-person sample. Replace the code in that chunk to set `set.seed(1)`, generate `sim_40`, fit polynomial regressions of degrees `1`, `2`, and `8` on `a`, and return a `3`-row tibble with `degree`, `n_params`, predicted mean `est_90` at `a = 90`, standard error `se_90`, `95%` $t$-interval bounds `ci_low` and `ci_high`, and interval width `ci_width`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-2
+#| echo: false
+learnr2::question(
+  "Compare underfit, moderate, and overfit polynomial estimators of E[Y | A = 90] on that 40-person sample. Replace the code in that chunk to set set.seed(1), generate sim_40, fit polynomial regressions of degrees 1, 2, and 8 on a, and return a 3-row tibble with degree, n_params, predicted mean est_90 at a = 90, standard error se_90, 95% t-interval bounds ci_low and ci_high, and interval width ci_width, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-2-answer
+#| echo: true
+set.seed(1)
+sim_40 <- tibble(
+  a = sample(0:100, size = 40, replace = TRUE),
+  y = 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+)
+
+map(c(1L, 2L, 8L), function(d) {
+  fit <- lm(y ~ poly(a, d), data = sim_40)
+  pr <- predict(fit, newdata = tibble(a = 90), se.fit = TRUE)
+  crit <- qt(0.975, df = fit$df.residual)
+  est <- as.numeric(pr$fit)
+  se <- as.numeric(pr$se.fit)
+  tibble(
+    degree = d,
+    n_params = d + 1L,
+    est_90 = round(est, 2),
+    se_90 = round(se, 2),
+    ci_low = round(est - crit * se, 2),
+    ci_high = round(est + crit * se, 2),
+    ci_width = round(2 * crit * se, 2)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Forcing a straight line onto a flattening curve overshoots the ceiling at `est_90 = 9.05` g/dL, pushing its `95%` confidence interval `[8.44, 9.67]` completely above the true `8.39` g/dL parameter. Adding one quadratic term centers the estimate at `8.44` (`[7.82, 9.05]`, `ci_width = 1.23`), whereas jumping to `9` parameters (`degree = 8`) inflates `se_90` from `0.3` to `0.49` and widens the interval to `1.98` g/dL.
+
+### Exercise 3
+
+Examine what happens in the limit when the number of model parameters equals the number of distinct data points. Replace the code in that chunk to set `set.seed(1)`, simulate `12` observations at evenly spaced doses `a = seq(0, 99, by = 9)` under $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ ($\sigma = 1$), fit polynomials of degrees `1`, `2`, `5`, and `11`, and report `degree`, `n_params`, `in_sample_rmse` (root mean squared residual on the `12` points, `2` decimals), `r_squared` (`3` decimals), and `true_curve_rmse` (root mean squared error of predictions against the noiseless curve across `a = 0:100`, `2` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-3
+#| echo: false
+learnr2::question(
+  "Examine what happens in the limit when the number of model parameters equals the number of distinct data points. Replace the code in that chunk to set set.seed(1), simulate 12 observations at evenly spaced doses a = seq(0, 99, by = 9) under y = 1 + 8 * (1 - exp(-a / 35)) + epsilon (sigma = 1), fit polynomials of degrees 1, 2, 5, and 11, and report degree, n_params, in_sample_rmse (root mean squared residual on the 12 points, 2 decimals), r_squared (3 decimals), and true_curve_rmse (root mean squared error of predictions against the noiseless curve across a = 0:100, 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-3-answer
+#| echo: true
+set.seed(1)
+sim_12 <- tibble(
+  a = seq(0, 99, by = 9),
+  y = 1 + 8 * (1 - exp(-a / 35)) + rnorm(12, mean = 0, sd = 1.0)
+)
+dose_grid <- tibble(a = 0:100, truth = 1 + 8 * (1 - exp(-a / 35)))
+
+map(c(1L, 2L, 5L, 11L), function(d) {
+  fit <- lm(y ~ poly(a, d), data = sim_12)
+  preds <- as.numeric(predict(fit, newdata = dose_grid))
+  tibble(
+    degree = d,
+    n_params = d + 1L,
+    in_sample_rmse = round(sqrt(mean(residuals(fit)^2)), 2),
+    r_squared = round(summary(fit)$r.squared, 3),
+    true_curve_rmse = round(sqrt(mean((preds - dose_grid$truth)^2)), 2)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+When `n_params = 12` matches all `12` observations (`degree = 11`), the polynomial passes directly through every noisy point (`in_sample_rmse = 0`, `r_squared = 1`) without borrowing information across observed doses. Interpolating random noise causes violent oscillations between observed doses, blowing `true_curve_rmse` up to `2.6` g/dL compared with `0.46` g/dL for the `3`-parameter quadratic curve.
+
+### Exercise 4
+
+Test confidence interval calibration under misspecification across repeated samples. Replace the code in that chunk to set `set.seed(1)`, simulate `200` independent `40`-person datasets from $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ ($\sigma = 1$), fit linear (`degree = 1`) and quadratic (`degree = 2`) regressions on each dataset to predict $E[Y \mid A = 90]$ with nominal `95%` $t$-intervals, and summarize `mean_est`, `bias`, empirical standard error `emp_se`, `rmse` (all rounded to `2` decimals), and `coverage_95` (rounded to `3` decimals) by `degree`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-4
+#| echo: false
+learnr2::question(
+  "Test confidence interval calibration under misspecification across repeated samples. Replace the code in that chunk to set set.seed(1), simulate 200 independent 40-person datasets from y = 1 + 8 * (1 - exp(-a / 35)) + epsilon (sigma = 1), fit linear (degree = 1) and quadratic (degree = 2) regressions on each dataset to predict E[Y | A = 90] with nominal 95% t-intervals, and summarize mean_est, bias, empirical standard error emp_se, rmse (all rounded to 2 decimals), and coverage_95 (rounded to 3 decimals) by degree. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-4-answer
+#| echo: true
+set.seed(1)
+truth_90 <- 1 + 8 * (1 - exp(-90 / 35))
+
+map(1:200, function(rep_id) {
+  dat <- data.frame(a = sample(0:100, size = 40, replace = TRUE))
+  dat$y <- 1 + 8 * (1 - exp(-dat$a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+  p1 <- predict(lm(y ~ a, data = dat), newdata = data.frame(a = 90), se.fit = TRUE)
+  p2 <- predict(lm(y ~ a + I(a^2), data = dat), newdata = data.frame(a = 90), se.fit = TRUE)
+  data.frame(
+    degree = c(1L, 2L),
+    est = c(as.numeric(p1$fit), as.numeric(p2$fit)),
+    se = c(as.numeric(p1$se.fit), as.numeric(p2$se.fit)),
+    crit = c(qt(0.975, df = 38), qt(0.975, df = 37))
+  )
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  mutate(covered = (est - crit * se <= truth_90) & (est + crit * se >= truth_90)) |>
+  summarize(
+    mean_est = round(mean(est), 2),
+    bias = round(mean(est) - truth_90, 2),
+    emp_se = round(sd(est), 2),
+    rmse = round(sqrt(mean((est - truth_90)^2)), 2),
+    coverage_95 = round(mean(covered), 3),
+    .by = degree
+  )
+```
+
+###
+
+Across `200` replications, the misspecified linear estimator averages `9.02` g/dL (`bias = 0.63`, more than two standard errors above `8.39`), so its nominal `95%` confidence interval traps the truth only `55.0%` of the time (`coverage_95 = 0.55`). Adding `I(a^2)` cuts bias tenfold to `-0.07` g/dL at an empirical standard error cost of just `0.02` (`0.33` vs. `0.31`), halving `rmse` from `0.7` to `0.34` and restoring interval calibration (`0.975`).
+
+### Exercise 5
+
+Verify what happens when the true super-population conditional mean actually is a straight line. Replace the code in that chunk to set `set.seed(1)`, simulate `200` datasets of size `40` from the linear population model $y = 1 + 0.08 a + \varepsilon$ ($\sigma = 1$, where $E[Y \mid A = 90] = 8.20$), and compare polynomial degrees `1`, `2`, and `6` on `bias`, `emp_se`, `rmse` (`2` decimals), and `coverage_95` (`3` decimals) at $A = 90$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-5
+#| echo: false
+learnr2::question(
+  "Verify what happens when the true super-population conditional mean actually is a straight line. Replace the code in that chunk to set set.seed(1), simulate 200 datasets of size 40 from the linear population model y = 1 + 0.08 * a + epsilon (sigma = 1, where E[Y | A = 90] = 8.20), and compare polynomial degrees 1, 2, and 6 on bias, emp_se, rmse (2 decimals), and coverage_95 (3 decimals) at A = 90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-5-answer
+#| echo: true
+set.seed(1)
+truth_lin_90 <- 1 + 0.08 * 90
+
+map(1:200, function(rep_id) {
+  a <- sample(0:100, size = 40, replace = TRUE)
+  y <- 1 + 0.08 * a + rnorm(40, mean = 0, sd = 1.0)
+  B <- poly(a, 6)
+  b90 <- as.numeric(predict(B, 90))
+  degs <- c(1L, 2L, 6L)
+  est <- numeric(3)
+  se <- numeric(3)
+  for (k in seq_along(degs)) {
+    d <- degs[k]
+    Xd <- cbind(1, B[, 1:d, drop = FALSE])
+    fit <- lm.fit(Xd, y)
+    x0 <- c(1, b90[1:d])
+    est[k] <- sum(x0 * fit$coefficients)
+    s2 <- sum(fit$residuals^2) / fit$df.residual
+    Rinv <- backsolve(qr.R(fit$qr), diag(d + 1L))
+    se[k] <- sqrt(s2 * sum((x0 %*% Rinv)^2))
+  }
+  data.frame(degree = degs, est = est, se = se, crit = qt(0.975, df = 40 - degs - 1))
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  mutate(covered = (est - crit * se <= truth_lin_90) & (est + crit * se >= truth_lin_90)) |>
+  summarize(
+    bias = round(mean(est) - truth_lin_90, 2),
+    emp_se = round(sd(est), 2),
+    rmse = round(sqrt(mean((est - truth_lin_90)^2)), 2),
+    coverage_95 = round(mean(covered), 3),
+    .by = degree
+  )
+```
+
+###
+
+Because a straight line is a special case of every higher-degree polynomial ($\theta_2 = \dots = \theta_6 = 0$), all three models are correctly specified here, showing near-zero bias (`-0.02` to `-0.01`) and calibrated `95%` coverage (`0.95` to `0.975`). Without misspecification to remove, extra parameters only inflate uncertainty, nearly doubling `emp_se` and `rmse` from `0.27` g/dL (`degree = 1`) to `0.53` and `0.52` g/dL (`degree = 6`).
+
+### Exercise 6
+
+Decompose mean squared error at $A = 90$ into squared bias and estimator variance across polynomial degrees `1` through `7` under the curved diminishing-returns model. Replace the code in that chunk to set `set.seed(1)`, draw `200` samples of size `40` from $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ ($\sigma = 1$), fit orthogonal polynomials of degrees `1` through `7`, and compute `bias`, `bias_sq`, `variance`, `mse`, and `rmse` at $A = 90$ rounded to `3` decimal places, saving the summary tibble as `bv_90` and printing it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-6
+#| echo: false
+learnr2::question(
+  "Decompose mean squared error at A = 90 into squared bias and estimator variance across polynomial degrees 1 through 7 under the curved diminishing-returns model. Replace the code in that chunk to set set.seed(1), draw 200 samples of size 40 from y = 1 + 8 * (1 - exp(-a / 35)) + epsilon (sigma = 1), fit orthogonal polynomials of degrees 1 through 7, and compute bias, bias_sq, variance, mse, and rmse at A = 90 rounded to 3 decimal places, saving the summary tibble as bv_90 and printing it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-6-answer
+#| echo: true
+set.seed(1)
+truth_90 <- 1 + 8 * (1 - exp(-90 / 35))
+
+bv_90 <- map(1:200, function(rep_id) {
+  a <- sample(0:100, size = 40, replace = TRUE)
+  y <- 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+  B <- poly(a, 7)
+  coefs <- lm.fit(cbind(1, B), y)$coefficients
+  x90 <- c(1, as.numeric(predict(B, 90)))
+  ests <- cumsum(coefs * x90)[-1]
+  data.frame(degree = 1:7, est = ests)
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  summarize(
+    bias = round(mean(est) - truth_90, 3),
+    bias_sq = round((mean(est) - truth_90)^2, 3),
+    variance = round(mean((est - mean(est))^2), 3),
+    mse = round(mean((est - truth_90)^2), 3),
+    rmse = round(sqrt(mean((est - truth_90)^2)), 3),
+    .by = degree
+  )
+
+bv_90
+```
+
+###
+
+Every estimator obeys the exact decomposition $\text{MSE}(\hat{\mu}) = \text{Bias}(\hat{\mu})^2 + \text{Var}(\hat{\mu})$, confirmed numerically in every row (`0.396 + 0.096 = 0.492` at `degree = 1` and `0.001 + 0.352 = 0.352` at `degree = 7`, within rounding). Moving from `degree = 1` to `degree = 3` slashes `bias_sq` from `0.396` to `0.001` and cuts `rmse` from `0.702` to `0.339` g/dL, whereas degrees `4` through `7` buy zero further bias reduction while pushing `variance` from `0.114` up to `0.352`.
+
+### Exercise 7
+
+Check that the same U-shaped bias-variance trade-off governs the entire dose-response curve rather than just $A = 90$. Replace the code in that chunk to set `set.seed(1)`, evaluate polynomial degrees `1` through `6` across all `21` doses `a = seq(0, 100, by = 5)` over `200` simulated `40`-person samples from $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ ($\sigma = 1$), and report `mean_bias_sq`, `mean_variance`, `mean_mse`, and `integrated_rmse` (`sqrt(mean_mse)`) averaged across the `21` grid doses, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-7
+#| echo: false
+learnr2::question(
+  "Check that the same U-shaped bias-variance trade-off governs the entire dose-response curve rather than just A = 90. Replace the code in that chunk to set set.seed(1), evaluate polynomial degrees 1 through 6 across all 21 doses a = seq(0, 100, by = 5) over 200 simulated 40-person samples from y = 1 + 8 * (1 - exp(-a / 35)) + epsilon (sigma = 1), and report mean_bias_sq, mean_variance, mean_mse, and integrated_rmse (sqrt(mean_mse)) averaged across the 21 grid doses, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-7-answer
+#| echo: true
+set.seed(1)
+grid_a <- seq(0, 100, by = 5)
+grid_truth <- 1 + 8 * (1 - exp(-grid_a / 35))
+
+map(1:200, function(rep_id) {
+  a <- sample(0:100, size = 40, replace = TRUE)
+  y <- 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+  B <- poly(a, 6)
+  coefs <- lm.fit(cbind(1, B), y)$coefficients
+  Xg <- cbind(1, predict(B, grid_a))
+  term_mat <- sweep(Xg, 2, coefs, `*`)
+  pred_mat <- t(apply(term_mat, 1, cumsum))[, -1]
+  data.frame(
+    degree = rep(1:6, each = length(grid_a)),
+    a = rep(grid_a, times = 6),
+    truth = rep(grid_truth, times = 6),
+    est = as.vector(pred_mat)
+  )
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  summarize(
+    bias_sq = (mean(est) - first(truth))^2,
+    variance = mean((est - mean(est))^2),
+    mse = mean((est - first(truth))^2),
+    .by = c(degree, a)
+  ) |>
+  summarize(
+    mean_bias_sq = round(mean(bias_sq), 3),
+    mean_variance = round(mean(variance), 3),
+    mean_mse = round(mean(mse), 3),
+    integrated_rmse = round(sqrt(mean(mse)), 3),
+    .by = degree
+  )
+```
+
+###
+
+Averaging across `0` to `100` mg/day penalizes boundary oscillation at `a = 0` and `a = 100`, where high-degree polynomials have no neighbors on one side to anchor their tails. Consequently `mean_variance` jumps nearly twentyfold from `0.086` (`degree = 2`) to `1.59` (`degree = 6`), leaving quadratic (`integrated_rmse = 0.349`) and cubic (`0.351`) fits far ahead of both the biased straight line (`0.82`) and the degree-`6` curve (`1.27`).
+
+### Exercise 8
+
+Examine how quintupling sample size from `n_obs = 40` to `200` alters bias, variance, and confidence interval coverage under misspecification. Replace the code in that chunk to set `set.seed(1)`, run `200` simulated studies at each sample size (`40` and `200`) from $y = 1 + 8(1 - e^{-a / 35}) + \varepsilon$ ($\sigma = 1$), and summarize `bias_sq`, `variance`, `rmse`, and `coverage_95` at $A = 90$ across polynomial degrees `1`, `2`, and `3`, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-8
+#| echo: false
+learnr2::question(
+  "Examine how quintupling sample size from n_obs = 40 to 200 alters bias, variance, and confidence interval coverage under misspecification. Replace the code in that chunk to set set.seed(1), run 200 simulated studies at each sample size (40 and 200) from y = 1 + 8 * (1 - exp(-a / 35)) + epsilon (sigma = 1), and summarize bias_sq, variance, rmse, and coverage_95 at A = 90 across polynomial degrees 1, 2, and 3, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-8-answer
+#| echo: true
+set.seed(1)
+truth_90 <- 1 + 8 * (1 - exp(-90 / 35))
+
+map(c(40L, 200L), function(n_obs) {
+  map(1:200, function(rep_id) {
+    a <- sample(0:100, size = n_obs, replace = TRUE)
+    y <- 1 + 8 * (1 - exp(-a / 35)) + rnorm(n_obs, mean = 0, sd = 1.0)
+    B <- poly(a, 3)
+    b90 <- as.numeric(predict(B, 90))
+    est <- numeric(3)
+    se <- numeric(3)
+    for (d in 1:3) {
+      Xd <- cbind(1, B[, 1:d, drop = FALSE])
+      fit <- lm.fit(Xd, y)
+      x0 <- c(1, b90[1:d])
+      est[d] <- sum(x0 * fit$coefficients)
+      s2 <- sum(fit$residuals^2) / fit$df.residual
+      Rinv <- backsolve(qr.R(fit$qr), diag(d + 1L))
+      se[d] <- sqrt(s2 * sum((x0 %*% Rinv)^2))
+    }
+    data.frame(
+      n_obs = n_obs,
+      degree = 1:3,
+      est = est,
+      se = se,
+      crit = qt(0.975, df = n_obs - (1:3) - 1)
+    )
+  }) |>
+    list_rbind()
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  mutate(covered = (est - crit * se <= truth_90) & (est + crit * se >= truth_90)) |>
+  summarize(
+    bias_sq = round((mean(est) - truth_90)^2, 3),
+    variance = round(mean((est - mean(est))^2), 3),
+    rmse = round(sqrt(mean((est - truth_90)^2)), 3),
+    coverage_95 = round(mean(covered), 3),
+    .by = c(n_obs, degree)
+  )
+```
+
+###
+
+Collecting five times as much data shrinks estimator `variance` roughly fivefold across every model (`0.096` to `0.02` for `degree = 1`, and `0.114` to `0.021` for `degree = 3`), yet leaves misspecification `bias_sq` untouched (`0.396` vs. `0.394`). Because a narrower interval remains centered on the wrong value, `95%` confidence interval coverage for the underfit straight line collapses from `0.55` at `n_obs = 40` down to `0.01` (`1.0%`) at `n_obs = 200`, whereas the flexible cubic model drops its `rmse` to `0.145` with `93.5%` coverage.
+
+### Exercise 9
+
+Test how model dimensionality affects the frequentist coverage of Bayesian `95%` credible intervals when priors are centered away from the truth. Replace the code in that chunk to set `set.seed(1)` and simulate `200` samples of size `n = 100` with integer `a` in `0:99` and linear truth $y = 1 + 0.08 a + \varepsilon$ ($\sigma = 1$, so $E[Y \mid A = 90] = 8.20$). Compare conjugate normal posterior `95%` credible intervals at $A = 90$ under a `"Low-dim linear (2 params)"` model (`y` regressed on `(a - 50) / 50` with prior $\theta_0 \sim \mathcal{N}(5.0, 0.8^2)$ and $\theta_1 \sim \mathcal{N}(0, 4^2)$) versus a `"High-dim 25-bin (25 params)"` step model (`4`-unit bins, where the bin `88 <= a <= 91` carries the same $\mathcal{N}(5.0, 0.8^2)$ prior), reporting `mean_post`, `bias`, `mean_post_sd` (`2` decimals), and `cred_coverage_95` (`3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-9
+#| echo: false
+learnr2::question(
+  "Test how model dimensionality affects the frequentist coverage of Bayesian 95% credible intervals when priors are centered away from the truth. Replace the code in that chunk to set set.seed(1) and simulate 200 samples of size n = 100 with integer a in 0:99 and linear truth y = 1 + 0.08 * a + epsilon (sigma = 1, so E[Y | A = 90] = 8.20). Compare conjugate normal posterior 95% credible intervals at A = 90 under a \"Low-dim linear (2 params)\" model (y regressed on (a - 50) / 50 with prior theta_0 ~ N(5.0, 0.8^2) and theta_1 ~ N(0, 4^2)) versus a \"High-dim 25-bin (25 params)\" step model (4-unit bins, where the bin 88 <= a <= 91 carries the same N(5.0, 0.8^2) prior), reporting mean_post, bias, mean_post_sd (2 decimals), and cred_coverage_95 (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-9-answer
+#| echo: true
+set.seed(1)
+truth_lin_90 <- 1 + 0.08 * 90
+
+map(1:200, function(rep_id) {
+  a <- sample(0:99, size = 100, replace = TRUE)
+  y <- 1 + 0.08 * a + rnorm(100, mean = 0, sd = 1.0)
+  X2 <- cbind(1, (a - 50) / 50)
+  prior_m2 <- c(5.0, 0)
+  prior_p2 <- diag(c(1 / 0.8^2, 1 / 4^2))
+  V2 <- solve(crossprod(X2) / 1.0^2 + prior_p2)
+  m2 <- V2 %*% (crossprod(X2, y) / 1.0^2 + prior_p2 %*% prior_m2)
+  x90 <- c(1, (90 - 50) / 50)
+  est_low <- as.numeric(crossprod(x90, m2))
+  sd_low <- sqrt(as.numeric(t(x90) %*% V2 %*% x90))
+
+  y_bin90 <- y[a >= 88 & a <= 91]
+  n_b <- length(y_bin90)
+  post_prec_b <- n_b / 1.0^2 + 1 / 0.8^2
+  est_high <- (sum(y_bin90) / 1.0^2 + 5.0 / 0.8^2) / post_prec_b
+  sd_high <- sqrt(1 / post_prec_b)
+
+  data.frame(
+    model = c("Low-dim linear (2 params)", "High-dim 25-bin (25 params)"),
+    est = c(est_low, est_high),
+    post_sd = c(sd_low, sd_high)
+  )
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  mutate(covered = (est - 1.96 * post_sd <= truth_lin_90) & (est + 1.96 * post_sd >= truth_lin_90)) |>
+  summarize(
+    mean_post = round(mean(est), 2),
+    bias = round(mean(est) - truth_lin_90, 2),
+    mean_post_sd = round(mean(post_sd), 2),
+    cred_coverage_95 = round(mean(covered), 3),
+    .by = model
+  )
+```
+
+###
+
+In the `2`-parameter model, `100` observations swamp the prior, keeping the posterior centered on `8.2` (`bias = 0`) so its Bayesian `95%` credible interval simultaneously acts as a calibrated frequentist confidence interval (`cred_coverage_95 = 0.96`). In the `25`-parameter bin model, only about `4` observations fall inside `88 <= a <= 91`, allowing the $\mathcal{N}(5.0, 0.8^2)$ prior to pull `mean_post` down to `7.13` (`bias = -1.07`) and slash frequentist coverage to `36.5%` (`0.365`).
+
+### Exercise 10
+
+Apply sensitivity analysis across plausible functional forms on `nhefs_complete`. Replace the code in that chunk to compare the `qsmk` coefficient (`estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimals) across four ordinary least squares specifications for `wt82_71`: `"1. Unadjusted (2 params)"` (`qsmk`), `"2. Additive linear (4 params)"` (`qsmk + age + smokeintensity`), `"3. Additive quadratic (6 params)"` (`qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2)`), and `"4. Additive cubic (8 params)"` (`qsmk` plus cubic polynomials on `age` and `smokeintensity`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-10
+#| echo: false
+learnr2::question(
+  "Apply sensitivity analysis across plausible functional forms on nhefs_complete. Replace the code in that chunk to compare the qsmk coefficient (estimate, std.error, conf.low, and conf.high rounded to 2 decimals) across four ordinary least squares specifications for wt82_71: \"1. Unadjusted (2 params)\" (qsmk), \"2. Additive linear (4 params)\" (qsmk + age + smokeintensity), \"3. Additive quadratic (6 params)\" (qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2)), and \"4. Additive cubic (8 params)\" (qsmk plus cubic polynomials on age and smokeintensity). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-10-answer
+#| echo: true
+specs_nhefs <- list(
+  "1. Unadjusted (2 params)" = lm(wt82_71 ~ qsmk, data = nhefs_complete),
+  "2. Additive linear (4 params)" = lm(wt82_71 ~ qsmk + age + smokeintensity, data = nhefs_complete),
+  "3. Additive quadratic (6 params)" = lm(
+    wt82_71 ~ qsmk + age + I(age^2) + smokeintensity + I(smokeintensity^2),
+    data = nhefs_complete
+  ),
+  "4. Additive cubic (8 params)" = lm(
+    wt82_71 ~ qsmk + poly(age, 3) + poly(smokeintensity, 3),
+    data = nhefs_complete
+  )
+)
+
+imap(specs_nhefs, function(fit, nm) {
+  tidy(fit, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(
+      specification = nm,
+      estimate = round(estimate, 2),
+      std.error = round(std.error, 2),
+      conf.low = round(conf.low, 2),
+      conf.high = round(conf.high, 2)
+    )
+}) |>
+  list_rbind()
+```
+
+###
+
+Adjusting for baseline age and cigarette intensity shifts the estimated cessation contrast from `2.54` kg (`[1.66, 3.43]`) to `3.15` kg under linear terms and `3.23` kg under quadratic terms, then stabilizes at `3.26` kg (`[2.39, 4.12]`, `SE = 0.44`) when cubic terms are added. Checking multiple flexible specifications confirms that curvature in `age` matters strongly for tail predictions while the average cessation contrast past quadratic adjustment changes by only `0.03` kg.
+
+### Exercise 11
+
+Replace the code in that chunk to recompute `bv_90` (`set.seed(1)`, `200` simulated `40`-person samples across polynomial degrees `1` through `7` at $A = 90$), reshape `rmse`, `bias_sq`, and `variance` into long format, and draw an exploratory faceted line-and-point plot with free y-scales across `degree`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to recompute bv_90 (set.seed(1), 200 simulated 40-person samples across polynomial degrees 1 through 7 at A = 90), reshape rmse, bias_sq, and variance into long format, and draw an exploratory faceted line-and-point plot with free y-scales across degree. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-11-answer
+#| echo: true
+#| fig-alt: "Three-panel faceted line and point plot across polynomial degrees 1 to 7 showing bias_sq plummeting from 0.396 at degree 1 to near 0 for degrees 2 through 7, rmse dropping from 0.702 at degree 1 to a minimum near 0.34 at degrees 2 and 3 before climbing to 0.594 at degree 7, and variance rising monotonically from 0.096 at degree 1 to 0.352 at degree 7."
+set.seed(1)
+truth_90 <- 1 + 8 * (1 - exp(-90 / 35))
+
+bv_90 <- map(1:200, function(rep_id) {
+  a <- sample(0:100, size = 40, replace = TRUE)
+  y <- 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+  B <- poly(a, 7)
+  coefs <- lm.fit(cbind(1, B), y)$coefficients
+  x90 <- c(1, as.numeric(predict(B, 90)))
+  ests <- cumsum(coefs * x90)[-1]
+  data.frame(degree = 1:7, est = ests)
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  summarize(
+    bias_sq = (mean(est) - truth_90)^2,
+    variance = mean((est - mean(est))^2),
+    rmse = sqrt(mean((est - truth_90)^2)),
+    .by = degree
+  )
+
+bv_90 |>
+  pivot_longer(-degree, names_to = "metric", values_to = "value") |>
+  ggplot(aes(x = degree, y = value, color = metric)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~ metric, scales = "free_y")
+```
+
+###
+
+Viewing the three panels side by side separates the two opposing forces behind `rmse`: `bias_sq` drops cliff-like between degrees `1` and `2` while `variance` climbs steadily with every added polynomial term, accelerating past degree `4`.
+
+### Exercise 12
+
+Polish that simulation result into a two-panel publication graphic using **patchwork** (`set.seed(1)`). On the left panel, plot `rmse` (with `" g/dL"` tick labels) across integer polynomial degrees `1` to `7`, highlighting the minimum at `degree = 3` (`0.339 g/dL`). On the right panel, stack `"Squared Bias"` and `"Estimator Variance"` bars so total bar height equals mean squared error (`(g/dL)^2`). Apply a minimal theme with the legend on top, and add an overall declarative title, a takeaway subtitle citing the `0.341` and `0.339 g/dL` RMSE values at degrees `2` and `3`, and a source caption stating the data-generating model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-12
+#| echo: false
+learnr2::question(
+  "Polish that simulation result into a two-panel publication graphic using patchwork (set.seed(1)). On the left panel, plot rmse (with \" g/dL\" tick labels) across integer polynomial degrees 1 to 7, highlighting the minimum at degree = 3 (0.339 g/dL). On the right panel, stack \"Squared Bias\" and \"Estimator Variance\" bars so total bar height equals mean squared error ((g/dL)^2). Apply a minimal theme with the legend on top, and add an overall declarative title, a takeaway subtitle citing the 0.341 and 0.339 g/dL RMSE values at degrees 2 and 3, and a source caption stating the data-generating model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: quantifying-the-bias-variance-trade-off-12-answer
+#| echo: true
+#| fig-alt: "Two-panel chart of polynomial degrees 1 through 7 across 200 simulated 40-person samples at dose A = 90. The left line chart shows Root Mean Squared Error falling from 0.702 g/dL at degree 1 to 0.341 at degree 2 and a red-highlighted minimum of 0.339 g/dL at degree 3 before rising to 0.594 g/dL at degree 7, while the right stacked bar chart shows Mean Squared Error dominated by red Squared Bias (0.396) at degree 1 and by blue Estimator Variance (0.111 to 0.352) across degrees 2 through 7."
+set.seed(1)
+truth_90 <- 1 + 8 * (1 - exp(-90 / 35))
+
+bv_90 <- map(1:200, function(rep_id) {
+  a <- sample(0:100, size = 40, replace = TRUE)
+  y <- 1 + 8 * (1 - exp(-a / 35)) + rnorm(40, mean = 0, sd = 1.0)
+  B <- poly(a, 7)
+  coefs <- lm.fit(cbind(1, B), y)$coefficients
+  x90 <- c(1, as.numeric(predict(B, 90)))
+  ests <- cumsum(coefs * x90)[-1]
+  data.frame(degree = 1:7, est = ests)
+}) |>
+  list_rbind() |>
+  as_tibble() |>
+  summarize(
+    bias_sq = (mean(est) - truth_90)^2,
+    variance = mean((est - mean(est))^2),
+    rmse = sqrt(mean((est - truth_90)^2)),
+    .by = degree
+  )
+
+p_rmse <- bv_90 |>
+  ggplot(aes(x = degree, y = rmse)) +
+  geom_line(linewidth = 0.95, color = "#1a365d") +
+  geom_point(size = 2.6, color = "#1a365d") +
+  annotate(
+    "point",
+    x = 3,
+    y = bv_90$rmse[bv_90$degree == 3],
+    size = 4,
+    color = "#c53030"
+  ) +
+  scale_x_continuous(breaks = 1:7) +
+  scale_y_continuous(labels = label_number(suffix = " g/dL")) +
+  theme_minimal() +
+  labs(
+    x = "Polynomial Degree",
+    y = "Root Mean Squared Error"
+  )
+
+p_mse <- bv_90 |>
+  select(degree, `Squared Bias` = bias_sq, `Estimator Variance` = variance) |>
+  pivot_longer(-degree, names_to = "component", values_to = "sq_error") |>
+  ggplot(aes(x = degree, y = sq_error, fill = component)) +
+  geom_col(width = 0.65) +
+  scale_x_continuous(breaks = 1:7) +
+  scale_y_continuous(labels = label_number(accuracy = 0.1)) +
+  scale_fill_manual(
+    values = c("Squared Bias" = "#c53030", "Estimator Variance" = "#2b6cb0")
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    x = "Polynomial Degree",
+    y = "Mean Squared Error (Squared g/dL)",
+    fill = NULL
+  )
+
+(p_rmse + p_mse) +
+  plot_annotation(
+    title = "Bias-Variance Trade-off Across Polynomial Complexity at Dose A = 90",
+    subtitle = "Degrees 2 and 3 minimize RMSE (0.341 and 0.339 g/dL) by cutting squared bias without excess variance",
+    caption = "Source: 200 simulated samples (n = 40, seed = 1) from E[Y | A] = 1 + 8(1 - exp(-A / 35)), SD = 1.0"
+  )
+```
+
+###
+
+Stacking squared bias (`0.396` at `degree = 1` vs. `<= 0.006` from `degree = 2` onward) directly beneath estimator variance (`0.096` rising to `0.352`) explains why model-based causal inference relies on parsimonious yet flexible specifications. Enough curvature is needed to avoid catastrophic misspecification bias and invalid confidence intervals, while excess parameters degrade precision across sparse strata.
+
+## Summary
+
+This tutorial covered Chapter 11: Why Model? from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned why empirical sample averages break down in continuous or multi-covariate spaces, how parametric and local smoothing estimators borrow information across individuals, and how model dimensionality drives the bias-variance trade-off and interval calibration.
+
+For deeper mathematical treatments of smoothing, generalized linear models, and the bias-variance trade-off, see Trevor Hastie, Robert Tibshirani, and Jerome Friedman's [*The Elements of Statistical Learning*](https://hastie.su.domains/ElemStatLearn/) and the NHEFS cohort documentation on [**causaldata**'s `nhefs` reference page](https://nickch-k.github.io/causaldata/reference/nhefs.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/why-model/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto analysis demonstrates both halves of statistical modeling for Part II: `91.7%` of `(qsmk, age, smokeintensity)` cells in `nhefs_complete` are empty so estimation requires smoothing, and quadratic/cubic specifications minimize root mean squared error (`0.341` and `0.339` g/dL) while preserving `95%` interval calibration.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/why-model/`.
+
+###
+
+The next tutorial, "IP Weighting and Marginal Structural Models," combines parametric logistic propensity models with inverse probability weighting to estimate marginal causal effects across continuous and multi-dimensional confounders in `nhefs_complete`.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "why-model")
+```

@@ -1,0 +1,2210 @@
+---
+title: "Variable Selection and High-Dimensional Data"
+subtitle: "Bias-inducing covariates, Z-bias amplification, doubly robust estimation, and cross-fitting."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 18
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(boot)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 18: Variable Selection and High-Dimensional Data" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why automated predictive feature selection can introduce collider bias, mediator overadjustment, or instrumental Z-bias amplification, and how cross-fitted augmented inverse probability weighting (AIPW) pairs flexible high-dimensional nuisance models with valid causal confidence intervals.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `variable-selection`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Variable Selection and High-Dimensional Data"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named variable-selection. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Variable Selection and High-Dimensional Data\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Purely predictive algorithms treat every column symmetrically and tune penalties or subsets to minimize forecast error on unseen observations. Causal adjustment instead requires blocking noncausal backdoor paths between a designated treatment $A$ and outcome $Y$ without opening collider paths or intercepting causal pathways.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[broom](https://broom.tidymodels.org/)**, **[boot](https://cran.r-project.org/package=boot)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, broom, boot, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(boot)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for structural simulations, model tidying, and axis formatting. Adding **causaldata** and **boot** gives us the `1,566`-person NHEFS smoking-cessation cohort and nonparametric bootstrap resampling for cross-fitted doubly robust intervals.
+
+## Variables that induce or amplify bias
+
+Even with unlimited computing power and millions of rows, conditioning on every recorded variable can corrupt an average causal effect estimate $E[Y^1 - Y^0]$. Using structural causal simulations with a known true effect alongside `nhefs_complete`, this section tests post-treatment colliders, outcome descendants, mediators, pre-treatment M-colliders, and strong instruments that amplify unmeasured confounding.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates `2,500` individuals from a structural causal graph with standard normal baseline confounder `L`, pure outcome predictor `P`, and independent latent causes `U1` and `U2`, pre-treatment collider `C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(2500, sd = 0.5)`, binary treatment `A = rbinom(2500, 1, plogis(0.9 * L + 1.1 * U1))`, mediator `M = 1.0 * A + 0.4 * L + rnorm(2500, sd = 0.7)`, outcome `Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(2500, sd = 1.0)`, and post-treatment collider `C_post = 1.3 * A + 0.7 * Y + rnorm(2500, sd = 0.8)`. Summarize group size `n`, the mean and standard deviation of `Y`, and the means of `L`, `C_pre`, and `C_post` by `A`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates 2,500 individuals from a structural causal graph with standard normal baseline confounder L, pure outcome predictor P, and independent latent causes U1 and U2, pre-treatment collider C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(2500, sd = 0.5), binary treatment A = rbinom(2500, 1, plogis(0.9 * L + 1.1 * U1)), mediator M = 1.0 * A + 0.4 * L + rnorm(2500, sd = 0.7), outcome Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(2500, sd = 1.0), and post-treatment collider C_post = 1.3 * A + 0.7 * Y + rnorm(2500, sd = 0.8). Summarize group size n, the mean and standard deviation of Y, and the means of L, C_pre, and C_post by A. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-1-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_scm <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+)
+
+sim_scm |>
+  summarize(
+    n = n(),
+    mean_Y = mean(Y),
+    sd_Y = sd(Y),
+    mean_L = mean(L),
+    mean_C_pre = mean(C_pre),
+    mean_C_post = mean(C_post),
+    .by = A
+  ) |>
+  arrange(A)
+```
+
+###
+
+By construction, the true total causal effect of $A$ on $Y$ equals $1.2 + 1.0 \times 0.8 = 2.00$, combining a `1.20` direct effect with a `0.80` indirect path through $M$. Treated units (`n = 1,232`) have higher observed outcomes than untreated units (`2.64` vs. `-0.618`, a raw gap of `3.26`) because baseline confounder $L$ shifts both treatment propensity and $Y$ upward (`0.370` vs. `-0.378`).
+
+### Exercise 2
+
+Replace the code in that chunk to set `set.seed(1)`, generate the same `2,500`-row `sim_scm` dataset, and compare three ordinary least squares regressions for `Y`: unadjusted (`A` only), confounder-adjusted (`A` and `L`), and precision-enhanced (`A`, `L`, and pure outcome predictor `P`), reporting `model`, in-sample `r_sq`, `estimate`, `std.error`, `conf.low`, and `conf.high` for `A`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to set set.seed(1), generate the same 2,500-row sim_scm dataset, and compare three ordinary least squares regressions for Y: unadjusted (A only), confounder-adjusted (A and L), and precision-enhanced (A, L, and pure outcome predictor P), reporting model, in-sample r_sq, estimate, std.error, conf.low, and conf.high for A. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-2-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_scm <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+)
+
+f_unadj <- lm(Y ~ A, data = sim_scm)
+f_conf <- lm(Y ~ A + L, data = sim_scm)
+f_prec <- lm(Y ~ A + L + P, data = sim_scm)
+
+bind_rows(
+  tidy(f_unadj, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Unadjusted (Y ~ A)", r_sq = glance(f_unadj)$r.squared),
+  tidy(f_conf, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Confounder L (Y ~ A + L)", r_sq = glance(f_conf)$r.squared),
+  tidy(f_prec, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Confounder L + Predictor P (Y ~ A + L + P)", r_sq = glance(f_prec)$r.squared)
+) |>
+  select(model, r_sq, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Adjusting for $L$ eliminates baseline confounding, pulling the estimate from `3.25` (`[3.00, 3.51]`) to `1.84` (`[1.61, 2.07]`), while adding pure outcome predictor $P$ centers the estimate at `2.00` (`[1.84, 2.15]`) and cuts the standard error by `33%` (`0.0787` vs. `0.117`). Even when a regression validly identifies the effect of $A$, the fitted slopes on adjustment covariates such as $L$ lack causal meaning unless every confounder of $L$ is also controlled.
+
+### Exercise 3
+
+Replace the code in that chunk to set `set.seed(1)`, generate `sim_scm`, and contrast the valid `A + L` regression against three faulty specifications that each add one extra variable: mediator `M`, post-treatment collider `C_post`, or pre-treatment collider `C_pre`, reporting `model`, `r_sq`, `estimate`, `std.error`, `conf.low`, and `conf.high` for `A`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to set set.seed(1), generate sim_scm, and contrast the valid A + L regression against three faulty specifications that each add one extra variable: mediator M, post-treatment collider C_post, or pre-treatment collider C_pre, reporting model, r_sq, estimate, std.error, conf.low, and conf.high for A. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-3-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_scm <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+)
+
+f_conf <- lm(Y ~ A + L, data = sim_scm)
+f_med <- lm(Y ~ A + L + M, data = sim_scm)
+f_cpost <- lm(Y ~ A + L + C_post, data = sim_scm)
+f_cpre <- lm(Y ~ A + L + C_pre, data = sim_scm)
+
+bind_rows(
+  tidy(f_conf, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Causal benchmark (A + L)", r_sq = glance(f_conf)$r.squared),
+  tidy(f_med, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Mediator overadjustment (A + L + M)", r_sq = glance(f_med)$r.squared),
+  tidy(f_cpost, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Post-treatment collider (A + L + C_post)", r_sq = glance(f_cpost)$r.squared),
+  tidy(f_cpre, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Pre-treatment M-collider (A + L + C_pre)", r_sq = glance(f_cpre)$r.squared)
+) |>
+  select(model, r_sq, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Every faulty variable boosts $R^2$ above `0.447`—up to `0.918` for `C_post`—yet all three miss the `2.00` total effect badly. Conditioning on mediator `M` blocks the indirect pathway and leaves only the `1.28` direct component, conditioning on `C_post` reverses the sign to `-1.32`, and conditioning on pre-treatment `C_pre` opens the M-path $A \leftarrow U_1 \rightarrow C_{\text{pre}} \leftarrow U_2 \rightarrow Y$ (`1.18`).
+
+### Exercise 4
+
+Replace the code in that chunk to distinguish selection bias under the sharp null from selection bias off the null: set `set.seed(1)`, generate `sim_scm`, append a sharp-null outcome `Y_null = 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(2500, sd = 1.0)`, null collider `C_post_null = 1.3 * A + 0.7 * Y_null + rnorm(2500, sd = 0.8)`, null outcome descendant `D_post_null = 0.8 * Y_null + rnorm(2500, sd = 0.8)`, and alternative outcome descendant `D_post_alt = 0.8 * Y + rnorm(2500, sd = 0.8)`, then compare the `L`-adjusted `A` slopes when additionally conditioning on the collider versus the pure outcome descendant under both regimes. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to distinguish selection bias under the sharp null from selection bias off the null: set set.seed(1), generate sim_scm, append a sharp-null outcome Y_null = 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(2500, sd = 1.0), null collider C_post_null = 1.3 * A + 0.7 * Y_null + rnorm(2500, sd = 0.8), null outcome descendant D_post_null = 0.8 * Y_null + rnorm(2500, sd = 0.8), and alternative outcome descendant D_post_alt = 0.8 * Y + rnorm(2500, sd = 0.8), then compare the L-adjusted A slopes when additionally conditioning on the collider versus the pure outcome descendant under both regimes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-4-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_null_alt <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+) |>
+  mutate(
+    Y_null = 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n(), sd = 1.0),
+    C_post_null = 1.3 * A + 0.7 * Y_null + rnorm(n(), sd = 0.8),
+    D_post_null = 0.8 * Y_null + rnorm(n(), sd = 0.8),
+    D_post_alt = 0.8 * Y + rnorm(n(), sd = 0.8)
+  )
+
+bind_rows(
+  tidy(lm(Y_null ~ A + L + C_post_null, data = sim_null_alt), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(regime = "Sharp null (true ATE = 0)", adjusted_var = "Collider C_post (A -> C <- Y)"),
+  tidy(lm(Y_null ~ A + L + D_post_null, data = sim_null_alt), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(regime = "Sharp null (true ATE = 0)", adjusted_var = "Outcome descendant D_post (Y -> D)"),
+  tidy(lm(Y ~ A + L + C_post, data = sim_null_alt), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(regime = "Alternative (true ATE = 2)", adjusted_var = "Collider C_post (A -> C <- Y)"),
+  tidy(lm(Y ~ A + L + D_post_alt, data = sim_null_alt), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(regime = "Alternative (true ATE = 2)", adjusted_var = "Outcome descendant D_post (Y -> D)")
+) |>
+  select(regime, adjusted_var, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Conditioning on collider `C_post` creates selection bias under the sharp null (`-1.60`, `95%` CI `[-1.69, -1.51]`), fabricating a strong negative association when $A$ has zero effect on $Y$. By contrast, pure outcome descendant `D_post` stays unbiased under the null (`-0.022`, `95%` CI `[-0.102, 0.057]`) yet induces severe attenuation off the null (`0.264` vs. `2.00`) once $A \rightarrow Y \rightarrow D_{\text{post}}$ becomes active.
+
+### Exercise 5
+
+Replace the code in that chunk to test whether temporal sequence alone justifies discarding post-treatment measurements: set `set.seed(1)`, generate `sim_scm`, add a noisy confounder proxy `L_post = L + rnorm(2500, sd = 0.6)` recorded after treatment `A` without being affected by `A`, and compare unadjusted (`Y` on `A`), post-treatment proxy (`Y` on `A` and `L_post`), and exact baseline `L` (`Y` on `A` and `L`) estimates when baseline `L` is unavailable. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to test whether temporal sequence alone justifies discarding post-treatment measurements: set set.seed(1), generate sim_scm, add a noisy confounder proxy L_post = L + rnorm(2500, sd = 0.6) recorded after treatment A without being affected by A, and compare unadjusted (Y on A), post-treatment proxy (Y on A and L_post), and exact baseline L (Y on A and L) estimates when baseline L is unavailable. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-5-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_proxy <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+) |>
+  mutate(L_post = L + rnorm(n(), sd = 0.6))
+
+bind_rows(
+  tidy(lm(Y ~ A, data = sim_proxy), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(adjustment = "Unadjusted (drops post-treatment L_post)"),
+  tidy(lm(Y ~ A + L_post, data = sim_proxy), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(adjustment = "Post-treatment proxy L_post (unaffected by A)"),
+  tidy(lm(Y ~ A + L, data = sim_proxy), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(adjustment = "Exact baseline confounder L")
+) |>
+  select(adjustment, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Causal graphs depend on directed causal arrows rather than clock timestamps: because $A$ has no effect on `L_post`, conditioning on `L_post` removes `72%` of the confounding gap (`2.23` vs. `3.25` unadjusted, moving toward the `1.84` exact-$L$ estimate) without opening any post-treatment bias. Because empirical distributions alone cannot distinguish $A \rightarrow L_{\text{post}}$ from $L \rightarrow L_{\text{post}}$, subject-matter knowledge is essential before adjusting for any variable.
+
+### Exercise 6
+
+Replace the code in that chunk to test automated stepwise AIC selection and `5`-fold cross-validation: set `set.seed(1)`, generate `sim_scm`, append `6` independent standard normal noise columns (`N1` through `N6`) and a random `5`-fold index, run bidirectional AIC selection on `Y` across all `12` candidate covariates (`A`, `L`, `P`, `M`, `C_pre`, `C_post`, and `N1`–`N6`), and compare `5`-fold out-of-sample root mean squared error (`cv_rmse`) alongside the estimated `A` slope across `(1)` the causal specification (`A + L + P`), `(2)` the stepwise AIC winner, and `(3)` all `12` predictors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to test automated stepwise AIC selection and 5-fold cross-validation: set set.seed(1), generate sim_scm, append 6 independent standard normal noise columns (N1 through N6) and a random 5-fold index, run bidirectional AIC selection on Y across all 12 candidate covariates (A, L, P, M, C_pre, C_post, and N1-N6), and compare 5-fold out-of-sample root mean squared error (cv_rmse) alongside the estimated A slope across (1) the causal specification (A + L + P), (2) the stepwise AIC winner, and (3) all 12 predictors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-6-answer
+#| echo: true
+set.seed(1)
+n <- 2500
+sim_scm_base <- tibble(
+  L = rnorm(n),
+  P = rnorm(n),
+  U1 = rnorm(n),
+  U2 = rnorm(n),
+  C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(n, sd = 0.5),
+  A = rbinom(n, 1, plogis(0.9 * L + 1.1 * U1)),
+  M = 1.0 * A + 0.4 * L + rnorm(n, sd = 0.7),
+  Y = 1.2 * A + 0.8 * M + 1.5 * L + 2.0 * P + 1.5 * U2 + rnorm(n, sd = 1.0),
+  C_post = 1.3 * A + 0.7 * Y + rnorm(n, sd = 0.8)
+)
+noise_mat <- matrix(rnorm(n * 6), ncol = 6)
+colnames(noise_mat) <- paste0("N", 1:6)
+sim_pred <- bind_cols(
+  sim_scm_base |> select(Y, A, L, P, M, C_pre, C_post),
+  as_tibble(noise_mat)
+) |>
+  mutate(fold = sample(rep(1:5, length.out = n())))
+
+step_fit <- step(
+  lm(Y ~ ., data = select(sim_pred, -fold)),
+  direction = "both",
+  trace = 0
+)
+
+cv_eval <- map_dfr(1:5, function(k) {
+  tr <- filter(sim_pred, fold != k)
+  va <- filter(sim_pred, fold == k)
+  f_causal <- lm(Y ~ A + L + P, data = tr)
+  f_step <- lm(formula(step_fit), data = tr)
+  f_full <- lm(Y ~ . - fold, data = tr)
+  tibble(
+    rmse_causal = sqrt(mean((va$Y - predict(f_causal, newdata = va))^2)),
+    rmse_step = sqrt(mean((va$Y - predict(f_step, newdata = va))^2)),
+    rmse_full = sqrt(mean((va$Y - predict(f_full, newdata = va))^2))
+  )
+})
+
+bind_rows(
+  tidy(lm(Y ~ A + L + P, data = sim_pred), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Causal specification (A + L + P)", cv_rmse = mean(cv_eval$rmse_causal)),
+  tidy(step_fit, conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "Stepwise AIC winner", cv_rmse = mean(cv_eval$rmse_step)),
+  tidy(lm(Y ~ . - fold, data = sim_pred), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(model = "All 12 candidate predictors", cv_rmse = mean(cv_eval$rmse_full))
+) |>
+  select(model, cv_rmse, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Cross-validation confirms that stepwise AIC improves out-of-sample outcome prediction relative to the `12`-predictor fit (`cv_rmse` of `0.886` vs. `0.890`) and cuts `cv_rmse` by `52%` relative to the valid causal regression (`0.886` vs. `1.84`). Yet retaining `M`, `C_pre`, and `C_post` flips the estimated treatment effect from `2.00` (`[1.84, 2.15]`) to `-0.915` (`[-1.02, -0.810]`), showing why predictive cross-validation cannot pick valid confounders.
+
+### Exercise 7
+
+Replace the code in that chunk to demonstrate instrumental Z-bias amplification when unmeasured confounding is present: set `set.seed(1)` for `2,500` observations with standard normal measured confounder `L`, unmeasured confounder `U`, strong instrument `Z`, and pure outcome predictor `P`, binary treatment `A = rbinom(2500, 1, plogis(0.7 * L + 0.65 * U + 2.1 * Z))`, and outcome `Y = 2.0 * A + 1.2 * L + 1.3 * U + 1.8 * P + rnorm(2500, sd = 1.0)`, then compare the treated-minus-untreated propensity gap (`ps_gap`), `estimate`, `bias` (`estimate - 2.0`), `std.error`, `conf.low`, and `conf.high` across `(1)` oracle `L + U + P`, `(2)` feasible `L + P`, `(3)` feasible `L` alone, and `(4)` instrument-adjusted `L + Z`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to demonstrate instrumental Z-bias amplification when unmeasured confounding is present: set set.seed(1) for 2,500 observations with standard normal measured confounder L, unmeasured confounder U, strong instrument Z, and pure outcome predictor P, binary treatment A = rbinom(2500, 1, plogis(0.7 * L + 0.65 * U + 2.1 * Z)), and outcome Y = 2.0 * A + 1.2 * L + 1.3 * U + 1.8 * P + rnorm(2500, sd = 1.0), then compare the treated-minus-untreated propensity gap (ps_gap), estimate, bias (estimate - 2.0), std.error, conf.low, and conf.high across (1) oracle L + U + P, (2) feasible L + P, (3) feasible L alone, and (4) instrument-adjusted L + Z. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-7-answer
+#| echo: true
+set.seed(1)
+n_z <- 2500
+sim_z <- tibble(
+  L = rnorm(n_z),
+  U = rnorm(n_z),
+  Z = rnorm(n_z),
+  P = rnorm(n_z),
+  A = rbinom(n_z, 1, plogis(0.7 * L + 0.65 * U + 2.1 * Z)),
+  Y = 2.0 * A + 1.2 * L + 1.3 * U + 1.8 * P + rnorm(n_z, sd = 1.0)
+)
+
+ps_L <- predict(glm(A ~ L, family = binomial(), data = sim_z), type = "response")
+ps_LZ <- predict(glm(A ~ L + Z, family = binomial(), data = sim_z), type = "response")
+
+bind_rows(
+  tidy(lm(Y ~ A + L + U + P, data = sim_z), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(adjustment = "Oracle (L + U + P)", ps_gap = NA_real_),
+  tidy(lm(Y ~ A + L + P, data = sim_z), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(
+      adjustment = "Feasible + Predictor (L + P)",
+      ps_gap = mean(ps_L[sim_z$A == 1]) - mean(ps_L[sim_z$A == 0])
+    ),
+  tidy(lm(Y ~ A + L, data = sim_z), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(
+      adjustment = "Feasible L only (L)",
+      ps_gap = mean(ps_L[sim_z$A == 1]) - mean(ps_L[sim_z$A == 0])
+    ),
+  tidy(lm(Y ~ A + L + Z, data = sim_z), conf.int = TRUE) |>
+    filter(term == "A") |>
+    mutate(
+      adjustment = "Instrument-adjusted Z-bias (L + Z)",
+      ps_gap = mean(ps_LZ[sim_z$A == 1]) - mean(ps_LZ[sim_z$A == 0])
+    )
+) |>
+  mutate(bias = estimate - 2.0) |>
+  select(adjustment, ps_gap, estimate, bias, std.error, conf.low, conf.high)
+```
+
+###
+
+Because $U$ is unrecorded, adjusting for $L$ alone leaves `+0.490` of confounding bias (`2.49` vs. `2.00`), while adding instrument $Z$ widens the propensity gap tenfold (`0.413` vs. `0.0406`), inflates the standard error by `24%` (`0.124` vs. `0.0998`), and amplifies bias by `63%` to `+0.799` (`2.80`). Conditioning on $Z$ strips away clean exogenous variation in $A$, leaving residual treatment variation disproportionately driven by the unmeasured confounder $U$.
+
+### Exercise 8
+
+Replace the code in that chunk to trace how Z-bias amplification grows with instrument strength: set `set.seed(1)` to draw fixed vectors `L`, `U`, `Z`, uniform treatment threshold `eps_u`, and normal noise `eps_y` of length `2,500`, then evaluate `gamma_z` across `0`, `0.5`, `1.0`, `1.5`, `2.0`, and `2.5` in `A = as.integer(eps_u < plogis(0.7 * L + 0.65 * U + gamma_z * Z))` and `Y = 2.0 * A + 1.2 * L + 1.3 * U + eps_y`, reporting `gamma_z`, `ps_gap_with_Z`, `bias_without_Z`, `bias_with_Z`, `amplification` (`bias_with_Z - bias_without_Z`), and `se_with_Z`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to trace how Z-bias amplification grows with instrument strength: set set.seed(1) to draw fixed vectors L, U, Z, uniform treatment threshold eps_u, and normal noise eps_y of length 2,500, then evaluate gamma_z across 0, 0.5, 1.0, 1.5, 2.0, and 2.5 in A = as.integer(eps_u < plogis(0.7 * L + 0.65 * U + gamma_z * Z)) and Y = 2.0 * A + 1.2 * L + 1.3 * U + eps_y, reporting gamma_z, ps_gap_with_Z, bias_without_Z, bias_with_Z, amplification (bias_with_Z - bias_without_Z), and se_with_Z. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-8-answer
+#| echo: true
+set.seed(1)
+z_grid_base <- tibble(
+  L = rnorm(2500),
+  U = rnorm(2500),
+  Z = rnorm(2500),
+  eps_u = runif(2500),
+  eps_y = rnorm(2500, sd = 1.0)
+)
+
+map_dfr(c(0, 0.5, 1.0, 1.5, 2.0, 2.5), function(gamma_z) {
+  d <- z_grid_base |>
+    mutate(
+      A = as.integer(eps_u < plogis(0.7 * L + 0.65 * U + gamma_z * Z)),
+      Y = 2.0 * A + 1.2 * L + 1.3 * U + eps_y
+    )
+  ps_z <- predict(glm(A ~ L + Z, family = binomial(), data = d), type = "response")
+  b_no_z <- tidy(lm(Y ~ A + L, data = d)) |> filter(term == "A")
+  b_with_z <- tidy(lm(Y ~ A + L + Z, data = d)) |> filter(term == "A")
+  tibble(
+    gamma_z = gamma_z,
+    ps_gap_with_Z = mean(ps_z[d$A == 1]) - mean(ps_z[d$A == 0]),
+    bias_without_Z = b_no_z$estimate - 2.0,
+    bias_with_Z = b_with_z$estimate - 2.0,
+    amplification = (b_with_z$estimate - 2.0) - (b_no_z$estimate - 2.0),
+    se_with_Z = b_with_z$std.error
+  )
+})
+```
+
+###
+
+As $\gamma_Z$ rises from `0` to `2.5`, exogenous variation from $Z$ dilutes unadjusted $U$-confounding when $Z$ is left out (`bias_without_Z` drops from `0.741` to `0.462`), whereas conditioning on $Z$ wipes out that dilution and amplifies bias by `+0.292` (`0.753` vs. `0.462`) while inflating the standard error from `0.0668` to `0.0832`. Automated propensity selectors that hunt for strong predictors of $A$ systematically target the very instruments that trigger the worst Z-bias and variance inflation.
+
+### Exercise 9
+
+Replace the code in that chunk to test how propensity AIC and outcome $R^2$ mislead variable selection on `nhefs_complete`: set `set.seed(1)`, simulate a pure treatment-assignment predictor `clinic_iv = rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15))` and a post-cessation visit collider `followup_visit = rbinom(n(), 1, plogis(-1.4 + 1.5 * qsmk + 0.14 * wt82_71))`, and compare propensity-model AIC (`ps_aic`), outcome $R^2$ (`out_r_sq`), and the `qsmk` weight-gain estimate (`estimate`, `std.error`, `conf.low`, `conf.high`) across `(1)` the nine baseline confounders $L$ (with quadratics for `age`, `smokeintensity`, `smokeyrs`, and `wt71`), `(2)` $L$ plus `clinic_iv`, and `(3)` $L$ plus `followup_visit`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to test how propensity AIC and outcome R^2 mislead variable selection on nhefs_complete: set set.seed(1), simulate a pure treatment-assignment predictor clinic_iv = rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15)) and a post-cessation visit collider followup_visit = rbinom(n(), 1, plogis(-1.4 + 1.5 * qsmk + 0.14 * wt82_71)), and compare propensity-model AIC (ps_aic), outcome R^2 (out_r_sq), and the qsmk weight-gain estimate (estimate, std.error, conf.low, conf.high) across (1) the nine baseline confounders L (with quadratics for age, smokeintensity, smokeyrs, and wt71), (2) L plus clinic_iv, and (3) L plus followup_visit. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-9-answer
+#| echo: true
+set.seed(1)
+nhefs_vs <- nhefs_complete |>
+  mutate(
+    clinic_iv = rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15)),
+    followup_visit = rbinom(n(), 1, plogis(-1.4 + 1.5 * qsmk + 0.14 * wt82_71))
+  )
+
+ps_L_nhefs <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_vs
+)
+ps_iv_nhefs <- update(ps_L_nhefs, . ~ . + clinic_iv)
+
+f_nhefs_L <- lm(
+  wt82_71 ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_vs
+)
+f_nhefs_iv <- update(f_nhefs_L, . ~ . + clinic_iv)
+f_nhefs_col <- update(f_nhefs_L, . ~ . + followup_visit)
+
+bind_rows(
+  tidy(f_nhefs_L, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(
+      model = "Subject-matter confounders L",
+      ps_aic = AIC(ps_L_nhefs),
+      out_r_sq = glance(f_nhefs_L)$r.squared
+    ),
+  tidy(f_nhefs_iv, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(
+      model = "Adds pure treatment predictor (clinic_iv)",
+      ps_aic = AIC(ps_iv_nhefs),
+      out_r_sq = glance(f_nhefs_iv)$r.squared
+    ),
+  tidy(f_nhefs_col, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(
+      model = "Adds post-treatment collider (followup_visit)",
+      ps_aic = AIC(ps_L_nhefs),
+      out_r_sq = glance(f_nhefs_col)$r.squared
+    )
+) |>
+  select(model, ps_aic, out_r_sq, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Propensity AIC plunges from `1,715` to `1,106` when `clinic_iv` enters the treatment model, yet conditioning on `clinic_iv` inflates the weight-gain standard error by `29%` (`0.567` vs. `0.438` kg) without improving outcome fit (`0.148` vs. `0.147`). Meanwhile, outcome $R^2$ jumps from `0.147` to `0.256` when `followup_visit` enters, slashing the `3.46` kg quitting estimate (`[2.60, 4.32]`) down to a collider-biased `1.33` kg (`[0.48, 2.18]`).
+
+### Exercise 10
+
+Replace the code in that chunk to run a `200`-replication Monte Carlo simulation (`set.seed(1)`, `n = 800` per sample) comparing six adjustment sets against a true causal effect of `2.00`: draw standard normal `L`, `P`, `U`, `Z`, `U1`, and `U2`, `C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(800, sd = 0.5)`, `A = rbinom(800, 1, plogis(0.7 * L + 0.45 * U + 2.0 * Z + 1.1 * U1))`, `M = 1.0 * A + 0.3 * L + rnorm(800, sd = 0.7)`, and `Y = 1.2 * A + 0.8 * M + 1.4 * L + 1.8 * P + 0.85 * U + 1.5 * U2 + rnorm(800, sd = 1.0)`, summarizing `mean_est`, `bias`, empirical `emp_se`, `rmse`, and `95%` interval `coverage` across `(1)` `L + U + P`, `(2)` `L + U`, `(3)` `L + P`, `(4)` `L + P + Z`, `(5)` `L + U + C_pre`, and `(6)` `L + U + M`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to run a 200-replication Monte Carlo simulation (set.seed(1), n = 800 per sample) comparing six adjustment sets against a true causal effect of 2.00: draw standard normal L, P, U, Z, U1, and U2, C_pre = 1.2 * U1 + 1.2 * U2 + rnorm(800, sd = 0.5), A = rbinom(800, 1, plogis(0.7 * L + 0.45 * U + 2.0 * Z + 1.1 * U1)), M = 1.0 * A + 0.3 * L + rnorm(800, sd = 0.7), and Y = 1.2 * A + 0.8 * M + 1.4 * L + 1.8 * P + 0.85 * U + 1.5 * U2 + rnorm(800, sd = 1.0), summarizing mean_est, bias, empirical emp_se, rmse, and 95% interval coverage across (1) L + U + P, (2) L + U, (3) L + P, (4) L + P + Z, (5) L + U + C_pre, and (6) L + U + M. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-10-answer
+#| echo: true
+set.seed(1)
+strat_names <- c(
+  "1. Valid + Predictor (L + U + P)",
+  "2. Valid Confounders Only (L + U)",
+  "3. Unmeasured U Baseline (L + P)",
+  "4. Z-Bias Amplification (L + P + Z)",
+  "5. Pre-Treatment M-Bias (L + U + C_pre)",
+  "6. Mediator Overadjustment (L + U + M)"
+)
+
+mc_mat <- replicate(200, {
+  n_mc <- 800
+  L <- rnorm(n_mc)
+  P <- rnorm(n_mc)
+  U <- rnorm(n_mc)
+  Z <- rnorm(n_mc)
+  U1 <- rnorm(n_mc)
+  U2 <- rnorm(n_mc)
+  C_pre <- 1.2 * U1 + 1.2 * U2 + rnorm(n_mc, sd = 0.5)
+  A <- rbinom(n_mc, 1, plogis(0.7 * L + 0.45 * U + 2.0 * Z + 1.1 * U1))
+  M <- 1.0 * A + 0.3 * L + rnorm(n_mc, sd = 0.7)
+  Y <- 1.2 * A + 0.8 * M + 1.4 * L + 1.8 * P + 0.85 * U + 1.5 * U2 + rnorm(n_mc, sd = 1.0)
+
+  sets <- list(
+    cbind(1, A, L, U, P),
+    cbind(1, A, L, U),
+    cbind(1, A, L, P),
+    cbind(1, A, L, P, Z),
+    cbind(1, A, L, U, C_pre),
+    cbind(1, A, L, U, M)
+  )
+  vapply(sets, function(Xm) {
+    fit <- lm.fit(Xm, Y)
+    df_r <- n_mc - ncol(Xm)
+    rss <- sum(fit$residuals^2)
+    R_inv <- chol2inv(fit$qr$qr[seq_len(ncol(Xm)), seq_len(ncol(Xm)), drop = FALSE])
+    se_a <- sqrt((rss / df_r) * R_inv[2, 2])
+    est_a <- unname(fit$coefficients[2])
+    crit <- qt(0.975, df = df_r)
+    cov_a <- as.numeric((est_a - crit * se_a <= 2.0) & (est_a + crit * se_a >= 2.0))
+    c(est = est_a, cov = cov_a)
+  }, numeric(2))
+})
+
+mc_vs <- tibble(
+  rep = rep(1:200, each = 6),
+  strategy = rep(strat_names, times = 200),
+  estimate = as.vector(mc_mat["est", , ]),
+  covered = as.logical(as.vector(mc_mat["cov", , ]))
+)
+
+mc_vs |>
+  summarize(
+    mean_est = mean(estimate),
+    bias = mean(estimate - 2.0),
+    emp_se = sd(estimate),
+    rmse = sqrt(mean((estimate - 2.0)^2)),
+    coverage = mean(covered),
+    .by = strategy
+  )
+```
+
+###
+
+Across `200` replications, both valid confounder sets center right at `2.00` (`bias` of `0.004` and `0.000`), while adding pure outcome predictor $P$ trims empirical RMSE by `22%` (`0.151` vs. `0.193`). By contrast, adding instrument $Z$ amplifies unmeasured-$U$ bias from `+0.218` to `+0.292` and drops `95%` coverage from `66.5%` to `58.5%`, while M-collider `C_pre` (`-0.443` bias, `28.0%` coverage) and mediator `M` (`-0.784` bias, `5.5%` coverage) wreck interval validity.
+
+### Exercise 11
+
+Replace the code in that chunk to build a rough horizontal boxplot of the `200` Monte Carlo treatment-effect estimates across all six adjustment strategies from Exercise 10 (ordered top-to-bottom from strategy `1` to strategy `6`), overlaid with a vertical dashed line at the true causal effect of `2.00`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to build a rough horizontal boxplot of the 200 Monte Carlo treatment-effect estimates across all six adjustment strategies from Exercise 10 (ordered top-to-bottom from strategy 1 to strategy 6), overlaid with a vertical dashed line at the true causal effect of 2.00. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-11-answer
+#| echo: true
+#| fig-alt: "Horizontal boxplot of 200 simulated treatment-effect estimates across six adjustment strategies relative to a vertical dashed reference line at 2.00. The top two valid confounder sets sit centered on 2.00, the unmeasured-confounder and Z-bias sets shift right to 2.22 and 2.29, and the M-bias and mediator sets shift left to 1.56 and 1.22."
+set.seed(1)
+strat_names <- c(
+  "1. Valid + Predictor (L + U + P)",
+  "2. Valid Confounders Only (L + U)",
+  "3. Unmeasured U Baseline (L + P)",
+  "4. Z-Bias Amplification (L + P + Z)",
+  "5. Pre-Treatment M-Bias (L + U + C_pre)",
+  "6. Mediator Overadjustment (L + U + M)"
+)
+
+mc_mat <- replicate(200, {
+  n_mc <- 800
+  L <- rnorm(n_mc)
+  P <- rnorm(n_mc)
+  U <- rnorm(n_mc)
+  Z <- rnorm(n_mc)
+  U1 <- rnorm(n_mc)
+  U2 <- rnorm(n_mc)
+  C_pre <- 1.2 * U1 + 1.2 * U2 + rnorm(n_mc, sd = 0.5)
+  A <- rbinom(n_mc, 1, plogis(0.7 * L + 0.45 * U + 2.0 * Z + 1.1 * U1))
+  M <- 1.0 * A + 0.3 * L + rnorm(n_mc, sd = 0.7)
+  Y <- 1.2 * A + 0.8 * M + 1.4 * L + 1.8 * P + 0.85 * U + 1.5 * U2 + rnorm(n_mc, sd = 1.0)
+
+  sets <- list(
+    cbind(1, A, L, U, P),
+    cbind(1, A, L, U),
+    cbind(1, A, L, P),
+    cbind(1, A, L, P, Z),
+    cbind(1, A, L, U, C_pre),
+    cbind(1, A, L, U, M)
+  )
+  vapply(sets, function(Xm) unname(lm.fit(Xm, Y)$coefficients[2]), numeric(1))
+})
+
+tibble(
+  strategy = factor(rep(strat_names, times = 200), levels = rev(strat_names)),
+  estimate = as.vector(mc_mat)
+) |>
+  ggplot(aes(x = estimate, y = strategy)) +
+  geom_boxplot() +
+  geom_vline(xintercept = 2.0, linetype = "dashed")
+```
+
+###
+
+Stacking all six sampling distributions against the dashed `2.00` benchmark makes both bias and variance visible simultaneously. Comparing the top two boxes shows how pure outcome predictor $P$ tightens interquartile spread around `2.00`, whereas instrument $Z$ both pushes the box further right of `2.00` and widens its spread.
+
+### Exercise 12
+
+Polish that six-strategy Monte Carlo comparison into a publication-ready graphic. Strip the numeric prefixes from the y-axis labels, map fill to distinguish `"Unbiased Causal Set"` (`L + U + P` and `L + U`), `"Unmeasured U / Z-Bias Amplification"` (`L + P` and `L + P + Z`), and `"Collider or Mediator Bias"` (`L + U + C_pre` and `L + U + M`), apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `0.152` vs. `0.193` empirical SE gain from `P` and the `+0.218` to `+0.292` Z-bias jump, readable axis labels, and a source caption stating replication and sample counts. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-12
+#| echo: false
+learnr2::question(
+  "Polish that six-strategy Monte Carlo comparison into a publication-ready graphic. Strip the numeric prefixes from the y-axis labels, map fill to distinguish \"Unbiased Causal Set\" (L + U + P and L + U), \"Unmeasured U / Z-Bias Amplification\" (L + P and L + P + Z), and \"Collider or Mediator Bias\" (L + U + C_pre and L + U + M), apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 0.152 vs. 0.193 empirical SE gain from P and the +0.218 to +0.292 Z-bias jump, readable axis labels, and a source caption stating replication and sample counts. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-12-answer
+#| echo: true
+#| fig-alt: "Horizontal boxplot of 200 simulated treatment-effect estimates across six color-coded covariate adjustment strategies relative to a dashed vertical line at the true causal effect of 2.0. Blue boxes for Valid + Predictor (L + U + P) and Valid Confounders Only (L + U) center on 2.00, gold boxes for Unmeasured U Baseline (2.22) and Z-Bias Amplification (2.29) shift right, and red boxes for Pre-Treatment M-Bias (1.56) and Mediator Overadjustment (1.22) shift left."
+set.seed(1)
+strat_names <- c(
+  "1. Valid + Predictor (L + U + P)",
+  "2. Valid Confounders Only (L + U)",
+  "3. Unmeasured U Baseline (L + P)",
+  "4. Z-Bias Amplification (L + P + Z)",
+  "5. Pre-Treatment M-Bias (L + U + C_pre)",
+  "6. Mediator Overadjustment (L + U + M)"
+)
+
+mc_mat <- replicate(200, {
+  n_mc <- 800
+  L <- rnorm(n_mc)
+  P <- rnorm(n_mc)
+  U <- rnorm(n_mc)
+  Z <- rnorm(n_mc)
+  U1 <- rnorm(n_mc)
+  U2 <- rnorm(n_mc)
+  C_pre <- 1.2 * U1 + 1.2 * U2 + rnorm(n_mc, sd = 0.5)
+  A <- rbinom(n_mc, 1, plogis(0.7 * L + 0.45 * U + 2.0 * Z + 1.1 * U1))
+  M <- 1.0 * A + 0.3 * L + rnorm(n_mc, sd = 0.7)
+  Y <- 1.2 * A + 0.8 * M + 1.4 * L + 1.8 * P + 0.85 * U + 1.5 * U2 + rnorm(n_mc, sd = 1.0)
+
+  sets <- list(
+    cbind(1, A, L, U, P),
+    cbind(1, A, L, U),
+    cbind(1, A, L, P),
+    cbind(1, A, L, P, Z),
+    cbind(1, A, L, U, C_pre),
+    cbind(1, A, L, U, M)
+  )
+  vapply(sets, function(Xm) unname(lm.fit(Xm, Y)$coefficients[2]), numeric(1))
+})
+
+tibble(
+  raw_strategy = rep(strat_names, times = 200),
+  estimate = as.vector(mc_mat)
+) |>
+  mutate(
+    role = case_when(
+      str_starts(raw_strategy, "1\\.|2\\.") ~ "Unbiased Causal Set",
+      str_starts(raw_strategy, "3\\.|4\\.") ~ "Unmeasured U / Z-Bias Amplification",
+      TRUE ~ "Collider or Mediator Bias"
+    ),
+    clean_label = str_remove(raw_strategy, "^[0-9]+\\. ")
+  ) |>
+  ggplot(aes(x = estimate, y = fct_rev(fct_inorder(clean_label)), fill = role)) +
+  geom_boxplot(alpha = 0.85, width = 0.6, outlier.alpha = 0.35) +
+  geom_vline(xintercept = 2.0, linetype = "dashed", color = "#1a202c", linewidth = 0.8) +
+  scale_x_continuous(labels = label_number(accuracy = 0.1)) +
+  scale_fill_manual(
+    values = c(
+      "Unbiased Causal Set" = "#2b6cb0",
+      "Unmeasured U / Z-Bias Amplification" = "#d69e2e",
+      "Collider or Mediator Bias" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Sampling Distribution of Treatment-Effect Estimates by Adjustment Set",
+    subtitle = "Outcome predictor P trims empirical SE from 0.193 to 0.152 without bias,\nwhile instrument Z amplifies U-bias (+0.218 to +0.292) and colliders or mediators shift center",
+    x = "Estimated Causal Effect of Treatment A on Outcome Y (True ATE = 2.0)",
+    y = NULL,
+    fill = NULL,
+    caption = "Source: Structural causal Monte Carlo simulation (200 replications, n = 800 per sample)"
+  )
+```
+
+###
+
+Subject-matter causal diagrams—not predictive fit metrics—must screen out colliders, mediators, outcome descendants, and instruments before any statistical modeling begins. Once domain knowledge isolates a valid baseline confounder vector $X$, high-dimensional estimation methods can tackle functional-form complexity without opening noncausal paths.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Demonstrate collider bias, mediator overadjustment, and Z-bias amplification
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: variables-that-induce-or-amplify-bias-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Demonstrate collider bias, mediator overadjustment, and Z-bias amplification In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+variable-selection $ git log --oneline -3
+8f3c2d1 (HEAD -> main, origin/main) Demonstrate collider bias, mediator overadjustment, and Z-bias amplification
+3a91b04 Initial commit
+```
+
+###
+
+Even after domain experts exclude bias-inducing variables so that measured covariates $X$ satisfy conditional exchangeability and positivity, traditional low-dimensional regressions will still be misspecified whenever $X$ involves dozens of nonlinear and interacting terms.
+
+## Doubly robust estimation and cross-fitting
+
+When a valid baseline confounder vector $X$ contains many continuous measurements, nonlinear curves, and cross-product interactions, singly robust g-formula and inverse probability weighted estimators suffer first-order misspecification bias that invalidates `95%` Wald confidence intervals. This section builds the augmented inverse probability weighted (AIPW) estimator, verifies its second-order product bias, uses sample splitting and `5`-fold cross-fitting to prevent high-dimensional overfitting, and applies bootstrap inference and positivity stress tests to the `1,566` smokers in `nhefs_complete`.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates `2,000` observations (`sim_hd`) with `20` independent standard normal baseline covariates `X1` through `X20`, nonlinear propensity `true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2)`, baseline mean `b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2`, treated mean `b1_true = b0_true + 2.5 + 0.5 * X1`, binary treatment `A = rbinom(2000, 1, true_ps)`, and observed outcome `Y = if_else(A == 1, b1_true, b0_true) + rnorm(2000, sd = 1.0)`. Summarize sample size `n`, treated proportion `prop_treated`, `min_true_ps`, `max_true_ps`, the unadjusted mean difference `raw_diff`, and the sample counterfactual mean difference `sample_true_ate`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates 2,000 observations (sim_hd) with 20 independent standard normal baseline covariates X1 through X20, nonlinear propensity true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2), baseline mean b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2, treated mean b1_true = b0_true + 2.5 + 0.5 * X1, binary treatment A = rbinom(2000, 1, true_ps), and observed outcome Y = if_else(A == 1, b1_true, b0_true) + rnorm(2000, sd = 1.0). Summarize sample size n, treated proportion prop_treated, min_true_ps, max_true_ps, the unadjusted mean difference raw_diff, and the sample counterfactual mean difference sample_true_ate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-1-answer
+#| echo: true
+set.seed(1)
+n_hd <- 2000
+X_mat <- matrix(rnorm(n_hd * 20), nrow = n_hd, ncol = 20)
+colnames(X_mat) <- paste0("X", 1:20)
+sim_hd <- as_tibble(X_mat) |>
+  mutate(
+    true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2),
+    b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2,
+    b1_true = b0_true + 2.5 + 0.5 * X1,
+    A = rbinom(n_hd, 1, true_ps),
+    Y = if_else(A == 1, b1_true, b0_true) + rnorm(n_hd, sd = 1.0)
+  )
+
+sim_hd |>
+  summarize(
+    n = n(),
+    prop_treated = mean(A),
+    min_true_ps = min(true_ps),
+    max_true_ps = max(true_ps),
+    raw_diff = mean(Y[A == 1]) - mean(Y[A == 0]),
+    sample_true_ate = mean(b1_true - b0_true)
+  )
+```
+
+###
+
+Because $E[X_1] = 0$, the population average causal effect $\psi = E[Y^1 - Y^0]$ equals `2.50` (`2.49` in this `2,000`-row sample), whereas the unadjusted difference equals `2.08`. Notice that $-0.5 X_1^2$ lowers treatment propensity while $+0.9 X_1^2$ raises outcomes in both arms, creating nonlinear confounding that additive linear terms cannot capture.
+
+### Exercise 2
+
+Replace the code in that chunk to set `set.seed(1)`, generate `sim_hd`, fit linear main-effects-only nuisance models for the outcome (`Y ~ A * (X1 + ... + X20)`) and propensity score (`A ~ X1 + ... + X20`), and compare the unadjusted difference, main-effects plug-in g-formula, Horvitz-Thompson IP weighting, and Hájek IP weighting estimates alongside `bias_vs_2.5` (`estimate - 2.5`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to set set.seed(1), generate sim_hd, fit linear main-effects-only nuisance models for the outcome (Y ~ A * (X1 + ... + X20)) and propensity score (A ~ X1 + ... + X20), and compare the unadjusted difference, main-effects plug-in g-formula, Horvitz-Thompson IP weighting, and Hajek IP weighting estimates alongside bias_vs_2.5 (estimate - 2.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-2-answer
+#| echo: true
+set.seed(1)
+n_hd <- 2000
+X_mat <- matrix(rnorm(n_hd * 20), nrow = n_hd, ncol = 20)
+colnames(X_mat) <- paste0("X", 1:20)
+sim_hd <- as_tibble(X_mat) |>
+  mutate(
+    true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2),
+    b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2,
+    b1_true = b0_true + 2.5 + 0.5 * X1,
+    A = rbinom(n_hd, 1, true_ps),
+    Y = if_else(A == 1, b1_true, b0_true) + rnorm(n_hd, sd = 1.0)
+  )
+
+x_lin_str <- paste0("X", 1:20, collapse = " + ")
+fit_b_lin <- lm(as.formula(paste("Y ~ A * (", x_lin_str, ")")), data = sim_hd)
+b1_lin <- predict(fit_b_lin, newdata = mutate(sim_hd, A = 1))
+b0_lin <- predict(fit_b_lin, newdata = mutate(sim_hd, A = 0))
+ps_lin <- predict(
+  glm(as.formula(paste("A ~", x_lin_str)), family = binomial(), data = sim_hd),
+  type = "response"
+)
+
+tibble(
+  estimator = c(
+    "Unadjusted difference",
+    "Main-effects plug-in g-formula",
+    "Main-effects Horvitz-Thompson IPW",
+    "Main-effects Hajek IPW"
+  ),
+  estimate = c(
+    mean(sim_hd$Y[sim_hd$A == 1]) - mean(sim_hd$Y[sim_hd$A == 0]),
+    mean(b1_lin - b0_lin),
+    mean(sim_hd$A * sim_hd$Y / ps_lin - (1 - sim_hd$A) * sim_hd$Y / (1 - ps_lin)),
+    weighted.mean(sim_hd$Y[sim_hd$A == 1], 1 / ps_lin[sim_hd$A == 1]) -
+      weighted.mean(sim_hd$Y[sim_hd$A == 0], 1 / (1 - ps_lin[sim_hd$A == 0]))
+  ),
+  bias_vs_2.5 = estimate - 2.5
+)
+```
+
+###
+
+Adjusting linearly for all `20` covariates barely budges the confounding bias: the plug-in g-formula (`2.15`, bias `-0.350`), Horvitz-Thompson IPW (`2.19`, bias `-0.315`), and Hájek IPW (`2.12`, bias `-0.379`) all remain more than `0.30` below `2.50`. Singly robust estimators inherit the full first-order approximation error of $b_a(X) - \hat{b}_a(X)$ or $\pi(X)^{-1} - \hat{\pi}(X)^{-1}$ whenever quadratic and product terms $s(X)$ are omitted.
+
+### Exercise 3
+
+Replace the code in that chunk to verify the double-robustness property of augmented IP weighting: set `set.seed(1)`, generate `sim_hd`, fit both the misspecified linear models and rich basis models adding `I(X1^2)` through `I(X5^2)` plus `X1:X2`, `X1:X3`, and `X2:X3`, and compare `g_formula`, `ipw_ht`, `aipw`, and the influence-function standard error `aipw_if_se` across all four combinations of correct versus misspecified outcome and propensity models. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to verify the double-robustness property of augmented IP weighting: set set.seed(1), generate sim_hd, fit both the misspecified linear models and rich basis models adding I(X1^2) through I(X5^2) plus X1:X2, X1:X3, and X2:X3, and compare g_formula, ipw_ht, aipw, and the influence-function standard error aipw_if_se across all four combinations of correct versus misspecified outcome and propensity models. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-3-answer
+#| echo: true
+set.seed(1)
+n_hd <- 2000
+X_mat <- matrix(rnorm(n_hd * 20), nrow = n_hd, ncol = 20)
+colnames(X_mat) <- paste0("X", 1:20)
+sim_hd <- as_tibble(X_mat) |>
+  mutate(
+    true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2),
+    b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2,
+    b1_true = b0_true + 2.5 + 0.5 * X1,
+    A = rbinom(n_hd, 1, true_ps),
+    Y = if_else(A == 1, b1_true, b0_true) + rnorm(n_hd, sd = 1.0)
+  )
+
+x_lin_str <- paste0("X", 1:20, collapse = " + ")
+fit_b_lin <- lm(as.formula(paste("Y ~ A * (", x_lin_str, ")")), data = sim_hd)
+b1_lin <- predict(fit_b_lin, newdata = mutate(sim_hd, A = 1))
+b0_lin <- predict(fit_b_lin, newdata = mutate(sim_hd, A = 0))
+ps_lin <- predict(
+  glm(as.formula(paste("A ~", x_lin_str)), family = binomial(), data = sim_hd),
+  type = "response"
+)
+
+x_rich_str <- paste(
+  c(paste0("X", 1:20), paste0("I(X", 1:5, "^2)"), "X1:X2", "X1:X3", "X2:X3"),
+  collapse = " + "
+)
+fit_b_rich <- lm(as.formula(paste("Y ~ A * (", x_rich_str, ")")), data = sim_hd)
+b1_rich <- predict(fit_b_rich, newdata = mutate(sim_hd, A = 1))
+b0_rich <- predict(fit_b_rich, newdata = mutate(sim_hd, A = 0))
+ps_rich <- predict(
+  glm(as.formula(paste("A ~", x_rich_str)), family = binomial(), data = sim_hd),
+  type = "response"
+)
+
+scenarios <- list(
+  "1. Both rich s(X) correct" = list(b1 = b1_rich, b0 = b0_rich, ps = ps_rich),
+  "2. Outcome rich correct, PS linear wrong" = list(b1 = b1_rich, b0 = b0_rich, ps = ps_lin),
+  "3. PS rich correct, Outcome linear wrong" = list(b1 = b1_lin, b0 = b0_lin, ps = ps_rich),
+  "4. Both linear misspecified" = list(b1 = b1_lin, b0 = b0_lin, ps = ps_lin)
+)
+
+imap_dfr(scenarios, function(sc, nm) {
+  diff_i <- (sc$b1 + sim_hd$A * (sim_hd$Y - sc$b1) / sc$ps) -
+    (sc$b0 + (1 - sim_hd$A) * (sim_hd$Y - sc$b0) / (1 - sc$ps))
+  tibble(
+    scenario = nm,
+    g_formula = mean(sc$b1 - sc$b0),
+    ipw_ht = mean(sim_hd$A * sim_hd$Y / sc$ps - (1 - sim_hd$A) * sim_hd$Y / (1 - sc$ps)),
+    aipw = mean(diff_i),
+    aipw_if_se = sd(diff_i) / sqrt(length(diff_i))
+  )
+})
+```
+
+###
+
+Because the conditional bias of AIPW equals the expected product of the propensity-reciprocal error and the outcome-regression error, `aipw` stays right near `2.50` (`2.53`, `2.51`, and `2.52`) whenever at least one nuisance model captures $s(X)$—even when IPW drops to `2.19` in Scenario `2` or the g-formula drops to `2.15` in Scenario `3`. Only when both models omit the quadratic and interaction terms simultaneously (Scenario `4`) does AIPW miss (`2.14`), and notice how accurate outcome predictions in Scenarios `1`–`2` keep `aipw_if_se` nearly five times smaller than in Scenario `3` (`0.0561` vs. `0.265`).
+
+### Exercise 4
+
+Replace the code in that chunk to compare full-sample AIPW against `50/50` split-sample AIPW under high-dimensional basis expansion: set `set.seed(1)`, simulate `1,200` rows from the `20`-covariate nonlinear DGP, build a standardized `65`-column basis matrix `S_cf` containing all main effects, quadratics, and pairwise interactions of `X1` through `X10`, draw a random `2`-fold split `fold2 = sample(rep(1:2, length.out = 1200))`, and compare `n_eval`, outcome residual SD `out_resid_sd`, `estimate`, `if_se`, `conf.low`, and `conf.high` between full-sample AIPW (evaluating on the training data) and single-split AIPW (training on `fold2 == 1` and evaluating on `fold2 == 2`, clipping $\hat{\pi}(X)$ to `[0.025, 0.975]`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compare full-sample AIPW against 50/50 split-sample AIPW under high-dimensional basis expansion: set set.seed(1), simulate 1,200 rows from the 20-covariate nonlinear DGP, build a standardized 65-column basis matrix S_cf containing all main effects, quadratics, and pairwise interactions of X1 through X10, draw a random 2-fold split fold2 = sample(rep(1:2, length.out = 1200)), and compare n_eval, outcome residual SD out_resid_sd, estimate, if_se, conf.low, and conf.high between full-sample AIPW (evaluating on the training data) and single-split AIPW (training on fold2 == 1 and evaluating on fold2 == 2, clipping pi_hat(X) to [0.025, 0.975]). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-4-answer
+#| echo: true
+set.seed(1)
+n_cf <- 1200
+X_cf <- matrix(rnorm(n_cf * 20), nrow = n_cf, ncol = 20)
+colnames(X_cf) <- paste0("X", 1:20)
+sim_hd_cf <- as_tibble(X_cf) |>
+  mutate(
+    true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2),
+    b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2,
+    b1_true = b0_true + 2.5 + 0.5 * X1,
+    A = rbinom(n_cf, 1, true_ps),
+    Y = if_else(A == 1, b1_true, b0_true) + rnorm(n_cf, sd = 1.0)
+  )
+
+x10_fml <- as.formula(paste0(
+  "~ (", paste0("X", 1:10, collapse = " + "), ")^2 + ",
+  paste0("I(X", 1:10, "^2)", collapse = " + ")
+))
+S_cf <- cbind(1, scale(model.matrix(x10_fml, data = sim_hd_cf)[, -1]))
+
+eval_aipw_split <- function(X_mm, Y, A, tr_idx, va_idx) {
+  f1 <- lm.fit(X_mm[tr_idx & A == 1, , drop = FALSE], Y[tr_idx & A == 1])
+  f0 <- lm.fit(X_mm[tr_idx & A == 0, , drop = FALSE], Y[tr_idx & A == 0])
+  fp <- suppressWarnings(glm.fit(X_mm[tr_idx, , drop = FALSE], A[tr_idx], family = binomial()))
+  c1 <- ifelse(is.na(f1$coefficients), 0, f1$coefficients)
+  c0 <- ifelse(is.na(f0$coefficients), 0, f0$coefficients)
+  cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+  b1 <- drop(X_mm[va_idx, , drop = FALSE] %*% c1)
+  b0 <- drop(X_mm[va_idx, , drop = FALSE] %*% c0)
+  ps <- pmin(pmax(plogis(drop(X_mm[va_idx, , drop = FALSE] %*% cp)), 0.025), 0.975)
+  A_v <- A[va_idx]
+  Y_v <- Y[va_idx]
+  diff_i <- (b1 + A_v * (Y_v - b1) / ps) - (b0 + (1 - A_v) * (Y_v - b0) / (1 - ps))
+  list(diff_i = diff_i, resid_sd = sd(Y_v - if_else(A_v == 1, b1, b0)))
+}
+
+all_idx <- rep(TRUE, n_cf)
+full_cf <- eval_aipw_split(S_cf, sim_hd_cf$Y, sim_hd_cf$A, all_idx, all_idx)
+fold2 <- sample(rep(1:2, length.out = n_cf))
+sp1 <- eval_aipw_split(S_cf, sim_hd_cf$Y, sim_hd_cf$A, fold2 == 1, fold2 == 2)
+
+bind_rows(
+  tibble(
+    method = "Full-sample high-dim AIPW (no split)",
+    n_eval = length(full_cf$diff_i),
+    out_resid_sd = full_cf$resid_sd,
+    estimate = mean(full_cf$diff_i),
+    if_se = sd(full_cf$diff_i) / sqrt(length(full_cf$diff_i))
+  ),
+  tibble(
+    method = "Split-sample AIPW (single half, n/2)",
+    n_eval = length(sp1$diff_i),
+    out_resid_sd = sp1$resid_sd,
+    estimate = mean(sp1$diff_i),
+    if_se = sd(sp1$diff_i) / sqrt(length(sp1$diff_i))
+  )
+) |>
+  mutate(conf.low = estimate - 1.96 * if_se, conf.high = estimate + 1.96 * if_se)
+```
+
+###
+
+Fitting `65` basis terms in-sample shrinks `out_resid_sd` below the true `1.00` noise scale (`0.958`), creating spurious correlation between $\hat{b}_a(X_i)$ and $Y_i$ that artificially compresses `if_se` to `0.0772`. Sample splitting breaks that overfitting dependence (`out_resid_sd = 1.13`), though evaluating on `n_eval = 600` subjects leaves a much wider standard error (`0.346`, `95%` CI `[2.11, 3.47]`).
+
+### Exercise 5
+
+Replace the code in that chunk to recover full-sample efficiency via cross-fitting: keeping the exact `set.seed(1)` simulation, `S_cf` matrix, and `fold2` draw from Exercise 4, swap the training and estimation halves to form the `2`-fold cross-fitted AIPW estimator, then draw `fold5 = sample(rep(1:5, length.out = 1200))` to compute the `5`-fold cross-fitted AIPW estimator, comparing `n_eval`, `out_resid_sd`, `estimate`, `if_se`, `conf.low`, and `conf.high` across single-split, `2`-fold, and `5`-fold cross-fitting. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to recover full-sample efficiency via cross-fitting: keeping the exact set.seed(1) simulation, S_cf matrix, and fold2 draw from Exercise 4, swap the training and estimation halves to form the 2-fold cross-fitted AIPW estimator, then draw fold5 = sample(rep(1:5, length.out = 1200)) to compute the 5-fold cross-fitted AIPW estimator, comparing n_eval, out_resid_sd, estimate, if_se, conf.low, and conf.high across single-split, 2-fold, and 5-fold cross-fitting. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-5-answer
+#| echo: true
+set.seed(1)
+n_cf <- 1200
+X_cf <- matrix(rnorm(n_cf * 20), nrow = n_cf, ncol = 20)
+colnames(X_cf) <- paste0("X", 1:20)
+sim_hd_cf <- as_tibble(X_cf) |>
+  mutate(
+    true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2),
+    b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2,
+    b1_true = b0_true + 2.5 + 0.5 * X1,
+    A = rbinom(n_cf, 1, true_ps),
+    Y = if_else(A == 1, b1_true, b0_true) + rnorm(n_cf, sd = 1.0)
+  )
+
+x10_fml <- as.formula(paste0(
+  "~ (", paste0("X", 1:10, collapse = " + "), ")^2 + ",
+  paste0("I(X", 1:10, "^2)", collapse = " + ")
+))
+S_cf <- cbind(1, scale(model.matrix(x10_fml, data = sim_hd_cf)[, -1]))
+
+eval_aipw_split <- function(X_mm, Y, A, tr_idx, va_idx) {
+  f1 <- lm.fit(X_mm[tr_idx & A == 1, , drop = FALSE], Y[tr_idx & A == 1])
+  f0 <- lm.fit(X_mm[tr_idx & A == 0, , drop = FALSE], Y[tr_idx & A == 0])
+  fp <- suppressWarnings(glm.fit(X_mm[tr_idx, , drop = FALSE], A[tr_idx], family = binomial()))
+  c1 <- ifelse(is.na(f1$coefficients), 0, f1$coefficients)
+  c0 <- ifelse(is.na(f0$coefficients), 0, f0$coefficients)
+  cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+  b1 <- drop(X_mm[va_idx, , drop = FALSE] %*% c1)
+  b0 <- drop(X_mm[va_idx, , drop = FALSE] %*% c0)
+  ps <- pmin(pmax(plogis(drop(X_mm[va_idx, , drop = FALSE] %*% cp)), 0.025), 0.975)
+  A_v <- A[va_idx]
+  Y_v <- Y[va_idx]
+  diff_i <- (b1 + A_v * (Y_v - b1) / ps) - (b0 + (1 - A_v) * (Y_v - b0) / (1 - ps))
+  list(diff_i = diff_i, resid_sd = sd(Y_v - if_else(A_v == 1, b1, b0)))
+}
+
+fold2 <- sample(rep(1:2, length.out = n_cf))
+sp1 <- eval_aipw_split(S_cf, sim_hd_cf$Y, sim_hd_cf$A, fold2 == 1, fold2 == 2)
+sp2 <- eval_aipw_split(S_cf, sim_hd_cf$Y, sim_hd_cf$A, fold2 == 2, fold2 == 1)
+cf2_vec <- numeric(n_cf)
+cf2_vec[fold2 == 2] <- sp1$diff_i
+cf2_vec[fold2 == 1] <- sp2$diff_i
+
+fold5 <- sample(rep(1:5, length.out = n_cf))
+cf5_vec <- numeric(n_cf)
+cf5_rsd <- numeric(5)
+for (k in 1:5) {
+  rk <- eval_aipw_split(S_cf, sim_hd_cf$Y, sim_hd_cf$A, fold5 != k, fold5 == k)
+  cf5_vec[fold5 == k] <- rk$diff_i
+  cf5_rsd[k] <- rk$resid_sd
+}
+
+summ_cf <- function(nm, dv, rsd) {
+  est <- mean(dv)
+  se <- sd(dv) / sqrt(length(dv))
+  tibble(
+    method = nm, n_eval = length(dv), out_resid_sd = rsd,
+    estimate = est, if_se = se, conf.low = est - 1.96 * se, conf.high = est + 1.96 * se
+  )
+}
+
+bind_rows(
+  summ_cf("Split-sample AIPW (single half, n/2)", sp1$diff_i, sp1$resid_sd),
+  summ_cf("2-fold cross-fitted AIPW", cf2_vec, mean(c(sp1$resid_sd, sp2$resid_sd))),
+  summ_cf("5-fold cross-fitted AIPW", cf5_vec, mean(cf5_rsd))
+)
+```
+
+###
+
+Swapping roles across both halves restores all `1,200` subjects (`2.50`), cutting `if_se` from `0.346` to `0.235`—matching the theoretical $1 / \sqrt{2} \approx 0.707$ efficiency gain (`0.346 / sqrt(2) = 0.245`). Moving to `5`-fold cross-fitting (`2.45`, `95%` CI `[2.12, 2.78]`) trims `if_se` further to `0.168` because training each nuisance fit on `80%` rather than `50%` of the sample reduces out-of-fold prediction error (`out_resid_sd` drops from `1.18` to `1.10`).
+
+### Exercise 6
+
+Replace the code in that chunk to construct the baseline confounder basis matrix for `nhefs_complete` from **causaldata**: expand `sex`, `race`, orthogonal degree-`2` polynomials for `age`, `smokeintensity`, `smokeyrs`, and `wt71`, factor indicators for `education`, `exercise`, and `active` (excluding the intercept), and summarize `n_smokers`, `n_quitters`, the raw weight-change contrast `unadjusted_diff`, and the column count `n_basis_cols`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to construct the baseline confounder basis matrix for nhefs_complete from causaldata: expand sex, race, orthogonal degree-2 polynomials for age, smokeintensity, smokeyrs, and wt71, factor indicators for education, exercise, and active (excluding the intercept), and summarize n_smokers, n_quitters, the raw weight-change contrast unadjusted_diff, and the column count n_basis_cols. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-6-answer
+#| echo: true
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+
+tibble(
+  n_smokers = nrow(nhefs_complete),
+  n_quitters = sum(nhefs_complete$qsmk == 1),
+  unadjusted_diff = mean(nhefs_complete$wt82_71[nhefs_complete$qsmk == 1]) -
+    mean(nhefs_complete$wt82_71[nhefs_complete$qsmk == 0]),
+  n_basis_cols = ncol(X_nh_raw)
+)
+```
+
+###
+
+Across `1,566` complete-case smokers (`403` quitters and `1,163` continuing smokers), quitters gained `2.54` kg more than continuing smokers before covariate adjustment. Expanding the nine baseline confounders with quadratic polynomials and categorical indicators produces `18` baseline basis features before adding treatment and treatment-by-intensity interaction columns.
+
+### Exercise 7
+
+Replace the code in that chunk to run `5`-fold cross-fitted AIPW on `nhefs_complete`: standardize `X_nh_raw` with an intercept column (`X_nh`) and standardized `smokeintensity` (`smk_std`), set `set.seed(1)` to draw `folds_nh = sample(rep(1:5, length.out = nrow(nhefs_complete)))`, fit out-of-fold linear outcome models (`cbind(X_nh, A, A * smk_std)`) and logistic propensity models (`X_nh`, clipped to `[0.025, 0.975]`), and report counterfactual means `ey1` and `ey0`, `ate`, `if_se`, `conf.low`, `conf.high`, `min_ps`, `max_ps`, and out-of-fold outcome `oof_rmse`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to run 5-fold cross-fitted AIPW on nhefs_complete: standardize X_nh_raw with an intercept column (X_nh) and standardized smokeintensity (smk_std), set set.seed(1) to draw folds_nh = sample(rep(1:5, length.out = nrow(nhefs_complete))), fit out-of-fold linear outcome models (cbind(X_nh, A, A * smk_std)) and logistic propensity models (X_nh, clipped to [0.025, 0.975]), and report counterfactual means ey1 and ey0, ate, if_se, conf.low, conf.high, min_ps, max_ps, and out-of-fold outcome oof_rmse. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-7-answer
+#| echo: true
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  ps_hat <- numeric(n_obs)
+  oof_err <- numeric(n_obs)
+
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+
+    ps_hat[va] <- ps
+    oof_err[va] <- Y[va] - ifelse(A[va] == 1, b1, b0)
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  list(psi1 = psi1, psi0 = psi0, ps = ps_hat, oof_err = oof_err)
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+sc_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+diff_nh <- sc_nh$psi1 - sc_nh$psi0
+
+tibble(
+  ey1 = mean(sc_nh$psi1),
+  ey0 = mean(sc_nh$psi0),
+  ate = mean(diff_nh),
+  if_se = sd(diff_nh) / sqrt(length(diff_nh)),
+  conf.low = mean(diff_nh) - 1.96 * sd(diff_nh) / sqrt(length(diff_nh)),
+  conf.high = mean(diff_nh) + 1.96 * sd(diff_nh) / sqrt(length(diff_nh)),
+  min_ps = min(sc_nh$ps),
+  max_ps = max(sc_nh$ps),
+  oof_rmse = sqrt(mean(sc_nh$oof_err^2))
+)
+```
+
+###
+
+Out-of-fold propensity scores stay strictly bounded between `4.13%` (`0.0413`) and `77.1%` (`0.771`) without hitting either truncation bound, while out-of-fold outcome predictions achieve a `7.40` kg RMSE. Cross-fitted AIPW estimates counterfactual eleven-year weight gains of `5.23` kg under universal cessation versus `1.80` kg under continued smoking, yielding an average causal effect of `3.43` kg (`95%` Wald CI `[2.41, 4.45]` kg).
+
+### Exercise 8
+
+Replace the code in that chunk to pair the asymptotic influence-function standard error with a `200`-replication nonparametric bootstrap using **boot**: keeping `folds_nh` from `set.seed(1)` for the original sample and `rep(1:5, length.out = length(idx))` inside resamples, run `R = 200` bootstrap replications (`set.seed(1)`) around `cf_nhefs_aipw` and report `point_estimate`, `if_se`, `boot_se`, normal `wald_low` and `wald_high`, and `2.5%` / `97.5%` percentile bounds `pct_low` and `pct_high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to pair the asymptotic influence-function standard error with a 200-replication nonparametric bootstrap using boot: keeping folds_nh from set.seed(1) for the original sample and rep(1:5, length.out = length(idx)) inside resamples, run R = 200 bootstrap replications (set.seed(1)) around cf_nhefs_aipw and report point_estimate, if_se, boot_se, normal wald_low and wald_high, and 2.5% / 97.5% percentile bounds pct_low and pct_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-8-answer
+#| echo: true
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  ps_hat <- numeric(n_obs)
+  oof_err <- numeric(n_obs)
+
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+
+    ps_hat[va] <- ps
+    oof_err[va] <- Y[va] - ifelse(A[va] == 1, b1, b0)
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  list(psi1 = psi1, psi0 = psi0, ps = ps_hat, oof_err = oof_err)
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+sc_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+diff_nh <- sc_nh$psi1 - sc_nh$psi0
+
+set.seed(1)
+boot_nh <- boot(
+  data = seq_len(nrow(nhefs_complete)),
+  statistic = function(orig, idx) {
+    fb <- if (identical(idx, orig)) folds_nh else rep(1:5, length.out = length(idx))
+    res <- cf_nhefs_aipw(
+      X_nh[idx, , drop = FALSE],
+      smk_std[idx],
+      nhefs_complete$wt82_71[idx],
+      nhefs_complete$qsmk[idx],
+      fb
+    )
+    mean(res$psi1 - res$psi0)
+  },
+  R = 200
+)
+
+tibble(
+  point_estimate = boot_nh$t0,
+  if_se = sd(diff_nh) / sqrt(length(diff_nh)),
+  boot_se = sd(boot_nh$t[, 1]),
+  wald_low = boot_nh$t0 - 1.96 * sd(boot_nh$t[, 1]),
+  wald_high = boot_nh$t0 + 1.96 * sd(boot_nh$t[, 1]),
+  pct_low = unname(quantile(boot_nh$t[, 1], 0.025)),
+  pct_high = unname(quantile(boot_nh$t[, 1], 0.975))
+)
+```
+
+###
+
+The `200`-replicate bootstrap standard error (`0.511` kg) matches the closed-form semiparametric influence-function standard error (`0.522` kg) to within `2%`. Likewise, the bootstrap Wald interval (`[2.43, 4.43]` kg) and `2.5%`–`97.5%` percentile interval (`[2.41, 4.37]` kg) closely mirror the asymptotic `[2.41, 4.45]` kg interval around `3.43` kg.
+
+### Exercise 9
+
+Replace the code in that chunk to compare five NHEFS estimators side by side as a sensitivity analysis: `(1)` unadjusted mean difference, `(2)` standardized parametric g-formula (`qsmk * smokeintensity` plus baseline confounders and quadratics), `(3)` Hájek IP weighting, `(4)` full-sample parametric AIPW, and `(5)` `5`-fold cross-fitted AIPW (`set.seed(1)`), reporting `estimator`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compare five NHEFS estimators side by side as a sensitivity analysis: (1) unadjusted mean difference, (2) standardized parametric g-formula (qsmk * smokeintensity plus baseline confounders and quadratics), (3) Hajek IP weighting, (4) full-sample parametric AIPW, and (5) 5-fold cross-fitted AIPW (set.seed(1)), reporting estimator, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-9-answer
+#| echo: true
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  psi1 - psi0
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+diff_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+
+base_x_fml <- wt82_71 ~ qsmk * smokeintensity + I(smokeintensity^2) + sex + race +
+  age + I(age^2) + factor(education) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+ps_base_fml <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+f_gf <- lm(base_x_fml, data = nhefs_complete)
+b1_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 1))
+b0_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 0))
+ps_p <- predict(glm(ps_base_fml, family = binomial(), data = nhefs_complete), type = "response")
+
+unadj_td <- tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete), conf.int = TRUE) |>
+  filter(term == "qsmk")
+mu1_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 1],
+  1 / ps_p[nhefs_complete$qsmk == 1]
+)
+mu0_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 0],
+  1 / (1 - ps_p[nhefs_complete$qsmk == 0])
+)
+if_ipw <- nhefs_complete$qsmk * (nhefs_complete$wt82_71 - mu1_hj) / ps_p -
+  (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - mu0_hj) / (1 - ps_p)
+psi_aipw_p <- (b1_p + nhefs_complete$qsmk * (nhefs_complete$wt82_71 - b1_p) / ps_p) -
+  (b0_p + (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - b0_p) / (1 - ps_p))
+X_gf_1 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 1))
+X_gf_0 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 0))
+d_bar <- colMeans(X_gf_1 - X_gf_0)
+gf_se <- sqrt(drop(t(d_bar) %*% vcov(f_gf) %*% d_bar) + var(b1_p - b0_p) / nrow(nhefs_complete))
+
+tibble(
+  estimator = c(
+    "Unadjusted difference",
+    "Parametric g-formula",
+    "Hajek IP weighting",
+    "Full-sample parametric AIPW",
+    "5-fold cross-fitted AIPW"
+  ),
+  estimate = c(
+    unadj_td$estimate,
+    mean(b1_p - b0_p),
+    mu1_hj - mu0_hj,
+    mean(psi_aipw_p),
+    mean(diff_nh)
+  ),
+  std.error = c(
+    unadj_td$std.error,
+    gf_se,
+    sd(if_ipw) / sqrt(nrow(nhefs_complete)),
+    sd(psi_aipw_p) / sqrt(nrow(nhefs_complete)),
+    sd(diff_nh) / sqrt(length(diff_nh))
+  )
+) |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error
+  )
+```
+
+###
+
+Every confounding-adjusted estimator clusters tightly between `3.43` kg and `3.52` kg—`0.89` to `0.98` kg above the `2.54` kg unadjusted difference—giving strong cross-method reassurance. Notice how both AIPW estimators (`0.489` and `0.522` kg SE) avoid the extra variance of pure IP weighting (`0.524` kg) while guarding against single-model misspecification.
+
+### Exercise 10
+
+Replace the code in that chunk to illustrate the positivity-variance dilemma and why peeking at outcome $p$-values to drop strong treatment predictors invalidates `95%` confidence intervals. First, on `nhefs_complete` (`folds_nh` from `set.seed(1)`), append two standardized strong treatment predictors `S_strong = scale(cbind(1.4 * qsmk + rnorm(1566), -1.3 * qsmk + rnorm(1566)))` (`set.seed(1)`) and compare `min_ps`, `max_ps`, `ate`, `if_se`, `conf.low`, and `conf.high` against baseline `s(X)`. Second, run a `200`-replication simulation (`set.seed(1)`, `n = 400`, `5` moderate confounders `W` with propensity slope `0.95` and outcome slope `0.24`, true `A` effect `2.00`) comparing full adjustment against a post-hoc screening rule that discards covariates whose outcome $|t|$-statistic falls below the `0.10` two-sided cutoff. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to illustrate the positivity-variance dilemma and why peeking at outcome p-values to drop strong treatment predictors invalidates 95% confidence intervals. First, on nhefs_complete (folds_nh from set.seed(1)), append two standardized strong treatment predictors S_strong = scale(cbind(1.4 * qsmk + rnorm(1566), -1.3 * qsmk + rnorm(1566))) (set.seed(1)) and compare min_ps, max_ps, ate, if_se, conf.low, and conf.high against baseline s(X). Second, run a 200-replication simulation (set.seed(1), n = 400, 5 moderate confounders W with propensity slope 0.95 and outcome slope 0.24, true A effect 2.00) comparing full adjustment against a post-hoc screening rule that discards covariates whose outcome |t|-statistic falls below the 0.10 two-sided cutoff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-10-answer
+#| echo: true
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  ps_hat <- numeric(n_obs)
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+    ps_hat[va] <- ps
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  list(diff = psi1 - psi0, ps = ps_hat)
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+sc_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+
+set.seed(1)
+S_strong <- scale(cbind(
+  1.4 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete)),
+  -1.3 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete))
+))
+sc_pos <- cf_nhefs_aipw(
+  cbind(X_nh, S_strong), smk_std,
+  nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh
+)
+
+tibble(
+  covariate_set = c("Baseline confounders s(X)", "Adds strong treatment predictors (+S1, S2)"),
+  min_ps = c(min(sc_nh$ps), min(sc_pos$ps)),
+  max_ps = c(max(sc_nh$ps), max(sc_pos$ps)),
+  ate = c(mean(sc_nh$diff), mean(sc_pos$diff)),
+  if_se = c(
+    sd(sc_nh$diff) / sqrt(length(sc_nh$diff)),
+    sd(sc_pos$diff) / sqrt(length(sc_pos$diff))
+  ),
+  conf.low = ate - 1.96 * if_se,
+  conf.high = ate + 1.96 * if_se
+) |>
+  print()
+
+set.seed(1)
+pk_mat <- replicate(200, {
+  n_p <- 400
+  W <- matrix(rnorm(n_p * 5), ncol = 5)
+  A <- rbinom(n_p, 1, plogis(drop(W %*% rep(0.95, 5))))
+  Y <- 2.0 * A + drop(W %*% rep(0.24, 5)) + rnorm(n_p, sd = 1.5)
+
+  fit_f <- lm.fit(cbind(1, A, W), Y)
+  df_f <- n_p - 7
+  V_f <- (sum(fit_f$residuals^2) / df_f) * chol2inv(fit_f$qr$qr[1:7, 1:7])
+  se_f <- sqrt(diag(V_f))
+  t_w <- abs(fit_f$coefficients[3:7] / se_f[3:7])
+  keep <- which(t_w > qt(0.95, df_f))
+
+  X_pk <- if (length(keep) == 0) cbind(1, A) else cbind(1, A, W[, keep, drop = FALSE])
+  fit_p <- lm.fit(X_pk, Y)
+  df_p <- n_p - ncol(X_pk)
+  V_p <- (sum(fit_p$residuals^2) / df_p) *
+    chol2inv(fit_p$qr$qr[seq_len(ncol(X_pk)), seq_len(ncol(X_pk)), drop = FALSE])
+  se_a_p <- sqrt(V_p[2, 2])
+
+  c(
+    full_est = unname(fit_f$coefficients[2]),
+    full_se = unname(se_f[2]),
+    full_cov = as.numeric(abs(fit_f$coefficients[2] - 2.0) <= qt(0.975, df_f) * se_f[2]),
+    peek_est = unname(fit_p$coefficients[2]),
+    peek_se = se_a_p,
+    peek_cov = as.numeric(abs(fit_p$coefficients[2] - 2.0) <= qt(0.975, df_p) * se_a_p)
+  )
+})
+
+as_tibble(t(pk_mat)) |>
+  summarize(
+    full_bias = mean(full_est - 2.0),
+    full_se = mean(full_se),
+    full_coverage = mean(full_cov),
+    peek_bias = mean(peek_est - 2.0),
+    peek_se = mean(peek_se),
+    peek_coverage = mean(peek_cov)
+  )
+```
+
+###
+
+When covariates strongly predict treatment, out-of-fold propensities hit both `[0.025, 0.975]` bounds and inflate `if_se` by `73%` (`0.902` vs. `0.522` kg, widening the `95%` interval to `[2.33, 5.86]` kg). Yet using the observed sample to discard moderate confounders whose outcome $p$-values exceed `0.10` introduces omitted-confounder bias (`+0.038` vs. `0.000`) and drops `95%` confidence interval coverage from `92.0%` down to `85.0%`.
+
+### Exercise 11
+
+Replace the code in that chunk to build a rough horizontal forest plot of point estimates and `95%` confidence intervals across all six NHEFS specifications—the five baseline estimators from Exercise 9 plus the near-positivity-violation `5`-fold AIPW specification from Exercise 10—with a vertical dashed reference line at the `3.43` kg baseline `5`-fold cross-fitted AIPW estimate. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to build a rough horizontal forest plot of point estimates and 95% confidence intervals across all six NHEFS specifications—the five baseline estimators from Exercise 9 plus the near-positivity-violation 5-fold AIPW specification from Exercise 10—with a vertical dashed reference line at the 3.43 kg baseline 5-fold cross-fitted AIPW estimate. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-11-answer
+#| echo: true
+#| fig-alt: "Horizontal forest plot of point estimates and 95% confidence intervals for smoking-cessation weight gain across six NHEFS specifications, with a vertical dashed reference line at 3.43 kg. Unadjusted difference sits left at 2.54 kg, four confounding-adjusted estimators cluster tightly around 3.43 to 3.52 kg, and the near-positivity stress test shifts right to 4.09 kg with a much wider interval from 2.33 to 5.86 kg."
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  psi1 - psi0
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+diff_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+
+set.seed(1)
+S_strong <- scale(cbind(
+  1.4 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete)),
+  -1.3 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete))
+))
+diff_pos <- cf_nhefs_aipw(
+  cbind(X_nh, S_strong), smk_std,
+  nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh
+)
+
+base_x_fml <- wt82_71 ~ qsmk * smokeintensity + I(smokeintensity^2) + sex + race +
+  age + I(age^2) + factor(education) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+ps_base_fml <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+f_gf <- lm(base_x_fml, data = nhefs_complete)
+b1_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 1))
+b0_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 0))
+ps_p <- predict(glm(ps_base_fml, family = binomial(), data = nhefs_complete), type = "response")
+
+unadj_td <- tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete)) |> filter(term == "qsmk")
+mu1_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 1],
+  1 / ps_p[nhefs_complete$qsmk == 1]
+)
+mu0_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 0],
+  1 / (1 - ps_p[nhefs_complete$qsmk == 0])
+)
+if_ipw <- nhefs_complete$qsmk * (nhefs_complete$wt82_71 - mu1_hj) / ps_p -
+  (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - mu0_hj) / (1 - ps_p)
+psi_aipw_p <- (b1_p + nhefs_complete$qsmk * (nhefs_complete$wt82_71 - b1_p) / ps_p) -
+  (b0_p + (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - b0_p) / (1 - ps_p))
+X_gf_1 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 1))
+X_gf_0 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 0))
+d_bar <- colMeans(X_gf_1 - X_gf_0)
+gf_se <- sqrt(drop(t(d_bar) %*% vcov(f_gf) %*% d_bar) + var(b1_p - b0_p) / nrow(nhefs_complete))
+
+tibble(
+  estimator = c(
+    "Unadjusted difference",
+    "Parametric g-formula",
+    "Hajek IP weighting",
+    "Full-sample parametric AIPW",
+    "5-fold cross-fitted AIPW",
+    "5-fold AIPW (+ strong treatment predictors)"
+  ),
+  estimate = c(
+    unadj_td$estimate,
+    mean(b1_p - b0_p),
+    mu1_hj - mu0_hj,
+    mean(psi_aipw_p),
+    mean(diff_nh),
+    mean(diff_pos)
+  ),
+  std.error = c(
+    unadj_td$std.error,
+    gf_se,
+    sd(if_ipw) / sqrt(nrow(nhefs_complete)),
+    sd(psi_aipw_p) / sqrt(nrow(nhefs_complete)),
+    sd(diff_nh) / sqrt(length(diff_nh)),
+    sd(diff_pos) / sqrt(length(diff_pos))
+  )
+) |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error
+  ) |>
+  ggplot(aes(x = estimate, y = fct_rev(fct_inorder(estimator)))) +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
+  geom_vline(xintercept = mean(diff_nh), linetype = "dashed")
+```
+
+###
+
+Placing all six intervals on a shared kilogram axis highlights both lessons of Section 18.5 at once. The four valid confounding-adjusted estimators line up cleanly on the dashed `3.43` kg mark (`3.43` to `3.52` kg), whereas near-positivity violations stretch the bottom interval across a `3.53` kg span (`2.33` to `5.86` kg).
+
+### Exercise 12
+
+Polish that NHEFS sensitivity-analysis forest plot into a publication-ready graphic. Map color to distinguish `"Unadjusted"`, `"Singly Robust"`, `"Doubly Robust"`, and `"Positivity Stress Test"`, format the horizontal axis in `" kg"` using **scales**, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `3.43`–`3.52` kg adjusted agreement versus `2.54` kg unadjusted and the `[2.33, 5.86]` kg positivity interval, readable axis labels, and a source caption stating cohort counts. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-12
+#| echo: false
+learnr2::question(
+  "Polish that NHEFS sensitivity-analysis forest plot into a publication-ready graphic. Map color to distinguish \"Unadjusted\", \"Singly Robust\", \"Doubly Robust\", and \"Positivity Stress Test\", format the horizontal axis in \" kg\" using scales, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 3.43-3.52 kg adjusted agreement versus 2.54 kg unadjusted and the [2.33, 5.86] kg positivity interval, readable axis labels, and a source caption stating cohort counts. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: doubly-robust-estimation-and-cross-fitting-12-answer
+#| echo: true
+#| fig-alt: "Horizontal forest plot of estimated 11-year smoking-cessation weight gain in kilograms across six color-coded NHEFS specifications relative to a vertical dashed line at 3.43 kg. Gray Unadjusted sits at 2.54 kg (95% CI 1.66 to 3.42 kg), blue Singly Robust (g-formula 3.52 kg, Hajek IPW 3.44 kg) and green Doubly Robust (parametric AIPW 3.46 kg, 5-fold cross-fitted AIPW 3.43 kg) align tightly, and red Positivity Stress Test spans 2.33 to 5.86 kg around 4.09 kg."
+nhefs_fml <- ~ sex + race + poly(age, 2) + factor(education) +
+  poly(smokeintensity, 2) + poly(smokeyrs, 2) +
+  factor(exercise) + factor(active) + poly(wt71, 2)
+
+X_nh_raw <- model.matrix(nhefs_fml, data = nhefs_complete)[, -1]
+X_nh <- cbind(1, scale(X_nh_raw))
+smk_std <- as.numeric(scale(nhefs_complete$smokeintensity))
+
+cf_nhefs_aipw <- function(X_mm, smk_v, Y, A, folds) {
+  n_obs <- length(Y)
+  K <- max(folds)
+  psi1 <- numeric(n_obs)
+  psi0 <- numeric(n_obs)
+  X_out_1 <- cbind(X_mm, A = 1, A_smk = smk_v)
+  X_out_0 <- cbind(X_mm, A = 0, A_smk = 0)
+  X_out_obs <- cbind(X_mm, A = A, A_smk = A * smk_v)
+
+  for (k in seq_len(K)) {
+    tr <- folds != k
+    va <- folds == k
+    f_out <- lm.fit(X_out_obs[tr, , drop = FALSE], Y[tr])
+    fp <- glm.fit(
+      X_mm[tr, , drop = FALSE], A[tr],
+      family = binomial(),
+      control = glm.control(epsilon = 1e-6, maxit = 15)
+    )
+    co <- ifelse(is.na(f_out$coefficients), 0, f_out$coefficients)
+    cp <- ifelse(is.na(fp$coefficients), 0, fp$coefficients)
+    b1 <- drop(X_out_1[va, , drop = FALSE] %*% co)
+    b0 <- drop(X_out_0[va, , drop = FALSE] %*% co)
+    ps <- pmin(pmax(plogis(drop(X_mm[va, , drop = FALSE] %*% cp)), 0.025), 0.975)
+    psi1[va] <- b1 + A[va] * (Y[va] - b1) / ps
+    psi0[va] <- b0 + (1 - A[va]) * (Y[va] - b0) / (1 - ps)
+  }
+  psi1 - psi0
+}
+
+set.seed(1)
+folds_nh <- sample(rep(1:5, length.out = nrow(nhefs_complete)))
+diff_nh <- cf_nhefs_aipw(X_nh, smk_std, nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh)
+
+set.seed(1)
+S_strong <- scale(cbind(
+  1.4 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete)),
+  -1.3 * nhefs_complete$qsmk + rnorm(nrow(nhefs_complete))
+))
+diff_pos <- cf_nhefs_aipw(
+  cbind(X_nh, S_strong), smk_std,
+  nhefs_complete$wt82_71, nhefs_complete$qsmk, folds_nh
+)
+
+base_x_fml <- wt82_71 ~ qsmk * smokeintensity + I(smokeintensity^2) + sex + race +
+  age + I(age^2) + factor(education) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+ps_base_fml <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+f_gf <- lm(base_x_fml, data = nhefs_complete)
+b1_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 1))
+b0_p <- predict(f_gf, newdata = mutate(nhefs_complete, qsmk = 0))
+ps_p <- predict(glm(ps_base_fml, family = binomial(), data = nhefs_complete), type = "response")
+
+unadj_td <- tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete)) |> filter(term == "qsmk")
+mu1_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 1],
+  1 / ps_p[nhefs_complete$qsmk == 1]
+)
+mu0_hj <- weighted.mean(
+  nhefs_complete$wt82_71[nhefs_complete$qsmk == 0],
+  1 / (1 - ps_p[nhefs_complete$qsmk == 0])
+)
+if_ipw <- nhefs_complete$qsmk * (nhefs_complete$wt82_71 - mu1_hj) / ps_p -
+  (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - mu0_hj) / (1 - ps_p)
+psi_aipw_p <- (b1_p + nhefs_complete$qsmk * (nhefs_complete$wt82_71 - b1_p) / ps_p) -
+  (b0_p + (1 - nhefs_complete$qsmk) * (nhefs_complete$wt82_71 - b0_p) / (1 - ps_p))
+X_gf_1 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 1))
+X_gf_0 <- model.matrix(delete.response(terms(f_gf)), data = mutate(nhefs_complete, qsmk = 0))
+d_bar <- colMeans(X_gf_1 - X_gf_0)
+gf_se <- sqrt(drop(t(d_bar) %*% vcov(f_gf) %*% d_bar) + var(b1_p - b0_p) / nrow(nhefs_complete))
+
+tibble(
+  estimator = c(
+    "Unadjusted difference",
+    "Parametric g-formula",
+    "Hajek IP weighting",
+    "Full-sample parametric AIPW",
+    "5-fold cross-fitted AIPW",
+    "5-fold AIPW (+ strong treatment predictors)"
+  ),
+  family = c(
+    "Unadjusted",
+    "Singly Robust",
+    "Singly Robust",
+    "Doubly Robust",
+    "Doubly Robust",
+    "Positivity Stress Test"
+  ),
+  estimate = c(
+    unadj_td$estimate,
+    mean(b1_p - b0_p),
+    mu1_hj - mu0_hj,
+    mean(psi_aipw_p),
+    mean(diff_nh),
+    mean(diff_pos)
+  ),
+  std.error = c(
+    unadj_td$std.error,
+    gf_se,
+    sd(if_ipw) / sqrt(nrow(nhefs_complete)),
+    sd(psi_aipw_p) / sqrt(nrow(nhefs_complete)),
+    sd(diff_nh) / sqrt(length(diff_nh)),
+    sd(diff_pos) / sqrt(length(diff_pos))
+  )
+) |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error
+  ) |>
+  ggplot(aes(x = estimate, y = fct_rev(fct_inorder(estimator)), color = family)) +
+  geom_vline(xintercept = mean(diff_nh), linetype = "dashed", color = "#4a5568", linewidth = 0.7) +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high), linewidth = 0.85, size = 0.65) +
+  scale_x_continuous(labels = label_number(suffix = " kg")) +
+  scale_color_manual(
+    values = c(
+      "Unadjusted" = "#718096",
+      "Singly Robust" = "#2b6cb0",
+      "Doubly Robust" = "#2f855a",
+      "Positivity Stress Test" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "NHEFS Smoking-Cessation Weight Gain Across Estimators (1971-1982)",
+    subtitle = "Singly and doubly robust estimators converge at 3.43-3.52 kg vs. 2.54 kg unadjusted,\nwhile near-positivity predictors stretch the 95% confidence interval to [2.33, 5.86] kg",
+    x = "Estimated 11-Year Causal Weight Gain From Quitting Smoking",
+    y = NULL,
+    color = NULL,
+    caption = "Source: NHEFS complete-case cohort (n = 1,566: 403 quitters, 1,163 continuing smokers)"
+  )
+```
+
+###
+
+Comparing singly robust, full-sample doubly robust, and cross-fitted doubly robust specifications side by side embodies Chapter 18's practical counsel: when distinct estimators built on carefully vetted baseline confounders agree closely, our confidence grows, and when intervals diverge or explode, diagnosing overlap and causal structure beats post-hoc variable pruning.
+
+## Summary
+
+This tutorial covered "Chapter 18: Variable Selection and High-Dimensional Data" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned why automated predictive selection can introduce collider bias, mediator overadjustment, or instrumental Z-bias amplification, and how cross-fitted augmented inverse probability weighting combines flexible high-dimensional nuisance regressions with valid causal confidence intervals.
+
+For deeper theoretical treatments of bias amplification and cross-fitted semiparametric machine learning, see Peng Ding, Tyler J. VanderWeele, and James M. Robins's `2017` *Biometrika* paper [*Instrumental variables as bias amplifiers with general outcome and confounding*](https://doi.org/10.1093/biomet/asx009) and Victor Chernozhukov et al.'s `2018` *Econometrics Journal* paper [*Double/debiased machine learning for treatment and structural parameters*](https://doi.org/10.1111/ectj.12097).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/variable-selection/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto report pairs structural simulations of collider, mediator, and Z-bias amplification with `5`-fold cross-fitted AIPW estimation (`3.43` kg, `95%` bootstrap percentile CI `[2.41, 4.37]` kg) across the `1,566` smokers in the NHEFS cohort.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/variable-selection/`.
+
+###
+
+Moving from single-time-point treatments in Part II to longitudinal treatments in Part III raises an even harder variable-selection challenge: when post-baseline confounders are themselves affected by prior treatment, standard adjustment induces mediator and collider bias that only longitudinal g-methods can resolve.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "variable-selection")
+```

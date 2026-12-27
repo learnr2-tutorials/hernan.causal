@@ -1,0 +1,1590 @@
+---
+title: "IP Weighting and Marginal Structural Models"
+subtitle: "Propensity score weights, stabilized pseudo-populations, continuous-treatment dose-response curves, effect modification, and censoring adjustment."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 12
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(geepack)
+library(WeightIt)
+library(broom)
+library(boot)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 12: IP Weighting and Marginal Structural Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to estimate propensity scores and stabilized inverse probability weights across high-dimensional baseline confounders, fit marginal structural models for binary and continuous treatments with conservative sandwich and bootstrap standard errors, test additive effect modification, and adjust jointly for confounding and missing outcomes.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `ip-weighting-and-msms`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"IP Weighting and Marginal Structural Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named ip-weighting-and-msms. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"IP Weighting and Marginal Structural Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Nonparametric inverse probability weighting counts treated and untreated participants inside every confounder cell, which breaks down as soon as nine continuous and categorical covariates split `1,566` smokers across millions of sparse or empty strata. Pairing parametric treatment-assignment models with marginal structural models lets analysts construct balanced pseudo-populations and estimate population causal effects when cell-by-cell counting is impossible.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[geepack](https://cran.r-project.org/package=geepack)**, **[WeightIt](https://ngreifer.github.io/WeightIt/)**, **[broom](https://broom.tidymodels.org/)**, **[boot](https://cran.r-project.org/package=boot)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, geepack, WeightIt, broom, boot, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(geepack)
+library(WeightIt)
+library(broom)
+library(boot)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping summaries, tidying model estimates, and formatting figure axes. Combining **WeightIt**, **geepack**, and **boot** on the National Health and Nutrition Examination Survey I Epidemiologic Follow-up Study (NHEFS) cohorts in **causaldata** supports propensity weighting, sandwich variance estimation, and bootstrap inference.
+
+## Estimating unstabilized and stabilized IP weights
+
+Estimating the population causal contrast $E[Y^1] - E[Y^0]$ of quitting smoking (`qsmk`) on eleven-year weight change (`wt82_71`, in kg) in `nhefs_complete` requires severing the association between baseline confounders $L$ and observed cessation $A$. We diagnose baseline confounding and finite-sample nonpositivity across the `1,566` NHEFS smokers, estimate logistic propensity scores to build unstabilized and stabilized weights, and compare conservative sandwich intervals against nonparametric bootstrap resampling.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` using `nhefs_complete` (`1,566` baseline smokers aged `25` to `74` measured in `1971`–`1975` and `1982`) to fit an unadjusted linear regression of weight change `wt82_71` (in kg) on binary smoking cessation `qsmk` (`1` = quit before `1982`, `0` = continued smoking). Print a two-row tibble displaying `term`, group count `n_group`, observed group mean `group_mean`, `estimate`, `std.error`, `conf.low`, and `conf.high`, with decimal columns rounded to `2` places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd using nhefs_complete (1,566 baseline smokers aged 25 to 74 measured in 1971-1975 and 1982) to fit an unadjusted linear regression of weight change wt82_71 (in kg) on binary smoking cessation qsmk (1 = quit before 1982, 0 = continued smoking). Print a two-row tibble displaying term, group count n_group, observed group mean group_mean, estimate, std.error, conf.low, and conf.high, with decimal columns rounded to 2 places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-1-answer
+#| echo: true
+tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete), conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(
+    n_group = c(sum(nhefs_complete$qsmk == 0), sum(nhefs_complete$qsmk == 1)),
+    group_mean = c(
+      mean(nhefs_complete$wt82_71[nhefs_complete$qsmk == 0]),
+      mean(nhefs_complete$wt82_71[nhefs_complete$qsmk == 1])
+    ),
+    across(where(is.double), \(x) round(x, 2))
+  ) |>
+  relocate(term, n_group, group_mean)
+```
+
+###
+
+Quitters (`n = 403`) gained `4.53` kg on average compared with `1.98` kg among continuing smokers (`n = 1,163`), giving an unadjusted associational difference $\widehat{E}[Y \mid A = 1] - \widehat{E}[Y \mid A = 0] = 2.54$ kg (`95%` CI `[1.66, 3.43]`). Defining `qsmk` from `1982` survey responses also conditions on surviving and participating through `1982`, a post-baseline eligibility misalignment that a baseline-randomized cessation trial would avoid.
+
+### Exercise 2
+
+Replace the code in that chunk to compare all nine baseline confounders in `nhefs_complete` across `qsmk` (sorted `1` above `0`): participant count `n`, mean age `age_yr`, percent male `men_pct` (`sex == 0`), percent white `white_pct` (`race == 0`), percent college graduates `college_pct` (`education == 5`), mean baseline weight `wt71_kg`, mean daily cigarettes `cigs_day` (`smokeintensity`), mean years smoked `smoke_yrs` (`smokeyrs`), percent reporting little or no recreational exercise `little_ex_pct` (`exercise == 2`), and percent reporting an inactive daily life `inactive_pct` (`active == 2`), rounding decimal columns to `1` place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compare all nine baseline confounders in nhefs_complete across qsmk (sorted 1 above 0): participant count n, mean age age_yr, percent male men_pct (sex == 0), percent white white_pct (race == 0), percent college graduates college_pct (education == 5), mean baseline weight wt71_kg, mean daily cigarettes cigs_day (smokeintensity), mean years smoked smoke_yrs (smokeyrs), percent reporting little or no recreational exercise little_ex_pct (exercise == 2), and percent reporting an inactive daily life inactive_pct (active == 2), rounding decimal columns to 1 place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-2-answer
+#| echo: true
+nhefs_complete |>
+  summarize(
+    n = n(),
+    age_yr = mean(age),
+    men_pct = mean(sex == 0) * 100,
+    white_pct = mean(race == 0) * 100,
+    college_pct = mean(education == 5) * 100,
+    wt71_kg = mean(wt71),
+    cigs_day = mean(smokeintensity),
+    smoke_yrs = mean(smokeyrs),
+    little_ex_pct = mean(exercise == 2) * 100,
+    inactive_pct = mean(active == 2) * 100,
+    .by = qsmk
+  ) |>
+  mutate(across(where(is.double), \(x) round(x, 1))) |>
+  arrange(desc(qsmk))
+```
+
+###
+
+Quitters were `3.4` years older (`46.2` vs. `42.8` yr), more often male (`54.6%` vs. `46.6%`) and college-educated (`15.4%` vs. `9.9%`), and smoked fewer cigarettes per day at baseline (`18.6` vs. `21.2`) than continuing smokers. Because older adults gain substantially less weight over a decade than younger adults regardless of smoking habits, baseline `age` negatively confounds the crude `2.54` kg difference downward.
+
+### Exercise 3
+
+Check how finite-sample zero cells arise even across just three confounders and how parametric propensity modeling smooths over them. Replace the code in that chunk to fit a logistic model for `qsmk` on `sex`, `race`, linear and squared `age`, categorical `education`, linear and squared `smokeintensity`, linear and squared `smokeyrs`, categorical `exercise`, categorical `active`, and linear and squared `wt71`, then filter to white women (`race == 0`, `sex == 1`) aged `64` to `69` and summarize by `age` the count `n`, quitters `n_quit`, empirical quitting proportion `emp_prop`, and minimum and maximum fitted propensity scores `min_ps` and `max_ps` (rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-3
+#| echo: false
+learnr2::question(
+  "Check how finite-sample zero cells arise even across just three confounders and how parametric propensity modeling smooths over them. Replace the code in that chunk to fit a logistic model for qsmk on sex, race, linear and squared age, categorical education, linear and squared smokeintensity, linear and squared smokeyrs, categorical exercise, categorical active, and linear and squared wt71, then filter to white women (race == 0, sex == 1) aged 64 to 69 and summarize by age the count n, quitters n_quit, empirical quitting proportion emp_prop, and minimum and maximum fitted propensity scores min_ps and max_ps (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-3-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_complete |>
+  mutate(p_quit = predict(fit_ps, type = "response")) |>
+  filter(race == 0, sex == 1, between(age, 64, 69)) |>
+  summarize(
+    n = n(),
+    n_quit = sum(qsmk == 1),
+    emp_prop = round(mean(qsmk == 1), 3),
+    min_ps = round(min(p_quit), 3),
+    max_ps = round(max(p_quit), 3),
+    .by = age
+  ) |>
+  arrange(age)
+```
+
+###
+
+None of the `4` white women aged `66` or the `2` aged `67` quit smoking (`emp_prop = 0.000`), yet `40.0%` quit at age `65` and `25.0%` quit at age `69`, illustrating *random* rather than *structural* nonpositivity. Whereas structural zeroes (where treatment is impossible by definition) force us to restrict the target population, the logistic propensity model interpolates across random zeroes (`0.215` to `0.522` at age `66`).
+
+### Exercise 4
+
+Replace the code in that chunk to compute, for all `1,566` smokers in `nhefs_complete`, the fitted propensity score `p_quit` ($\widehat{\Pr}[A = 1 \mid L]$) from that nine-confounder logistic regression and the unstabilized inverse probability weight `w_a` ($1 / \widehat{\Pr}[A = 1 \mid L]$ when `qsmk == 1` and $1 / (1 - \widehat{\Pr}[A = 1 \mid L])$ when `qsmk == 0`). Print a two-row summary table for `"Propensity Pr[A = 1 | L]"` and `"Unstabilized weight W^A"` showing `min`, `mean`, `sd`, `max` (rounded to `3` decimals), and `total` (rounded to `1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to compute, for all 1,566 smokers in nhefs_complete, the fitted propensity score p_quit (Pr_hat[A = 1 | L]) from that nine-confounder logistic regression and the unstabilized inverse probability weight w_a (1 / Pr_hat[A = 1 | L] when qsmk == 1 and 1 / (1 - Pr_hat[A = 1 | L]) when qsmk == 0). Print a two-row summary table for \"Propensity Pr[A = 1 | L]\" and \"Unstabilized weight W^A\" showing min, mean, sd, max (rounded to 3 decimals), and total (rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-4-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_ipw <- nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit))
+  )
+
+bind_rows(
+  tibble(quantity = "Propensity Pr[A = 1 | L]", val = nhefs_ipw$p_quit),
+  tibble(quantity = "Unstabilized weight W^A", val = nhefs_ipw$w_a)
+) |>
+  summarize(
+    min = round(min(val), 3),
+    mean = round(mean(val), 3),
+    sd = round(sd(val), 3),
+    max = round(max(val), 3),
+    total = round(sum(val), 1),
+    .by = quantity
+  )
+```
+
+###
+
+Predicted quitting propensities span `0.051` to `0.777` and sum to `403.0` (the exact observed quitter count), while unstabilized weights $W^A = 1 / f(A \mid L)$ range from `1.054` to `16.701` with mean `1.996`. Summing `w_a` gives `3,126.3`—nearly `2 * 1,566 = 3,132`—because $W^A$ builds a pseudo-population holding one full copy of the cohort under cessation and one full copy under continued smoking.
+
+### Exercise 5
+
+Verify that `w_a` removes baseline covariate imbalances between quitters and continuing smokers. Replace the code in that chunk to group `nhefs_ipw` by `qsmk` (sorted `1` above `0`) and report total arm weight `sum_w` alongside unweighted (`unw_*`) and `w_a`-weighted (`ipw_*`) averages of `age`, `smokeintensity` (`cigs`), male indicator (`sex == 0`), and `wt71`, rounding all numeric columns to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-5
+#| echo: false
+learnr2::question(
+  "Verify that w_a removes baseline covariate imbalances between quitters and continuing smokers. Replace the code in that chunk to group nhefs_ipw by qsmk (sorted 1 above 0) and report total arm weight sum_w alongside unweighted (unw_*) and w_a-weighted (ipw_*) averages of age, smokeintensity (cigs), male indicator (sex == 0), and wt71, rounding all numeric columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-5-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit))
+  ) |>
+  summarize(
+    sum_w = sum(w_a),
+    unw_age = mean(age),
+    ipw_age = weighted.mean(age, w_a),
+    unw_cigs = mean(smokeintensity),
+    ipw_cigs = weighted.mean(smokeintensity, w_a),
+    unw_male = mean(sex == 0),
+    ipw_male = weighted.mean(sex == 0, w_a),
+    unw_wt71 = mean(wt71),
+    ipw_wt71 = weighted.mean(wt71, w_a),
+    .by = qsmk
+  ) |>
+  mutate(across(where(is.double), \(x) round(x, 2))) |>
+  arrange(desc(qsmk))
+```
+
+###
+
+Weighting equalizes total sample mass across treatment arms (`1,561.69` vs. `1,564.57`) and collapses baseline gaps from `3.38` years (`46.17` vs. `42.79`) to `0.06` years (`43.68` vs. `43.62`) for age and from `2.59` to `0.22` cigarettes/day (`20.25` vs. `20.47`). Under conditional exchangeability $Y^a \perp\!\!\!\perp A \mid L$, severing the $L \to A$ arrow ensures that association inside the pseudo-population equals causation in the target population.
+
+### Exercise 6
+
+Replace the code in that chunk to estimate the saturated pseudo-population regression $E_{\text{ps}}[Y \mid A] = \theta_0 + \theta_1 A$ of `wt82_71` on `qsmk` weighted by `w_a` using a generalized estimating equation linear model in **geepack** clustered on participant identifier `seqn` with an independent working correlation, printing `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to estimate the saturated pseudo-population regression E_ps[Y | A] = theta_0 + theta_1 * A of wt82_71 on qsmk weighted by w_a using a generalized estimating equation linear model in geepack clustered on participant identifier seqn with an independent working correlation, printing term, estimate, std.error, conf.low, and conf.high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-6-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_ipw <- nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit))
+  )
+
+msm_wa <- geeglm(
+  wt82_71 ~ qsmk,
+  data = nhefs_ipw,
+  weights = w_a,
+  id = seqn,
+  corstr = "independence"
+)
+
+tidy(msm_wa, conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+```
+
+###
+
+Adjusting for baseline confounding raises the estimated causal weight-gain effect from `2.54` kg to $\hat{\theta}_1 = 3.44$ kg (`1.78` kg if nobody quit vs. `5.22` kg if everybody quit), computed via the bounded Hájek weighted-mean ratio rather than the raw Horvitz-Thompson sum. Clustering on `seqn` yields a robust sandwich standard error (`0.53` kg, conservative `95%` CI `[2.41, 4.47]`) that accounts for weighting without requiring hand-coded asymptotic variance derivations.
+
+### Exercise 7
+
+Construct stabilized inverse probability weights $SW^A = f(A) / f(A \mid L)$ by multiplying each quitter's `w_a` by the marginal quitting proportion $\widehat{\Pr}[A = 1] = 403 / 1,566$ and each continuing smoker's `w_a` by $1 - \widehat{\Pr}[A = 1]$. Replace the code in that chunk to compare `"Unstabilized (W^A)"` and `"Stabilized (SW^A)"` across `min`, `mean`, `sd`, `max` (rounded to `3` decimals), and `sum` (rounded to `1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-7
+#| echo: false
+learnr2::question(
+  "Construct stabilized inverse probability weights SW^A = f(A) / f(A | L) by multiplying each quitter's w_a by the marginal quitting proportion Pr_hat[A = 1] = 403 / 1,566 and each continuing smoker's w_a by 1 - Pr_hat[A = 1]. Replace the code in that chunk to compare \"Unstabilized (W^A)\" and \"Stabilized (SW^A)\" across min, mean, sd, max (rounded to 3 decimals), and sum (rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-7-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_ipw <- nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit)),
+    p_marg = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, p_marg / p_quit, (1 - p_marg) / (1 - p_quit))
+  )
+
+bind_rows(
+  tibble(weight_type = "Unstabilized (W^A)", w = nhefs_ipw$w_a),
+  tibble(weight_type = "Stabilized (SW^A)", w = nhefs_ipw$sw_a)
+) |>
+  summarize(
+    min = round(min(w), 3),
+    mean = round(mean(w), 3),
+    sd = round(sd(w), 3),
+    max = round(max(w), 3),
+    sum = round(sum(w), 1),
+    .by = weight_type
+  )
+```
+
+###
+
+Replacing `1` with $f(A)$ (`0.257` for quitters and `0.743` for non-quitters) mimics a randomized trial with a `25.7% / 74.3%` split of the same `1,566`-person size (`sum = 1,564.5`, `mean = 0.999`) while compressing weights from `[1.054, 16.701]` down to `[0.331, 4.298]`. Verifying that stabilized weights average `1.000` is an essential diagnostic check because deviations away from `1` signal model misspecification or positivity breakdowns.
+
+### Exercise 8
+
+Estimate those same stabilized ATE propensity weights directly via **WeightIt** on `nhefs_complete` and compare the `qsmk` slope across three fits: `"Unadjusted OLS"`, `"Unstabilized IPW (W^A)"` GEE, and `"Stabilized IPW (SW^A)"` GEE. Replace the code in that chunk to print a three-row table with `estimator`, mean weight `mean_w`, maximum weight `max_w`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-8
+#| echo: false
+learnr2::question(
+  "Estimate those same stabilized ATE propensity weights directly via WeightIt on nhefs_complete and compare the qsmk slope across three fits: \"Unadjusted OLS\", \"Unstabilized IPW (W^A)\" GEE, and \"Stabilized IPW (SW^A)\" GEE. Replace the code in that chunk to print a three-row table with estimator, mean weight mean_w, maximum weight max_w, estimate, std.error, conf.low, and conf.high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-8-answer
+#| echo: true
+ps_form <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+w_unstab <- weightit(ps_form, data = nhefs_complete, method = "glm", stabilize = FALSE, estimand = "ATE")
+w_stab <- weightit(ps_form, data = nhefs_complete, method = "glm", stabilize = TRUE, estimand = "ATE")
+
+msm_wa <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = w_unstab$weights, id = seqn, corstr = "independence")
+msm_swa <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = w_stab$weights, id = seqn, corstr = "independence")
+
+bind_rows(
+  tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete), conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(estimator = "Unadjusted OLS", mean_w = 1, max_w = 1),
+  tidy(msm_wa, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(estimator = "Unstabilized IPW (W^A)", mean_w = mean(w_unstab$weights), max_w = max(w_unstab$weights)),
+  tidy(msm_swa, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(estimator = "Stabilized IPW (SW^A)", mean_w = mean(w_stab$weights), max_w = max(w_stab$weights))
+) |>
+  select(estimator, mean_w, max_w, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+```
+
+###
+
+Even though stabilization shrinks `max_w` from `16.70` to `4.30` and `mean_w` from `2.00` to `1.00`, both weighted fits return the exact same `3.44` kg estimate and `0.53` kg standard error (`[2.41, 4.47]`). Because $E[Y \mid A] = \theta_0 + \theta_1 A$ is saturated (`2` parameters for `2` levels of `qsmk`), multiplying every quitter's weight by `0.257` and every non-quitter's weight by `0.743` cancels out inside each group's weighted mean, whereas unsaturated models for continuous or longitudinal treatments gain substantial precision from stabilization.
+
+### Exercise 9
+
+Test how much conservatism the GEE sandwich variance adds when treating estimated propensity weights as known constants. Replace the code in that chunk to set `set.seed(1)` and run `200` nonparametric bootstrap replications in **boot** that refit the nine-confounder logistic propensity model, rebuild `sw_a`, and recompute the weighted `qsmk` slope on every resample, comparing `"GEE Robust Sandwich"` against `"Nonparametric Bootstrap (R = 200)"` (`variance_method`, `estimate`, `std.error`, `conf.low`, `conf.high`, rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-9
+#| echo: false
+learnr2::question(
+  "Test how much conservatism the GEE sandwich variance adds when treating estimated propensity weights as known constants. Replace the code in that chunk to set set.seed(1) and run 200 nonparametric bootstrap replications in boot that refit the nine-confounder logistic propensity model, rebuild sw_a, and recompute the weighted qsmk slope on every resample, comparing \"GEE Robust Sandwich\" against \"Nonparametric Bootstrap (R = 200)\" (variance_method, estimate, std.error, conf.low, conf.high, rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-9-answer
+#| echo: true
+ps_form <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+w_stab <- weightit(ps_form, data = nhefs_complete, method = "glm", stabilize = TRUE, estimand = "ATE")
+msm_swa <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = w_stab$weights, id = seqn, corstr = "independence")
+
+set.seed(1)
+boot_swa <- function(data, idx) {
+  d <- data[idx, ]
+  ps <- predict(glm(ps_form, family = binomial(), data = d), type = "response")
+  pa <- mean(d$qsmk == 1)
+  sw <- if_else(d$qsmk == 1, pa / ps, (1 - pa) / (1 - ps))
+  coef(lm(wt82_71 ~ qsmk, data = d, weights = sw))[["qsmk"]]
+}
+b_out <- boot(nhefs_complete, boot_swa, R = 200)
+b_se <- sd(b_out$t)
+
+bind_rows(
+  tidy(msm_swa, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    transmute(variance_method = "GEE Robust Sandwich", estimate, std.error, conf.low, conf.high),
+  tibble(
+    variance_method = "Nonparametric Bootstrap (R = 200)",
+    estimate = as.numeric(b_out$t0),
+    std.error = b_se,
+    conf.low = as.numeric(b_out$t0) - 1.96 * b_se,
+    conf.high = as.numeric(b_out$t0) + 1.96 * b_se
+  )
+) |>
+  mutate(across(where(is.double), \(x) round(x, 3)))
+```
+
+###
+
+Refitting the propensity score on each bootstrap resample captures the variance reduction from adjusting for finite-sample covariate fluctuations, lowering `std.error` from `0.525` kg (sandwich) to `0.508` kg (`[2.444, 4.437]`). Because the GEE sandwich estimator ignores propensity estimation, its `[2.411, 4.470]` interval is slightly wider and guaranteed conservative whenever the propensity model is correctly specified.
+
+### Exercise 10
+
+Inspect which participants receive the largest inverse probability weights in `nhefs_complete`. Replace the code in that chunk to compute `p_quit`, `w_a`, and `sw_a` from the nine-confounder logistic model and display the `5` smokers with the highest `sw_a`, showing `seqn`, `qsmk`, `age`, baseline daily cigarettes `cigs_71` (`smokeintensity`), `smoke_yrs` (`smokeyrs`), `p_quit` (3 decimals), `w_a` (2 decimals), `sw_a` (2 decimals), and `wt82_71` (1 decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-10
+#| echo: false
+learnr2::question(
+  "Inspect which participants receive the largest inverse probability weights in nhefs_complete. Replace the code in that chunk to compute p_quit, w_a, and sw_a from the nine-confounder logistic model and display the 5 smokers with the highest sw_a, showing seqn, qsmk, age, baseline daily cigarettes cigs_71 (smokeintensity), smoke_yrs (smokeyrs), p_quit (3 decimals), w_a (2 decimals), sw_a (2 decimals), and wt82_71 (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-10-answer
+#| echo: true
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit)),
+    p_marg = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, p_marg / p_quit, (1 - p_marg) / (1 - p_quit))
+  ) |>
+  arrange(desc(sw_a)) |>
+  slice_head(n = 5) |>
+  transmute(
+    seqn,
+    qsmk,
+    age,
+    cigs_71 = smokeintensity,
+    smoke_yrs = smokeyrs,
+    p_quit = round(p_quit, 3),
+    w_a = round(w_a, 2),
+    sw_a = round(sw_a, 2),
+    wt82_71 = round(wt82_71, 1)
+  )
+```
+
+###
+
+All five highest-weight individuals are younger heavy smokers (`20` to `30` cigarettes/day at ages `28` to `43`) whose baseline profiles gave them only a `6.0%` to `10.2%` predicted probability of quitting, yet who quit anyway (`qsmk == 1`). Participant `4289` (`p_quit = 0.060`) stands in for `16.70` smokers in the unstabilized pseudo-population and `4.30` smokers after stabilization.
+
+### Exercise 11
+
+Replace the code in that chunk with an exploratory two-panel histogram comparing `w_a` and `sw_a` across all `1,566` smokers in `nhefs_complete`, using free horizontal scales per panel and coloring bars by `qsmk` so you can see how quitters and continuing smokers populate each weight distribution. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with an exploratory two-panel histogram comparing w_a and sw_a across all 1,566 smokers in nhefs_complete, using free horizontal scales per panel and coloring bars by qsmk so you can see how quitters and continuing smokers populate each weight distribution. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-11-answer
+#| echo: true
+#| fig-alt: "Two-panel histogram of inverse probability weights across 1,566 NHEFS smokers with free horizontal axes for sw_a (0.33 to 4.30) and w_a (1.05 to 16.70), colored by binary smoking cessation qsmk. Continuing smokers cluster tightly near 1.0 in sw_a and 1.3 in w_a, whereas quitters form the entire right tail stretching past 4 in sw_a and past 16 in w_a."
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit)),
+    p_marg = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, p_marg / p_quit, (1 - p_marg) / (1 - p_quit))
+  ) |>
+  select(qsmk, w_a, sw_a) |>
+  pivot_longer(c(w_a, sw_a), names_to = "weight_type", values_to = "weight") |>
+  ggplot(aes(x = weight, fill = factor(qsmk))) +
+  geom_histogram(bins = 35, alpha = 0.75, position = "identity") +
+  facet_wrap(~weight_type, scales = "free_x")
+```
+
+###
+
+Separating the two panels by `qsmk` reveals a structural asymmetry: because `74.3%` of smokers continued smoking, `1 - p_quit` rarely falls below `0.22`, keeping every continuing smoker's unstabilized weight below `4.5` while quitters (`qsmk == 1`) stretch all the way to `16.70`. Multiplying by marginal probabilities centers both groups tightly around `1.00` in `sw_a`.
+
+### Exercise 12
+
+Polish that weight-distribution comparison into a publication-ready two-panel histogram with panels ordered `"Unstabilized Weights (W^A)"` then `"Stabilized Weights (SW^A)"` on free horizontal scales. Label cessation groups `"Continued Smoking"` and `"Quit Smoking"`, add a dashed vertical reference line at each panel's mean (`2.00` and `1.00`), format counts and axes cleanly, apply a minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing `[1.05, 16.70]` (mean `2.00`) versus `[0.33, 4.30]` (mean `1.00`), readable axis titles, and a source caption noting `n = 1,566`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-12
+#| echo: false
+learnr2::question(
+  "Polish that weight-distribution comparison into a publication-ready two-panel histogram with panels ordered \"Unstabilized Weights (W^A)\" then \"Stabilized Weights (SW^A)\" on free horizontal scales. Label cessation groups \"Continued Smoking\" and \"Quit Smoking\", add a dashed vertical reference line at each panel's mean (2.00 and 1.00), format counts and axes cleanly, apply a minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing [1.05, 16.70] (mean 2.00) versus [0.33, 4.30] (mean 1.00), readable axis titles, and a source caption noting n = 1,566. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-12-answer
+#| echo: true
+#| fig-alt: "Stacked two-panel histogram of estimated inverse probability weights for 1,566 NHEFS smokers comparing Unstabilized Weights (W^A) on the left (1.05 to 16.70, dashed mean line at 2.00) with Stabilized Weights (SW^A) on the right (0.33 to 4.30, dashed mean line at 1.00), colored gray for Continued Smoking and blue for Quit Smoking. Stabilization pulls the quitter right tail four-fold inward and centers the combined distribution on 1.00."
+fit_ps <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+
+wt_long <- nhefs_complete |>
+  mutate(
+    p_quit = predict(fit_ps, type = "response"),
+    w_a = if_else(qsmk == 1, 1 / p_quit, 1 / (1 - p_quit)),
+    p_marg = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, p_marg / p_quit, (1 - p_marg) / (1 - p_quit)),
+    status = if_else(qsmk == 1, "Quit Smoking", "Continued Smoking")
+  ) |>
+  select(status, `Unstabilized Weights (W^A)` = w_a, `Stabilized Weights (SW^A)` = sw_a) |>
+  pivot_longer(-status, names_to = "panel", values_to = "weight") |>
+  mutate(panel = factor(panel, levels = c("Unstabilized Weights (W^A)", "Stabilized Weights (SW^A)")))
+
+wt_means <- wt_long |>
+  summarize(mean_w = mean(weight), .by = panel)
+
+wt_long |>
+  ggplot(aes(x = weight, fill = status)) +
+  geom_histogram(bins = 35, alpha = 0.85, position = "stack", color = "white", linewidth = 0.15) +
+  geom_vline(data = wt_means, aes(xintercept = mean_w), linetype = "dashed", linewidth = 0.8, color = "#1a202c") +
+  facet_wrap(~panel, scales = "free_x") +
+  scale_x_continuous(labels = label_number()) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_fill_manual(values = c("Continued Smoking" = "#4a5568", "Quit Smoking" = "#2b6cb0")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Unstabilized vs. Stabilized IP Weights by Smoking Cessation in NHEFS",
+    subtitle = "Stabilizing shrinks weights from [1.05, 16.70] (mean 2.00) to [0.33, 4.30] (mean 1.00)",
+    x = "Estimated Inverse Probability Weight",
+    y = "Number of Smokers",
+    fill = NULL,
+    caption = "Source: NHEFS complete-case cohort via causaldata (n = 1,566; dashed lines mark panel means)"
+  )
+```
+
+###
+
+Inspecting weight distributions visually catches extreme-weight leverage before any outcome regression is run. Here `sw_a` stays bounded below `4.30` with mean `1.00`, whereas cohorts with near-positivity violations often generate stabilized weights above `20` or `50` that require trimming or alternative estimands.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate stabilized IP weights and binary MSM on NHEFS
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: estimating-unstabilized-and-stabilized-ip-weights-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate stabilized IP weights and binary MSM on NHEFS In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+ip-weighting-and-msms $ git log --oneline -3
+9c31a7b (HEAD -> main, origin/main) Estimate stabilized IP weights and binary MSM on NHEFS
+4d09c11 Initial commit
+```
+
+###
+
+Fitting $E_{\text{ps}}[Y \mid A] = \theta_0 + \theta_1 A$ in the IP-weighted pseudo-population estimated the causal parameter $\beta_1 = 3.44$ kg of the saturated marginal structural model $E[Y^a] = \beta_0 + \beta_1 a$. Extending marginal structural models to continuous cigarette-intensity changes, binary mortality outcomes, subgroup effect modification, and outcome censoring unlocks the full power of stabilized weights.
+
+## Marginal structural models, effect modification, and censoring
+
+A marginal structural mean model such as $E[Y^a] = \beta_0 + \beta_1 a + \beta_2 a^2$ models the population expectation of counterfactual outcomes directly as a function of potential treatment doses $a$. Using `nhefs_complete` and the `1,629`-smoker `nhefs` cohort, we estimate continuous-treatment and binary-mortality marginal structural models, test additive effect modification by sex, and combine treatment and censoring weights to adjust for missing `1982` weights.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that restricts `nhefs_complete` to baseline smokers consuming `25` or fewer cigarettes per day (`smokeintensity <= 25`), summarizing participant count `n`, the number of distinct observed values `n_distinct_a` of daily cigarette change `smkintensity82_71` (`1982` minus `1971` cigarettes/day), `min_a`, `mean_a`, `sd_a`, `max_a`, and mean weight change `mean_wt` (rounding decimal columns to `2` places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that restricts nhefs_complete to baseline smokers consuming 25 or fewer cigarettes per day (smokeintensity <= 25), summarizing participant count n, the number of distinct observed values n_distinct_a of daily cigarette change smkintensity82_71 (1982 minus 1971 cigarettes/day), min_a, mean_a, sd_a, max_a, and mean weight change mean_wt (rounding decimal columns to 2 places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-1-answer
+#| echo: true
+nhefs_complete |>
+  filter(smokeintensity <= 25) |>
+  summarize(
+    n = n(),
+    n_distinct_a = n_distinct(smkintensity82_71),
+    min_a = min(smkintensity82_71),
+    mean_a = round(mean(smkintensity82_71), 2),
+    sd_a = round(sd(smkintensity82_71), 2),
+    max_a = max(smkintensity82_71),
+    mean_wt = round(mean(wt82_71), 2)
+  )
+```
+
+###
+
+Across `1,162` light-to-moderate baseline smokers, `smkintensity82_71` spans `46` distinct values from `-25` to `+40` cigarettes/day (`mean_a = -2.06`, `sd_a = 10.48`), making a `46`-parameter saturated model impractical and motivating the unsaturated quadratic curve $E[Y^a] = \beta_0 + \beta_1 a + \beta_2 a^2$. Marginal structural models also satisfy *null preservation*: whenever treatment has zero average causal effect ($E[Y^a] = \beta_0$ for every $a$), setting $\beta_1 = \beta_2 = 0$ leaves the polynomial model exact without misspecification.
+
+### Exercise 2
+
+For continuous `smkintensity82_71`, $f(A \mid L)$ and $f(A)$ are probability densities rather than discrete probabilities. Replace the code in that chunk on the `smokeintensity <= 25` subset (`n = 1,162`) to fit a homoscedastic normal linear regression of `smkintensity82_71` on all nine baseline confounders (`sex`, `race`, quadratic `age`, categorical `education`, quadratic `smokeintensity`, quadratic `smokeyrs`, categorical `exercise`, categorical `active`, and quadratic `wt71`) for $f(A \mid L)$ and an intercept-only linear regression for $f(A)$, comparing `"Unstabilized density 1 / f(A | L)"` against `"Stabilized density f(A) / f(A | L)"` across `min`, `median`, `mean`, `sd`, and `max` (rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-2
+#| echo: false
+learnr2::question(
+  "For continuous smkintensity82_71, f(A | L) and f(A) are probability densities rather than discrete probabilities. Replace the code in that chunk on the smokeintensity <= 25 subset (n = 1,162) to fit a homoscedastic normal linear regression of smkintensity82_71 on all nine baseline confounders (sex, race, quadratic age, categorical education, quadratic smokeintensity, quadratic smokeyrs, categorical exercise, categorical active, and quadratic wt71) for f(A | L) and an intercept-only linear regression for f(A), comparing \"Unstabilized density 1 / f(A | L)\" against \"Stabilized density f(A) / f(A | L)\" across min, median, mean, sd, and max (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-2-answer
+#| echo: true
+nhefs_cont <- nhefs_complete |>
+  filter(smokeintensity <= 25)
+
+fit_den_c <- lm(
+  smkintensity82_71 ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_cont
+)
+fit_num_c <- lm(smkintensity82_71 ~ 1, data = nhefs_cont)
+
+nhefs_cont <- nhefs_cont |>
+  mutate(
+    f_den = dnorm(smkintensity82_71, mean = fitted(fit_den_c), sd = summary(fit_den_c)$sigma),
+    f_num = dnorm(smkintensity82_71, mean = fitted(fit_num_c), sd = summary(fit_num_c)$sigma),
+    w_c_unstab = 1 / f_den,
+    sw_c = f_num / f_den
+  )
+
+bind_rows(
+  tibble(weight_type = "Unstabilized density 1 / f(A | L)", w = nhefs_cont$w_c_unstab),
+  tibble(weight_type = "Stabilized density f(A) / f(A | L)", w = nhefs_cont$sw_c)
+) |>
+  summarize(
+    min = round(min(w), 3),
+    median = round(median(w), 3),
+    mean = round(mean(w), 3),
+    sd = round(sd(w), 3),
+    max = round(max(w), 3),
+    .by = weight_type
+  )
+```
+
+###
+
+Unstabilized reciprocal Gaussian densities $1 / f(A \mid L)$ explode to `428,610.9` in the tails (`mean = 1,078.0`, `sd = 17,594.0`), whereas dividing $f(A)$ by $f(A \mid L)$ cancels tail decay and keeps `sw_c` bounded within `[0.194, 5.104]` with mean `0.997`. Continuous-treatment inverse probability weights still require caution because estimates can be sensitive to conditional tail-shape assumptions on $f(A \mid L)$.
+
+### Exercise 3
+
+Fit the quadratic marginal structural model $E[Y^a] = \beta_0 + \beta_1 a + \beta_2 a^2$ on that `1,162`-smoker subset by regressing `wt82_71` on linear and squared `smkintensity82_71` in **geepack** (`id = seqn`, independent working correlation), comparing unstabilized density weights `w_c_unstab` against stabilized density weights `sw_c`. Replace the code in that chunk to print both three-term fits stacked together (`weights`, `term`, `estimate`, `std.error`, `conf.low`, `conf.high`, rounded to `4` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-3
+#| echo: false
+learnr2::question(
+  "Fit the quadratic marginal structural model E[Y^a] = beta_0 + beta_1 * a + beta_2 * a^2 on that 1,162-smoker subset by regressing wt82_71 on linear and squared smkintensity82_71 in geepack (id = seqn, independent working correlation), comparing unstabilized density weights w_c_unstab against stabilized density weights sw_c. Replace the code in that chunk to print both three-term fits stacked together (weights, term, estimate, std.error, conf.low, conf.high, rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-3-answer
+#| echo: true
+nhefs_cont <- nhefs_complete |>
+  filter(smokeintensity <= 25)
+
+fit_den_c <- lm(
+  smkintensity82_71 ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_cont
+)
+fit_num_c <- lm(smkintensity82_71 ~ 1, data = nhefs_cont)
+
+nhefs_cont <- nhefs_cont |>
+  mutate(
+    f_den = dnorm(smkintensity82_71, mean = fitted(fit_den_c), sd = summary(fit_den_c)$sigma),
+    f_num = dnorm(smkintensity82_71, mean = fitted(fit_num_c), sd = summary(fit_num_c)$sigma),
+    w_c_unstab = 1 / f_den,
+    sw_c = f_num / f_den
+  )
+
+msm_un <- geeglm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont, weights = w_c_unstab, id = seqn, corstr = "independence")
+msm_st <- geeglm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont, weights = sw_c, id = seqn, corstr = "independence")
+
+bind_rows(
+  tidy(msm_un, conf.int = TRUE) |> mutate(weights = "Unstabilized"),
+  tidy(msm_st, conf.int = TRUE) |> mutate(weights = "Stabilized")
+) |>
+  select(weights, term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 4)))
+```
+
+###
+
+Because this three-parameter polynomial is unsaturated across `46` dose levels, unstabilized tail weights (`max = 428,610.9`) dominate least squares and inflate the intercept standard error more than eleven-fold (`3.4184` vs. `0.2951`). Under stabilized weights `sw_c`, $\hat{\beta}_0 = 2.0046$ kg (`[1.4262, 2.5830]`) estimates mean weight gain under zero change in cigarette intensity, with linear slope $\hat{\beta}_1 = -0.1090$ (`[-0.1707, -0.0472]`) and curvature $\hat{\beta}_2 = 0.0027$.
+
+### Exercise 4
+
+Use the `sw_c`-weighted quadratic marginal structural model and its robust sandwich covariance matrix to compute counterfactual mean weight changes $\widehat{E}[Y^a]$ at $a = -20$, $a = 0$, and $a = +20$ cigarettes/day, plus the causal contrast $\widehat{E}[Y^{a=20}] - \widehat{E}[Y^{a=0}] = 20\hat{\beta}_1 + 400\hat{\beta}_2$. Replace the code in that chunk to print a four-row summary (`quantity`, `estimate`, `std.error`, `conf.low`, `conf.high`, rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-4
+#| echo: false
+learnr2::question(
+  "Use the sw_c-weighted quadratic marginal structural model and its robust sandwich covariance matrix to compute counterfactual mean weight changes E_hat[Y^a] at a = -20, a = 0, and a = +20 cigarettes/day, plus the causal contrast E_hat[Y^(a=20)] - E_hat[Y^(a=0)] = 20 * beta_hat_1 + 400 * beta_hat_2. Replace the code in that chunk to print a four-row summary (quantity, estimate, std.error, conf.low, conf.high, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-4-answer
+#| echo: true
+nhefs_cont <- nhefs_complete |>
+  filter(smokeintensity <= 25)
+
+fit_den_c <- lm(
+  smkintensity82_71 ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_cont
+)
+fit_num_c <- lm(smkintensity82_71 ~ 1, data = nhefs_cont)
+
+nhefs_cont <- nhefs_cont |>
+  mutate(
+    sw_c = dnorm(smkintensity82_71, mean = fitted(fit_num_c), sd = summary(fit_num_c)$sigma) /
+      dnorm(smkintensity82_71, mean = fitted(fit_den_c), sd = summary(fit_den_c)$sigma)
+  )
+
+msm_cont <- geeglm(
+  wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2),
+  data = nhefs_cont,
+  weights = sw_c,
+  id = seqn,
+  corstr = "independence"
+)
+
+c_mat <- rbind(
+  "E[Y^(a = -20)]" = c(1, -20, 400),
+  "E[Y^(a = 0)]" = c(1, 0, 0),
+  "E[Y^(a = +20)]" = c(1, 20, 400),
+  "E[Y^(a = +20)] - E[Y^(a = 0)]" = c(0, 20, 400)
+)
+ests <- as.numeric(c_mat %*% coef(msm_cont))
+ses <- sqrt(diag(c_mat %*% msm_cont$geese$vbeta %*% t(c_mat)))
+
+tibble(
+  quantity = rownames(c_mat),
+  estimate = round(ests, 2),
+  std.error = round(ses, 2),
+  conf.low = round(ests - 1.96 * ses, 2),
+  conf.high = round(ests + 1.96 * ses, 2)
+)
+```
+
+###
+
+Cutting daily smoking by `20` cigarettes yields an estimated counterfactual weight gain of `5.26` kg (`95%` CI `[3.94, 6.59]`), compared with `2.00` kg (`[1.43, 2.58]`) under unchanged intensity and `0.90` kg (`[-1.66, 3.47]`) under a `+20` cigarette/day increase. Subtracting $a = 0$ from $a = +20$ gives `-1.10` kg (`[-3.89, 1.68]`), where the `1.42` kg standard error reflects how few baseline light-to-moderate smokers increased consumption by a full pack per day.
+
+### Exercise 5
+
+Marginal structural models apply equally to dichotomous outcomes via a logit link, $\text{logit}\,\Pr[D^a = 1] = \alpha_0 + \alpha_1 a$. Replace the code in that chunk to return to all `1,566` smokers in `nhefs_complete`, compute binary-cessation stabilized weights `sw_a` from the nine-confounder logistic propensity model, and fit a binomial-link GEE marginal structural model (`id = seqn`, independent working correlation, suppressing the fractional-weight initialization warning) for post-`1982` mortality `death` (`1` = died by `1992`, `0` = survived) on `qsmk`, printing exponentiated `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-5
+#| echo: false
+learnr2::question(
+  "Marginal structural models apply equally to dichotomous outcomes via a logit link, logit Pr[D^a = 1] = alpha_0 + alpha_1 * a. Replace the code in that chunk to return to all 1,566 smokers in nhefs_complete, compute binary-cessation stabilized weights sw_a from the nine-confounder logistic propensity model, and fit a binomial-link GEE marginal structural model (id = seqn, independent working correlation, suppressing the fractional-weight initialization warning) for post-1982 mortality death (1 = died by 1992, 0 = survived) on qsmk, printing exponentiated term, estimate, std.error, conf.low, and conf.high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-5-answer
+#| echo: true
+ps_form <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+w_stab <- weightit(ps_form, data = nhefs_complete, method = "glm", stabilize = TRUE, estimand = "ATE")
+
+msm_death <- suppressWarnings(
+  geeglm(
+    death ~ qsmk,
+    data = nhefs_complete,
+    weights = w_stab$weights,
+    id = seqn,
+    family = binomial(),
+    corstr = "independence"
+  )
+)
+
+tidy(msm_death, conf.int = TRUE, exponentiate = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+```
+
+###
+
+Exponentiating the `qsmk` log-odds coefficient gives a causal mortality odds ratio $\exp(\hat{\alpha}_1) = 1.03$ (`95%` CI `[0.76, 1.40]`) over baseline mortality odds of `0.23` (`[0.19, 0.26]`). In the `sw_a`-weighted pseudo-population, ten-year mortality risk after `1982` is nearly indistinguishable between universal cessation and universal continued smoking—partly because sick smokers often quit in response to unmeasured emerging illness before `1982`.
+
+### Exercise 6
+
+When testing effect modification by a baseline variable $V$ (`sex`) in $E[Y^a \mid V] = \beta_0 + \beta_1 a + \beta_2 V a + \beta_3 V$, we can condition the stabilized weight numerator on $V$, using $SW^A(V) = f(A \mid V) / f(A \mid L)$ instead of $f(A) / f(A \mid L)$. Replace the code in that chunk on `nhefs_complete` to compute both weight vectors (`"Marginal f(A)"` vs. `"Sex-conditional f(A | V)"`) using the same nine-confounder logistic denominator and compare `min`, `mean`, `sd`, and `max` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-6
+#| echo: false
+learnr2::question(
+  "When testing effect modification by a baseline variable V (sex) in E[Y^a | V] = beta_0 + beta_1 * a + beta_2 * V * a + beta_3 * V, we can condition the stabilized weight numerator on V, using SW^A(V) = f(A | V) / f(A | L) instead of f(A) / f(A | L). Replace the code in that chunk on nhefs_complete to compute both weight vectors (\"Marginal f(A)\" vs. \"Sex-conditional f(A | V)\") using the same nine-confounder logistic denominator and compare min, mean, sd, and max rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-6-answer
+#| echo: true
+fit_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+fit_num_v <- glm(qsmk ~ sex, family = binomial(), data = nhefs_complete)
+
+nhefs_v <- nhefs_complete |>
+  mutate(
+    p_den = predict(fit_den, type = "response"),
+    p_marg = mean(qsmk == 1),
+    p_sex = predict(fit_num_v, type = "response"),
+    sw_a = if_else(qsmk == 1, p_marg / p_den, (1 - p_marg) / (1 - p_den)),
+    sw_a_sex = if_else(qsmk == 1, p_sex / p_den, (1 - p_sex) / (1 - p_den))
+  )
+
+bind_rows(
+  tibble(numerator = "Marginal f(A)", w = nhefs_v$sw_a),
+  tibble(numerator = "Sex-conditional f(A | V)", w = nhefs_v$sw_a_sex)
+) |>
+  summarize(
+    min = round(min(w), 3),
+    mean = round(mean(w), 3),
+    sd = round(sd(w), 3),
+    max = round(max(w), 3),
+    .by = numerator
+  )
+```
+
+###
+
+Conditioning the numerator on `sex` keeps mean weight at `0.999` while reducing `sd` from `0.288` to `0.271` and lowering `max` from `4.298` to `3.801`, improving statistical efficiency because `sex` already enters the outcome model directly. Taken to the extreme, conditioning on the *entire* confounder vector $L$ sets $SW^A(L) = f(A \mid L) / f(A \mid L) = 1$ for everyone, collapsing into unweighted outcome regression—a *faux marginal structural model*.
+
+### Exercise 7
+
+Replace the code in that chunk to fit the effect-modification marginal structural model of `wt82_71` on `qsmk`, `sex`, and their interaction (`qsmk * sex`) in **geepack** (`id = seqn`, independent working correlation) weighted by `sw_a_sex` on `nhefs_complete`, displaying `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to fit the effect-modification marginal structural model of wt82_71 on qsmk, sex, and their interaction (qsmk * sex) in geepack (id = seqn, independent working correlation) weighted by sw_a_sex on nhefs_complete, displaying term, estimate, std.error, conf.low, and conf.high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-7-answer
+#| echo: true
+fit_den <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_complete
+)
+fit_num_v <- glm(qsmk ~ sex, family = binomial(), data = nhefs_complete)
+
+nhefs_v <- nhefs_complete |>
+  mutate(
+    p_den = predict(fit_den, type = "response"),
+    p_sex = predict(fit_num_v, type = "response"),
+    sw_a_sex = if_else(qsmk == 1, p_sex / p_den, (1 - p_sex) / (1 - p_den))
+  )
+
+msm_em <- geeglm(
+  wt82_71 ~ qsmk * sex,
+  data = nhefs_v,
+  weights = sw_a_sex,
+  id = seqn,
+  corstr = "independence"
+)
+
+tidy(msm_em, conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+```
+
+###
+
+Quitting smoking increases mean weight gain by $\hat{\beta}_1 = 3.52$ kg (`[2.23, 4.81]`) among men (`sex == 0`) and by `3.52 - 0.16 = 3.36` kg among women (`sex == 1`), so the product term $\hat{\beta}_2 = -0.16$ kg (`95%` CI `[-2.21, 1.89]`) shows virtually no additive effect modification by sex. Notice that the main-effect coefficient on `sex1` (`-0.01` kg) is *not* a causal effect of sex because inverse probability weights only establish exchangeability for `qsmk`, cleanly separating confounding adjustment (weighting) from effect-modification assessment (structural product terms).
+
+### Exercise 8
+
+So far we analyzed the `1,566` uncensored participants in `nhefs_complete`, excluding `63` eligible smokers in `nhefs` (`n = 1,629`) whose `1982` follow-up weight `wt82` was missing. Replace the code in that chunk to create binary censoring indicator `cens = as.integer(is.na(wt82))` on `nhefs` and summarize by `cens` (`0` = uncensored, `1` = censored) the count `n`, quitting percentage `quit_pct` (`qsmk == 1`), mean baseline weight `mean_wt71`, mean baseline age `mean_age`, and overall censoring rates among quitters (`cens_pct_quit`) and non-quitters (`cens_pct_cont`), rounding decimal columns to `1` place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-8
+#| echo: false
+learnr2::question(
+  "So far we analyzed the 1,566 uncensored participants in nhefs_complete, excluding 63 eligible smokers in nhefs (n = 1,629) whose 1982 follow-up weight wt82 was missing. Replace the code in that chunk to create binary censoring indicator cens = as.integer(is.na(wt82)) on nhefs and summarize by cens (0 = uncensored, 1 = censored) the count n, quitting percentage quit_pct (qsmk == 1), mean baseline weight mean_wt71, mean baseline age mean_age, and overall censoring rates among quitters (cens_pct_quit) and non-quitters (cens_pct_cont), rounding decimal columns to 1 place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-8-answer
+#| echo: true
+nhefs_1629 <- nhefs |>
+  mutate(cens = as.integer(is.na(wt82)))
+
+nhefs_1629 |>
+  summarize(
+    n = n(),
+    quit_pct = mean(qsmk == 1) * 100,
+    mean_wt71 = mean(wt71),
+    mean_age = mean(age),
+    cens_pct_quit = mean(nhefs_1629$cens[nhefs_1629$qsmk == 1]) * 100,
+    cens_pct_cont = mean(nhefs_1629$cens[nhefs_1629$qsmk == 0]) * 100,
+    .by = cens
+  ) |>
+  mutate(across(where(is.double), \(x) round(x, 1))) |>
+  arrange(cens)
+```
+
+###
+
+Quitters were nearly twice as likely to be censored (`5.8%`, `25 / 428`) as continuing smokers (`3.2%`, `38 / 1,201`), and the `63` censored smokers weighed `5.8` kg more (`76.6` vs. `70.8` kg) and averaged `6.6` years older (`50.3` vs. `43.7` yr) at baseline. Because both treatment $A$ and outcome predictors $L$ influence $C$, conditioning on $C = 0$ opens collider paths and motivates estimating the joint intervention contrast $E[Y^{1, c=0}] - E[Y^{0, c=0}]$ if nobody had been censored.
+
+### Exercise 9
+
+Adjust jointly for confounding and missing outcomes on all `1,629` rows of `nhefs` by combining stabilized treatment weights $SW^A = f(A) / f(A \mid L)$ with stabilized censoring weights $SW^C = \Pr[C = 0 \mid A] / \Pr[C = 0 \mid L, A]$, where $\Pr[C = 0 \mid L, A]$ comes from a logistic regression of `cens == 0` on `qsmk` plus all nine baseline confounders. Replace the code in that chunk to filter to the `1,566` uncensored smokers (`cens == 0`), form `sw_ac = sw_a * sw_c_miss`, and compare `"Treatment SW^A"`, `"Censoring SW^C"`, and `"Joint SW^(A,C)"` across `min`, `mean`, `sd`, `max` (rounded to `3` decimals), and `sum` (rounded to `1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-9
+#| echo: false
+learnr2::question(
+  "Adjust jointly for confounding and missing outcomes on all 1,629 rows of nhefs by combining stabilized treatment weights SW^A = f(A) / f(A | L) with stabilized censoring weights SW^C = Pr[C = 0 | A] / Pr[C = 0 | L, A], where Pr[C = 0 | L, A] comes from a logistic regression of cens == 0 on qsmk plus all nine baseline confounders. Replace the code in that chunk to filter to the 1,566 uncensored smokers (cens == 0), form sw_ac = sw_a * sw_c_miss, and compare \"Treatment SW^A\", \"Censoring SW^C\", and \"Joint SW^(A,C)\" across min, mean, sd, max (rounded to 3 decimals), and sum (rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-9-answer
+#| echo: true
+nhefs_1629 <- nhefs |>
+  mutate(cens = as.integer(is.na(wt82)))
+
+fit_a_full <- glm(
+  qsmk ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_1629
+)
+fit_c_den <- glm(
+  I(cens == 0) ~ qsmk + sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  family = binomial(),
+  data = nhefs_1629
+)
+fit_c_num <- glm(I(cens == 0) ~ qsmk, family = binomial(), data = nhefs_1629)
+
+nhefs_ipcw <- nhefs_1629 |>
+  mutate(
+    pa_den = predict(fit_a_full, type = "response"),
+    pa_num = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, pa_num / pa_den, (1 - pa_num) / (1 - pa_den)),
+    sw_c_miss = predict(fit_c_num, type = "response") / predict(fit_c_den, type = "response"),
+    sw_ac = sw_a * sw_c_miss
+  ) |>
+  filter(cens == 0)
+
+bind_rows(
+  tibble(component = "Treatment SW^A", w = nhefs_ipcw$sw_a),
+  tibble(component = "Censoring SW^C", w = nhefs_ipcw$sw_c_miss),
+  tibble(component = "Joint SW^(A,C)", w = nhefs_ipcw$sw_ac)
+) |>
+  summarize(
+    min = round(min(w), 3),
+    mean = round(mean(w), 3),
+    sd = round(sd(w), 3),
+    max = round(max(w), 3),
+    sum = round(sum(w), 1),
+    .by = component
+  )
+```
+
+###
+
+Whereas unstabilized $W^C = 1 / \Pr[C = 0 \mid L, A]$ inflates the `1,566` uncensored rows back to `1,629` by eliminating selection altogether, stabilized $SW^C$ (`[0.944, 1.716]`, `mean = 0.999`, `sum = 1,564.4`) keeps the `1,566` uncensored size while making censoring independent of $L$ within treatment arms (selection without selection bias). Multiplying the two yields joint weights `sw_ac` spanning `0.355` to `4.091` with mean `0.996`.
+
+### Exercise 10
+
+Fit the joint structural mean model $E[Y^{a, c=0}] = \beta_0 + \beta_1 a$ on the `1,566` uncensored participants weighted by `sw_ac` in **geepack** (`id = seqn`, independent working correlation), and compare its `qsmk` estimate side by side against `"Unadjusted complete-case"` OLS and `"IPW confounding only (SW^A)"` GEE (`model`, `estimate`, `std.error`, `conf.low`, `conf.high`, rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-10
+#| echo: false
+learnr2::question(
+  "Fit the joint structural mean model E[Y^(a, c=0)] = beta_0 + beta_1 * a on the 1,566 uncensored participants weighted by sw_ac in geepack (id = seqn, independent working correlation), and compare its qsmk estimate side by side against \"Unadjusted complete-case\" OLS and \"IPW confounding only (SW^A)\" GEE (model, estimate, std.error, conf.low, conf.high, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-10-answer
+#| echo: true
+ps_form <- qsmk ~ sex + race + age + I(age^2) + factor(education) +
+  smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+  factor(exercise) + factor(active) + wt71 + I(wt71^2)
+
+w_cc <- weightit(ps_form, data = nhefs_complete, method = "glm", stabilize = TRUE, estimand = "ATE")
+msm_swa <- geeglm(wt82_71 ~ qsmk, data = nhefs_complete, weights = w_cc$weights, id = seqn, corstr = "independence")
+
+nhefs_1629 <- nhefs |>
+  mutate(cens = as.integer(is.na(wt82)))
+fit_a_full <- glm(ps_form, family = binomial(), data = nhefs_1629)
+fit_c_den <- glm(update(ps_form, I(cens == 0) ~ qsmk + .), family = binomial(), data = nhefs_1629)
+fit_c_num <- glm(I(cens == 0) ~ qsmk, family = binomial(), data = nhefs_1629)
+
+nhefs_ipcw <- nhefs_1629 |>
+  mutate(
+    pa_den = predict(fit_a_full, type = "response"),
+    pa_num = mean(qsmk == 1),
+    sw_a = if_else(qsmk == 1, pa_num / pa_den, (1 - pa_num) / (1 - pa_den)),
+    sw_ac = sw_a * (predict(fit_c_num, type = "response") / predict(fit_c_den, type = "response"))
+  ) |>
+  filter(cens == 0)
+
+msm_ipcw <- geeglm(wt82_71 ~ qsmk, data = nhefs_ipcw, weights = sw_ac, id = seqn, corstr = "independence")
+
+bind_rows(
+  tidy(lm(wt82_71 ~ qsmk, data = nhefs_complete), conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(model = "Unadjusted complete-case"),
+  tidy(msm_swa, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(model = "IPW confounding only (SW^A)"),
+  tidy(msm_ipcw, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(model = "Joint IPW + IPCW (SW^(A,C))")
+) |>
+  select(model, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+```
+
+###
+
+Under joint conditional exchangeability $Y^{a, c=0} \perp\!\!\!\perp (A, C) \mid L$, adding censoring weights nudges $\hat{\beta}_1$ by just `0.06` kg from `3.44` kg (`[2.41, 4.47]`) to `3.50` kg (`[2.47, 4.53]`), whereas baseline confounding adjustment shifted the estimate by `0.90` kg (`2.54` to `3.44` kg). Either the `63` missing weights induce minimal selection bias or unmeasured post-baseline health changes drive dropout beyond what `1971` covariates capture.
+
+### Exercise 11
+
+Return to the continuous-treatment cohort (`nhefs_complete` with `smokeintensity <= 25`, `n = 1,162`) and build an exploratory scatterplot of `wt82_71` against `smkintensity82_71` across `-25` to `+40` cigarettes/day, overlaying the `sw_c`-weighted quadratic marginal structural model curve with its GEE `95%` confidence ribbon alongside a dashed unadjusted quadratic ordinary least-squares curve. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-11
+#| echo: false
+learnr2::question(
+  "Return to the continuous-treatment cohort (nhefs_complete with smokeintensity <= 25, n = 1,162) and build an exploratory scatterplot of wt82_71 against smkintensity82_71 across -25 to +40 cigarettes/day, overlaying the sw_c-weighted quadratic marginal structural model curve with its GEE 95% confidence ribbon alongside a dashed unadjusted quadratic ordinary least-squares curve. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 11-year weight change (-41 to +49 kg) against daily cigarette change (-25 to +40 cigarettes/day) for 1,162 NHEFS smokers, overlaid with a solid blue IP-weighted quadratic marginal structural curve and its shaded 95% GEE confidence band plus a dashed red unadjusted quadratic OLS curve. Both curves descend from near +6.4 kg at -25 cigarettes/day to roughly +2 kg at 0, after which the unadjusted red curve bends steeply upward past +6.7 kg at +40 while the blue MSM curve stays flat between +0.9 and +2.0 kg inside a widening uncertainty band."
+nhefs_cont <- nhefs_complete |>
+  filter(smokeintensity <= 25)
+
+fit_den_c <- lm(
+  smkintensity82_71 ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_cont
+)
+fit_num_c <- lm(smkintensity82_71 ~ 1, data = nhefs_cont)
+
+nhefs_cont <- nhefs_cont |>
+  mutate(
+    sw_c = dnorm(smkintensity82_71, mean = fitted(fit_num_c), sd = summary(fit_num_c)$sigma) /
+      dnorm(smkintensity82_71, mean = fitted(fit_den_c), sd = summary(fit_den_c)$sigma)
+  )
+
+msm_cont <- geeglm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont, weights = sw_c, id = seqn, corstr = "independence")
+fit_ols_q <- lm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont)
+
+grid_a <- tibble(smkintensity82_71 = seq(-25, 40, by = 1))
+x_g <- cbind(1, grid_a$smkintensity82_71, grid_a$smkintensity82_71^2)
+est_g <- as.numeric(x_g %*% coef(msm_cont))
+se_g <- sqrt(diag(x_g %*% msm_cont$geese$vbeta %*% t(x_g)))
+
+curve_df <- grid_a |>
+  mutate(
+    msm_est = est_g,
+    msm_low = est_g - 1.96 * se_g,
+    msm_high = est_g + 1.96 * se_g,
+    ols_est = as.numeric(predict(fit_ols_q, newdata = grid_a))
+  )
+
+nhefs_cont |>
+  ggplot(aes(x = smkintensity82_71, y = wt82_71)) +
+  geom_point(alpha = 0.2) +
+  geom_ribbon(
+    data = curve_df,
+    aes(x = smkintensity82_71, y = msm_est, ymin = msm_low, ymax = msm_high),
+    alpha = 0.25,
+    fill = "steelblue"
+  ) +
+  geom_line(data = curve_df, aes(y = msm_est), color = "steelblue", linewidth = 1) +
+  geom_line(data = curve_df, aes(y = ols_est), color = "firebrick", linetype = "dashed", linewidth = 0.9)
+```
+
+###
+
+Graphing the entire `-25` to `+40` domain exposes two facts that scalar contrasts miss: only `11` of `1,162` smokers increased consumption past `+25` cigarettes/day, and confounding among those mostly younger initiators pulls the unadjusted dashed parabola up to `+6.78` kg at `+40` while the IP-weighted curve stays near `+0.90` to `+1.96` kg inside an honestly widening `95%` band.
+
+### Exercise 12
+
+Polish that continuous-treatment dose-response graphic into a publication-ready figure on all `1,162` baseline smokers (`smokeintensity <= 25`). Plot faint participant points and a dotted zero-weight-change reference line, map color and linetype to distinguish `"IP-Weighted Quadratic MSM"` (solid with shaded `95%` GEE band) from `"Unadjusted Quadratic OLS"` (dashed), highlight dark points at $a \in \{-20, 0, +20\}$ on the MSM curve, format tick labels with `" cigs/day"` and `" kg"` suffixes, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing `+5.26 kg` at `-20`, `+2.00 kg` at `0`, and `+0.90 kg` at `+20`, readable axis labels, and a source caption stating `n = 1,162`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-12
+#| echo: false
+learnr2::question(
+  "Polish that continuous-treatment dose-response graphic into a publication-ready figure on all 1,162 baseline smokers (smokeintensity <= 25). Plot faint participant points and a dotted zero-weight-change reference line, map color and linetype to distinguish \"IP-Weighted Quadratic MSM\" (solid with shaded 95% GEE band) from \"Unadjusted Quadratic OLS\" (dashed), highlight dark points at a in {-20, 0, +20} on the MSM curve, format tick labels with \" cigs/day\" and \" kg\" suffixes, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing +5.26 kg at -20, +2.00 kg at 0, and +0.90 kg at +20, readable axis labels, and a source caption stating n = 1,162. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: marginal-structural-models-effect-modification-and-censoring-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 11-year weight change (in kg) by daily cigarette change (in cigs/day) across 1,162 baseline light-to-moderate NHEFS smokers, contrasting the solid blue IP-Weighted Quadratic MSM curve and its shaded 95% GEE confidence band against the dashed red Unadjusted Quadratic OLS curve. Highlighted dots on the MSM curve mark +5.26 kg at -20 cigs/day, +2.00 kg at 0 cigs/day, and +0.90 kg at +20 cigs/day, while the confidence band widens sharply beyond +20 cigs/day where data are sparse."
+nhefs_cont <- nhefs_complete |>
+  filter(smokeintensity <= 25)
+
+fit_den_c <- lm(
+  smkintensity82_71 ~ sex + race + age + I(age^2) + factor(education) +
+    smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+    factor(exercise) + factor(active) + wt71 + I(wt71^2),
+  data = nhefs_cont
+)
+fit_num_c <- lm(smkintensity82_71 ~ 1, data = nhefs_cont)
+
+nhefs_cont <- nhefs_cont |>
+  mutate(
+    sw_c = dnorm(smkintensity82_71, mean = fitted(fit_num_c), sd = summary(fit_num_c)$sigma) /
+      dnorm(smkintensity82_71, mean = fitted(fit_den_c), sd = summary(fit_den_c)$sigma)
+  )
+
+msm_cont <- geeglm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont, weights = sw_c, id = seqn, corstr = "independence")
+fit_ols_q <- lm(wt82_71 ~ smkintensity82_71 + I(smkintensity82_71^2), data = nhefs_cont)
+
+grid_a <- tibble(smkintensity82_71 = seq(-25, 40, by = 1))
+x_g <- cbind(1, grid_a$smkintensity82_71, grid_a$smkintensity82_71^2)
+est_g <- as.numeric(x_g %*% coef(msm_cont))
+se_g <- sqrt(diag(x_g %*% msm_cont$geese$vbeta %*% t(x_g)))
+
+curve_df <- grid_a |>
+  mutate(
+    msm_est = est_g,
+    msm_low = est_g - 1.96 * se_g,
+    msm_high = est_g + 1.96 * se_g,
+    ols_est = as.numeric(predict(fit_ols_q, newdata = grid_a))
+  )
+
+lines_long <- bind_rows(
+  curve_df |> transmute(smkintensity82_71, est = msm_est, model = "IP-Weighted Quadratic MSM"),
+  curve_df |> transmute(smkintensity82_71, est = ols_est, model = "Unadjusted Quadratic OLS")
+)
+
+nhefs_cont |>
+  ggplot(aes(x = smkintensity82_71, y = wt82_71)) +
+  geom_hline(yintercept = 0, linetype = "dotted", color = "gray50") +
+  geom_point(alpha = 0.14, size = 1.2, color = "gray40") +
+  geom_ribbon(
+    data = curve_df,
+    aes(x = smkintensity82_71, y = msm_est, ymin = msm_low, ymax = msm_high),
+    fill = "#bee3f8",
+    alpha = 0.55
+  ) +
+  geom_line(
+    data = lines_long,
+    aes(x = smkintensity82_71, y = est, color = model, linetype = model),
+    linewidth = 1
+  ) +
+  geom_point(
+    data = filter(curve_df, smkintensity82_71 %in% c(-20, 0, 20)),
+    aes(x = smkintensity82_71, y = msm_est),
+    size = 2.8,
+    color = "#1a365d"
+  ) +
+  scale_x_continuous(labels = label_number(suffix = " cigs/day")) +
+  scale_y_continuous(labels = label_number(suffix = " kg")) +
+  scale_color_manual(
+    values = c(
+      "IP-Weighted Quadratic MSM" = "#2b6cb0",
+      "Unadjusted Quadratic OLS" = "#c53030"
+    )
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "IP-Weighted Quadratic MSM" = "solid",
+      "Unadjusted Quadratic OLS" = "dashed"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Counterfactual Weight Change by Smoking Intensity Change in NHEFS",
+    subtitle = "MSM predicts +5.26 kg at -20 cigs/day, +2.00 kg at 0, and +0.90 kg at +20 (95% CI: -1.66 to 3.47 kg)",
+    x = "Change in Daily Cigarettes, 1971-1982",
+    y = "Weight Change, 1971-1982",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: NHEFS baseline smokers <= 25 cigs/day via causaldata (n = 1,162; band shows 95% GEE CI)"
+  )
+```
+
+###
+
+Marginal structural models separate *what we adjust for* (nine baseline confounders absorbed into `sw_c`) from *what causal curve we report* (the three-parameter population dose-response parabola across `smkintensity82_71`). Whenever a treatment takes many doses or varies over time, that separation keeps target causal parameters directly interpretable on the marginal population scale.
+
+## Summary
+
+This tutorial covered "Chapter 12: IP Weighting and Marginal Structural Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to estimate propensity scores and stabilized inverse probability weights across high-dimensional baseline confounders, fit marginal structural models for binary and continuous treatments with conservative sandwich and bootstrap standard errors, test additive effect modification, and adjust jointly for confounding and missing outcomes.
+
+For foundational derivations and practical guidance on weight diagnostics, see James M. Robins, Miguel Ángel Hernán, and Babette Brumback's `2000` *Epidemiology* article [*Marginal Structural Models and Causal Inference in Epidemiology*](https://pubmed.ncbi.nlm.nih.gov/10955408/) and Stephen R. Cole and Miguel A. Hernán's `2008` *American Journal of Epidemiology* tutorial [*Constructing Inverse Probability Weights for Marginal Structural Models*](https://doi.org/10.1093/aje/kwn164).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/ip-weighting-and-msms/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto report traces smoking cessation on NHEFS from the confounded `+2.54` kg association to `+3.44` kg (`[2.41, 4.47]`) under stabilized propensity weighting, `+3.50` kg (`[2.47, 4.53]`) under joint censoring adjustment, and a continuous counterfactual dose-response curve spanning `-25` to `+40` cigarettes/day.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/ip-weighting-and-msms/`.
+
+###
+
+Inverse probability weighting models the *treatment and censoring mechanisms* $f(A \mid L)$ and $\Pr[C = 0 \mid L, A]$, providing one half of the g-methods toolkit alongside outcome-modeling standardization via the parametric g-formula.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "ip-weighting-and-msms")
+```

@@ -1,0 +1,1703 @@
+---
+title: "Target Trial Emulation"
+subtitle: "Protocol alignment, intention-to-treat and per-protocol estimands, sequential nested trials, and clone-censor-weight survival estimation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 22
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(survival)
+library(geepack)
+library(boot)
+library(broom)
+library(scales)
+
+sim_ehr_cohort <- function(n = 2000, seed = 1) {
+  set.seed(seed)
+  l0 <- rnorm(n)
+  s0 <- rbinom(n, 1, 0.35)
+  alive <- rep(1L, n)
+  a_prev <- rep(0L, n)
+  ever_prev <- rep(0L, n)
+  cum_prev <- rep(0L, n)
+  tox_prev <- rep(0L, n)
+  l_prev <- l0
+
+  out <- vector("list", 12)
+  for (k in 0:11) {
+    idx <- which(alive == 1L)
+    m <- length(idx)
+    l_k <- if (k == 0L) {
+      l0[idx]
+    } else {
+      0.65 * l_prev[idx] + 0.30 * l0[idx] - 0.50 * a_prev[idx] + rnorm(m, sd = 0.60)
+    }
+    tox_k <- if (k == 0L) {
+      rep(0L, m)
+    } else {
+      pmax(tox_prev[idx], rbinom(m, 1, plogis(-3.40 + 0.70 * a_prev[idx] + 0.45 * l_k + 0.40 * s0[idx])))
+    }
+    p_a <- ifelse(
+      tox_k == 1L, 0,
+      ifelse(
+        ever_prev[idx] == 0L,
+        plogis(-1.85 + 0.65 * l_k + 0.45 * s0[idx]),
+        plogis(1.75 - 0.35 * l_k)
+      )
+    )
+    a_k <- rbinom(m, 1, p_a)
+    first_dose <- as.integer(a_k == 1L & cum_prev[idx] == 0L)
+    ever_now <- pmax(ever_prev[idx], a_k)
+    cum_now <- cum_prev[idx] + a_k
+
+    lp_d <- -3.75 + 0.55 * l_k + 0.35 * l0[idx] + 0.40 * s0[idx] + 0.90 * tox_k -
+      0.65 * a_k - 0.16 * pmin(cum_prev[idx], 4L) + 1.55 * first_dose * s0[idx]
+    event <- rbinom(m, 1, plogis(lp_d))
+
+    out[[k + 1L]] <- tibble(
+      id = idx,
+      k = k,
+      l0 = round(l0[idx], 3),
+      s0 = s0[idx],
+      l_k = round(l_k, 3),
+      tox_k = tox_k,
+      ever_a_prev = ever_prev[idx],
+      a_k = a_k,
+      ever_a = ever_now,
+      event = event
+    )
+
+    l_prev[idx] <- l_k
+    tox_prev[idx] <- tox_k
+    a_prev[idx] <- a_k
+    ever_prev[idx] <- ever_now
+    cum_prev[idx] <- cum_now
+    alive[idx[event == 1L]] <- 0L
+  }
+  bind_rows(out) |> arrange(id, k)
+}
+
+ehr_cohort <- sim_ehr_cohort()
+
+build_clones <- function(df) {
+  c_g0 <- df |>
+    mutate(arm = "g0", c_art = as.integer(a_k == 1L)) |>
+    mutate(dropped = lag(cumsum(c_art), default = 0L) > 0L, .by = id) |>
+    filter(!dropped) |>
+    select(-dropped)
+
+  c_g1 <- df |>
+    mutate(
+      arm = "g1",
+      c_art = case_when(
+        tox_k == 1L ~ 0L,
+        ever_a_prev == 1L & a_k == 0L ~ 1L,
+        k == 2L & ever_a_prev == 0L & a_k == 0L ~ 1L,
+        TRUE ~ 0L
+      )
+    ) |>
+    mutate(dropped = lag(cumsum(c_art), default = 0L) > 0L, .by = id) |>
+    filter(!dropped) |>
+    select(-dropped)
+
+  bind_rows(c_g0, c_g1)
+}
+
+clones <- build_clones(ehr_cohort)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 22: Target Trial Emulation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to specify the protocol of a pragmatic target trial, avoid immortal-time and prevalent-user biases by synchronizing eligibility, treatment assignment, and follow-up time zero, pool sequential nested target trials with patient-clustered variance, and evaluate sustained grace-period strategies via clone-censor-weight estimation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `target-trial-emulation`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Target Trial Emulation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named target-trial-emulation. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Target Trial Emulation\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Observational causal inference seeks to answer a "what if" question by emulating the pragmatic randomized experiment we would run if cost, ethics, and time permitted. Writing down the target trial's eligibility rules, treatment strategies, time zero, outcome, and causal contrast before touching regression formulas prevents self-inflicted design flaws.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[survival](https://cran.r-project.org/package=survival/)**, **[geepack](https://cran.r-project.org/package=geepack/)**, **[boot](https://cran.r-project.org/package=boot/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, survival, geepack, boot, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(survival)
+library(geepack)
+library(boot)
+library(broom)
+library(scales)
+```
+
+###
+
+Attaching **tidyverse** loads **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for constructing stacked sequential trials and cloned person-month cohorts alongside **broom** and **scales**. Pairing **survival** and **geepack** with **boot** provides Cox hazard models, patient-clustered sandwich standard errors, and patient-level bootstrap confidence bands.
+
+## Protocol alignment, estimands, and time-zero biases
+
+Only three features separate a pragmatic randomized experiment from an observational cohort: known baseline treatment assignment, known randomization probabilities, and baseline exchangeability in expectation. Using a reproducible `2,000`-patient longitudinal electronic-health-record cohort followed monthly for `12` months (`k = 0` to `11`), this section contrasts intention-to-treat and per-protocol estimands, exposes immortal-time, prevalent-user, and naive on-treatment biases, and stacks sequential nested target trials when patients remain eligible across multiple visits.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that defines `sim_ehr_cohort(n = 2000, seed = 1)` and simulates `ehr_cohort <- sim_ehr_cohort()` across months `k = 0:11`: baseline severity `l0 = rnorm(n)`, acute susceptibility `s0 = rbinom(n, 1, 0.35)`, evolving biomarker `l_k` (`l0` at `k = 0`, then `0.65 * l_prev + 0.30 * l0 - 0.50 * a_prev + rnorm(m, sd = 0.60)`), absorbing contraindication/toxicity `tox_k` (`0` at `k = 0`, then `pmax(tox_prev, rbinom(m, 1, plogis(-3.40 + 0.70 * a_prev + 0.45 * l_k + 0.40 * s0)))`), monthly therapy `a_k` (`0` when `tox_k == 1`, else `plogis(-1.85 + 0.65 * l_k + 0.45 * s0)` before first initiation and `plogis(1.75 - 0.35 * l_k)` afterward), and monthly mortality `event` with log-odds `-3.75 + 0.55 * l_k + 0.35 * l0 + 0.40 * s0 + 0.90 * tox_k - 0.65 * a_k - 0.16 * pmin(cum_prev, 4L) + 1.55 * first_dose * s0` (rounding `l0` and `l_k` to `3` decimals, dropping deceased subjects after `event == 1`, and ordering by `id, k`). Print `ehr_cohort`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that defines sim_ehr_cohort(n = 2000, seed = 1) and simulates ehr_cohort <- sim_ehr_cohort() across months k = 0:11 with l0, s0, l_k, tox_k, ever_a_prev, a_k, ever_a, and event, ordered by id and k. Print ehr_cohort. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-1-answer
+#| echo: true
+sim_ehr_cohort <- function(n = 2000, seed = 1) {
+  set.seed(seed)
+  l0 <- rnorm(n)
+  s0 <- rbinom(n, 1, 0.35)
+  alive <- rep(1L, n)
+  a_prev <- rep(0L, n)
+  ever_prev <- rep(0L, n)
+  cum_prev <- rep(0L, n)
+  tox_prev <- rep(0L, n)
+  l_prev <- l0
+
+  out <- vector("list", 12)
+  for (k in 0:11) {
+    idx <- which(alive == 1L)
+    m <- length(idx)
+    l_k <- if (k == 0L) {
+      l0[idx]
+    } else {
+      0.65 * l_prev[idx] + 0.30 * l0[idx] - 0.50 * a_prev[idx] + rnorm(m, sd = 0.60)
+    }
+    tox_k <- if (k == 0L) {
+      rep(0L, m)
+    } else {
+      pmax(tox_prev[idx], rbinom(m, 1, plogis(-3.40 + 0.70 * a_prev[idx] + 0.45 * l_k + 0.40 * s0[idx])))
+    }
+    p_a <- ifelse(
+      tox_k == 1L, 0,
+      ifelse(
+        ever_prev[idx] == 0L,
+        plogis(-1.85 + 0.65 * l_k + 0.45 * s0[idx]),
+        plogis(1.75 - 0.35 * l_k)
+      )
+    )
+    a_k <- rbinom(m, 1, p_a)
+    first_dose <- as.integer(a_k == 1L & cum_prev[idx] == 0L)
+    ever_now <- pmax(ever_prev[idx], a_k)
+    cum_now <- cum_prev[idx] + a_k
+
+    lp_d <- -3.75 + 0.55 * l_k + 0.35 * l0[idx] + 0.40 * s0[idx] + 0.90 * tox_k -
+      0.65 * a_k - 0.16 * pmin(cum_prev[idx], 4L) + 1.55 * first_dose * s0[idx]
+    event <- rbinom(m, 1, plogis(lp_d))
+
+    out[[k + 1L]] <- tibble(
+      id = idx,
+      k = k,
+      l0 = round(l0[idx], 3),
+      s0 = s0[idx],
+      l_k = round(l_k, 3),
+      tox_k = tox_k,
+      ever_a_prev = ever_prev[idx],
+      a_k = a_k,
+      ever_a = ever_now,
+      event = event
+    )
+
+    l_prev[idx] <- l_k
+    tox_prev[idx] <- tox_k
+    a_prev[idx] <- a_k
+    ever_prev[idx] <- ever_now
+    cum_prev[idx] <- cum_now
+    alive[idx[event == 1L]] <- 0L
+  }
+  bind_rows(out) |> arrange(id, k)
+}
+
+ehr_cohort <- sim_ehr_cohort()
+ehr_cohort
+```
+
+###
+
+All `2,000` patients enter at `k = 0` treatment-naive (`ever_a_prev = 0`) and toxicity-free (`tox_k = 0`), contributing `20,100` observed person-months until death (`event = 1`) or Month `12`. Prior therapy lowers future biomarker severity (`-0.50 * a_prev` on `l_k`), clinicians stop therapy whenever contraindications develop (`tox_k == 1`), and fragile individuals (`s0 == 1`) face a brief first-dose hazard spike (`+1.55`) before cumulative protection accumulates.
+
+### Exercise 2
+
+Remove the trailing `ehr_cohort` print line from the cohort-generation chunk so it stores `ehr_cohort` silently, and start a new working chunk below it that summarizes patient-level 12-month histories: `n_patients`, `init_k0` (initiated at `k = 0`), `init_grace_1_2` (first initiated in `k = 1` or `2`), `init_late_3_11` (first initiated in `k = 3..11`), `never_init`, `any_tox`, and overall 12-month mortality `risk_12m`, rounding proportions to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-2
+#| echo: false
+learnr2::question(
+  "Remove the trailing ehr_cohort print line from the cohort-generation chunk so it stores ehr_cohort silently, and start a new working chunk below it that summarizes patient-level 12-month histories: n_patients, init_k0, init_grace_1_2, init_late_3_11, never_init, any_tox, and risk_12m, rounding proportions to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-2-answer
+#| echo: true
+ehr_cohort |>
+  summarize(
+    first_init_k = if (any(a_k == 1L)) min(k[a_k == 1L]) else NA_integer_,
+    any_tox = max(tox_k),
+    died_12m = max(event),
+    .by = id
+  ) |>
+  summarize(
+    n_patients = n(),
+    init_k0 = mean(!is.na(first_init_k) & first_init_k == 0L),
+    init_grace_1_2 = mean(!is.na(first_init_k) & first_init_k %in% 1:2),
+    init_late_3_11 = mean(!is.na(first_init_k) & first_init_k >= 3L),
+    never_init = mean(is.na(first_init_k)),
+    any_tox = mean(any_tox),
+    risk_12m = mean(died_12m)
+  ) |>
+  mutate(across(-n_patients, ~ round(.x, 3)))
+```
+
+###
+
+Only `18.0%` (`0.180`) of patients start therapy right at baseline `k = 0`, whereas another `19.4%` (`0.194`) start during Months `1`–`2` and `28.8%` (`0.288`) initiate later during follow-up. Because `35.0%` (`0.350`) eventually develop a clinical contraindication (`any_tox`), any realistic sustained protocol must explicitly allow discontinuing treatment when `tox_k == 1` rather than demanding unconditional static dosing.
+
+### Exercise 3
+
+Compute the exact counterfactual target-trial benchmarks (`n = 50,000`, `set.seed(1)` under the identical structural outcome and toxicity equations, adding a `+ 2.20 * a_k * tox_k` toxicity-overdose penalty if a hypothetical protocol forced dosing despite toxicity) across four strategies: `"Never initiate (g0)"` ($A_k = 0$), `"Baseline initiation ITT analog (A0 = 1)"` ($A_0 = 1$, observational continuation thereafter), `"Sustained 3-month grace dynamic (g1)"` (initiate by `k = 2` and continue whenever `tox_k == 0`, stopping when `tox_k == 1`), and `"Unsafe static always-treat (ignore toxicity)"` ($A_k = 1$ even when `tox_k == 1`). Print `strategy`, `true_risk_12m`, `true_rd_vs_g0`, and `true_rr_vs_g0` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-3
+#| echo: false
+learnr2::question(
+  "Compute the exact counterfactual target-trial benchmarks (n = 50,000, set.seed(1)) across four strategies: \"Never initiate (g0)\", \"Baseline initiation ITT analog (A0 = 1)\", \"Sustained 3-month grace dynamic (g1)\", and \"Unsafe static always-treat (ignore toxicity)\". Print strategy, true_risk_12m, true_rd_vs_g0, and true_rr_vs_g0 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-3-answer
+#| echo: true
+sim_truth <- function(strategy, n = 50000, seed = 1) {
+  set.seed(seed)
+  l0 <- rnorm(n)
+  s0 <- rbinom(n, 1, 0.35)
+  alive <- rep(1L, n)
+  a_prev <- rep(0L, n)
+  ever_prev <- rep(0L, n)
+  cum_prev <- rep(0L, n)
+  tox_prev <- rep(0L, n)
+  l_prev <- l0
+
+  for (k in 0:11) {
+    idx <- which(alive == 1L)
+    m <- length(idx)
+    l_k <- if (k == 0L) l0[idx] else 0.65 * l_prev[idx] + 0.30 * l0[idx] - 0.50 * a_prev[idx] + rnorm(m, sd = 0.60)
+    tox_k <- if (k == 0L) rep(0L, m) else pmax(tox_prev[idx], rbinom(m, 1, plogis(-3.40 + 0.70 * a_prev[idx] + 0.45 * l_k + 0.40 * s0[idx])))
+    a_k <- switch(
+      strategy,
+      never = rep(0L, m),
+      init_k0_itt = if (k == 0L) rep(1L, m) else ifelse(tox_k == 1L, 0L, rbinom(m, 1, plogis(1.75 - 0.35 * l_k))),
+      grace_3m_pp = ifelse(
+        tox_k == 1L, 0L,
+        ifelse(
+          ever_prev[idx] == 1L, 1L,
+          if (k < 2L) rbinom(m, 1, plogis(-1.85 + 0.65 * l_k + 0.45 * s0[idx])) else 1L
+        )
+      ),
+      static_ignore_tox = rep(1L, m)
+    )
+    first_dose <- as.integer(a_k == 1L & cum_prev[idx] == 0L)
+    ever_now <- pmax(ever_prev[idx], a_k)
+    cum_now <- cum_prev[idx] + a_k
+    lp_d <- -3.75 + 0.55 * l_k + 0.35 * l0[idx] + 0.40 * s0[idx] + 0.90 * tox_k + 2.20 * a_k * tox_k -
+      0.65 * a_k - 0.16 * pmin(cum_prev[idx], 4L) + 1.55 * first_dose * s0[idx]
+    event <- rbinom(m, 1, plogis(lp_d))
+    l_prev[idx] <- l_k
+    tox_prev[idx] <- tox_k
+    a_prev[idx] <- a_k
+    ever_prev[idx] <- ever_now
+    cum_prev[idx] <- cum_now
+    alive[idx[event == 1L]] <- 0L
+  }
+  mean(alive == 0L)
+}
+
+tibble(
+  strategy = c(
+    "Never initiate (g0)",
+    "Baseline initiation ITT analog (A0 = 1)",
+    "Sustained 3-month grace dynamic (g1)",
+    "Unsafe static always-treat (ignore toxicity)"
+  ),
+  code = c("never", "init_k0_itt", "grace_3m_pp", "static_ignore_tox")
+) |>
+  mutate(
+    true_risk_12m = map_dbl(code, sim_truth),
+    true_rd_vs_g0 = true_risk_12m - true_risk_12m[1],
+    true_rr_vs_g0 = true_risk_12m / true_risk_12m[1],
+    across(where(is.double), ~ round(.x, 3))
+  ) |>
+  select(-code)
+```
+
+###
+
+Relative to `"Never initiate (g0)"` (`true_risk_12m = 0.385`), the sustained dynamic grace-period protocol `g1` lowers 12-month mortality to `0.240` (`true_rd_vs_g0 = -0.145`, `true_rr_vs_g0 = 0.623`). Forcing static treatment through contraindications raises mortality to `0.274`—and violates positivity in real clinical data because no physician prescribes `a_k = 1` when `tox_k == 1`.
+
+### Exercise 4
+
+Expose **immortal time bias** when an observational study classifies patients at baseline `k = 0` by whether they *ever* initiate treatment during follow-up (`ever_any = max(a_k)`). Replace the code in that working chunk to compare Cox hazard ratios (adjusted for `l0` and `s0`) across `"Immortal-time 'ever treated' from k = 0"`, `"Aligned baseline initiation (A0 at k = 0)"`, and `"Time-updated exposure Cox (k to k + 1)"` (`Surv(k, k + 1, event) ~ ever_a + l0 + s0`), reporting `treated_risk`, `untreated_risk`, `adj_hr`, and `misclassified_person_months` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-4
+#| echo: false
+learnr2::question(
+  "Expose immortal time bias when an observational study classifies patients at baseline k = 0 by whether they ever initiate treatment during follow-up (ever_any = max(a_k)). Replace the code in that working chunk to compare Cox hazard ratios (adjusted for l0 and s0) across \"Immortal-time 'ever treated' from k = 0\", \"Aligned baseline initiation (A0 at k = 0)\", and \"Time-updated exposure Cox (k to k + 1)\", reporting treated_risk, untreated_risk, adj_hr, and misclassified_person_months rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-4-answer
+#| echo: true
+pt_summary <- ehr_cohort |>
+  summarize(
+    futime = max(k) + 1L,
+    died = max(event),
+    init_k0 = a_k[k == 0L],
+    ever_any = max(a_k),
+    immortal_months = if (any(a_k == 1L)) min(k[a_k == 1L]) else 0L,
+    l0 = first(l0),
+    s0 = first(s0),
+    .by = id
+  )
+
+tibble(
+  design = c(
+    "Immortal-time 'ever treated' from k = 0",
+    "Aligned baseline initiation (A0 at k = 0)",
+    "Time-updated exposure Cox (k to k + 1)"
+  ),
+  treated_risk = c(
+    mean(pt_summary$died[pt_summary$ever_any == 1L]),
+    mean(pt_summary$died[pt_summary$init_k0 == 1L]),
+    NA_real_
+  ),
+  untreated_risk = c(
+    mean(pt_summary$died[pt_summary$ever_any == 0L]),
+    mean(pt_summary$died[pt_summary$init_k0 == 0L]),
+    NA_real_
+  ),
+  adj_hr = c(
+    exp(coef(coxph(Surv(futime, died) ~ ever_any + l0 + s0, data = pt_summary))[["ever_any"]]),
+    exp(coef(coxph(Surv(futime, died) ~ init_k0 + l0 + s0, data = pt_summary))[["init_k0"]]),
+    exp(coef(coxph(Surv(k, k + 1, event) ~ ever_a + l0 + s0, data = ehr_cohort))[["ever_a"]])
+  ),
+  misclassified_person_months = c(sum(pt_summary$immortal_months), 0L, 0L)
+) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Patients who initiate in Month `6` had to survive Months `0`–`5` first, so retroactively labeling them "treated from baseline" credits `3,844` guaranteed-survival person-months to the treated group and fabricates an adjusted hazard ratio of `0.233` (versus `0.753` for aligned baseline initiation). Conversely, someone dying in Month `2` before getting a chance to initiate is automatically dumped into `ever_any == 0`, inflating `untreated_risk` to `0.472`.
+
+### Exercise 5
+
+Demonstrate **prevalent-user bias (depletion of susceptibles)** when follow-up begins *after* treatment initiation (`k >= 2`), mimicking observational hormone-therapy cohorts that enrolled already-treated survivors rather than incident initiators. Replace the code in that working chunk to compare `"Incident cohort at k = 0: Initiators (A0 = 1) vs Non-initiators (A0 = 0)"` against `"Prevalent survivors at k = 2: Persistent users vs Persistent non-users"` (patients alive at `k = 2` with `sum(a_k) == 2` vs `0` over `k = 0..1`), printing `s0_share_treated`, `s0_share_untreated`, and covariate-adjusted logistic odds ratio `adj_or` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-5
+#| echo: false
+learnr2::question(
+  "Demonstrate prevalent-user bias (depletion of susceptibles) when follow-up begins after treatment initiation (k >= 2). Replace the code in that working chunk to compare \"Incident cohort at k = 0: Initiators (A0 = 1) vs Non-initiators (A0 = 0)\" against \"Prevalent survivors at k = 2: Persistent users vs Persistent non-users\", printing s0_share_treated, s0_share_untreated, and covariate-adjusted logistic odds ratio adj_or rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-5-answer
+#| echo: true
+pt_k0 <- ehr_cohort |>
+  summarize(died = max(event), init_k0 = a_k[k == 0L], l0 = first(l0), s0 = first(s0), .by = id)
+
+surv_k2 <- ehr_cohort |>
+  filter(k >= 2L) |>
+  inner_join(
+    ehr_cohort |>
+      filter(k < 2L) |>
+      summarize(all_on = as.integer(sum(a_k) == 2L), none_on = as.integer(sum(a_k) == 0L), .by = id) |>
+      filter(all_on == 1L | none_on == 1L),
+    by = "id"
+  ) |>
+  summarize(died_after_k2 = max(event), prev_user = first(all_on), l0 = first(l0), s0 = first(s0), .by = id)
+
+tibble(
+  cohort_definition = c(
+    "Incident cohort at k = 0: Initiators (A0 = 1) vs Non-initiators (A0 = 0)",
+    "Prevalent survivors at k = 2: Persistent users vs Persistent non-users"
+  ),
+  s0_share_treated = c(
+    mean(pt_k0$s0[pt_k0$init_k0 == 1L]),
+    mean(surv_k2$s0[surv_k2$prev_user == 1L])
+  ),
+  s0_share_untreated = c(
+    mean(pt_k0$s0[pt_k0$init_k0 == 0L]),
+    mean(surv_k2$s0[surv_k2$prev_user == 0L])
+  ),
+  adj_or = c(
+    exp(coef(glm(died ~ init_k0 + l0 + s0, family = binomial(), data = pt_k0))[["init_k0"]]),
+    exp(coef(glm(died_after_k2 ~ prev_user + l0 + s0, family = binomial(), data = surv_k2))[["prev_user"]])
+  )
+) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Starting follow-up two months after treatment assignment misses the early first-dose hazard among acutely susceptible patients (`s0 == 1`, whose share among treated drops from `0.431` at `k = 0` to `0.412` among `k = 2` survivors) and exaggerates apparent protection from `adj_or = 0.694` down to `0.493`. Synchronizing eligibility, treatment initiation, and follow-up start at `k = 0` prevents this post-treatment survivor selection.
+
+### Exercise 6
+
+Compare three ways of analyzing baseline initiators (`a0 = a_k[k == 0]`): `"Unadjusted baseline initiators (A0)"`, `"Baseline IP-weighted initiators (A0)"` (stabilized weights $f(A_0) / f(A_0 \mid L_0, S_0)$ emulating the observational intention-to-treat analog), and `"Unweighted strict adherers only"` (a naive per-protocol analysis restricting to individuals who never deviated from their `k = 0` group unless `tox_k == 1`). Print `estimator`, `risk_a0_0`, `risk_a0_1`, `rd`, and `rr` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-6
+#| echo: false
+learnr2::question(
+  "Compare three ways of analyzing baseline initiators (a0 = a_k[k == 0]): \"Unadjusted baseline initiators (A0)\", \"Baseline IP-weighted initiators (A0)\" (stabilized weights on l0 and s0), and \"Unweighted strict adherers only\" (restricting to individuals who never deviated from their k = 0 group unless tox_k == 1). Print estimator, risk_a0_0, risk_a0_1, rd, and rr rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-6-answer
+#| echo: true
+k0_df <- ehr_cohort |>
+  summarize(
+    died_12m = max(event),
+    a0 = a_k[k == 0L],
+    full_adhere = as.integer(all(a_k == a_k[k == 0L] | (a_k[k == 0L] == 1L & tox_k == 1L & a_k == 0L))),
+    l0 = first(l0),
+    s0 = first(s0),
+    .by = id
+  )
+
+p_a0 <- predict(glm(a0 ~ l0 + s0, family = binomial(), data = k0_df), type = "response")
+m_a0 <- mean(k0_df$a0)
+k0_df <- k0_df |>
+  mutate(sw_a0 = if_else(a0 == 1L, m_a0 / p_a0, (1 - m_a0) / (1 - p_a0)))
+
+tibble(
+  estimator = c(
+    "Unadjusted baseline initiators (A0)",
+    "Baseline IP-weighted initiators (A0)",
+    "Unweighted strict adherers only"
+  ),
+  risk_a0_0 = c(
+    mean(k0_df$died_12m[k0_df$a0 == 0L]),
+    weighted.mean(k0_df$died_12m[k0_df$a0 == 0L], k0_df$sw_a0[k0_df$a0 == 0L]),
+    mean(k0_df$died_12m[k0_df$a0 == 0L & k0_df$full_adhere == 1L])
+  ),
+  risk_a0_1 = c(
+    mean(k0_df$died_12m[k0_df$a0 == 1L]),
+    weighted.mean(k0_df$died_12m[k0_df$a0 == 1L], k0_df$sw_a0[k0_df$a0 == 1L]),
+    mean(k0_df$died_12m[k0_df$a0 == 1L & k0_df$full_adhere == 1L])
+  )
+) |>
+  mutate(
+    rd = risk_a0_1 - risk_a0_0,
+    rr = risk_a0_1 / risk_a0_0,
+    across(where(is.double), ~ round(.x, 3))
+  )
+```
+
+###
+
+Baseline IP weighting reverses baseline confounding (`rd` flips from `+0.054` to `-0.062`, `rr = 0.804`), yet this intention-to-treat analog stays heavily attenuated relative to the sustained per-protocol effect because `59%` of baseline non-initiators start therapy later during follow-up. Worse, restricting to unweighted strict adherers (`full_adhere == 1`) conditions on post-baseline collider adherence $S = 1$ and wipes out the effect (`rd = -0.009`, `rr = 0.980`).
+
+### Exercise 7
+
+Reproduce Chapter 22's counterintuitive comparison where a confounded observational community study outperforms a double-blind randomized trial when patients possess private knowledge of qualitative effect modification. Replace the code in that working chunk (`set.seed(1)`) to generate `10,000` patients split `5,500` `"Hurt"` ($Y^0 = 0, Y^1 = 1$) and `4,500` `"Helped"` ($Y^0 = 1, Y^1 = 0$), randomly sample `2,000` into a `1:1` `"Double-Blind RCT (20% random sample)"` while the remaining `8,000` in `"Confounded Community Study (80% sample)"` self-select `a = 1` if and only if $Y^1 < Y^0$, and print `study`, `n`, `risk_untreated`, `risk_treated`, and `risk_overall` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-7
+#| echo: false
+learnr2::question(
+  "Reproduce Chapter 22's counterintuitive comparison where a confounded observational community study outperforms a double-blind randomized trial under private knowledge of qualitative effect modification. Replace the code in that working chunk (set.seed(1)) to generate 10,000 patients split 5,500 \"Hurt\" (Y^0 = 0, Y^1 = 1) and 4,500 \"Helped\" (Y^0 = 1, Y^1 = 0), place 2,000 in a 1:1 \"Double-Blind RCT (20% random sample)\" and 8,000 in \"Confounded Community Study (80% sample)\" where patients take a = 1 iff Y^1 < Y^0, and print study, n, risk_untreated, risk_treated, and risk_overall rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-7-answer
+#| echo: true
+set.seed(1)
+tibble(
+  y0 = c(rep(0L, 5500), rep(1L, 4500)),
+  y1 = c(rep(1L, 5500), rep(0L, 4500))
+) |>
+  slice_sample(prop = 1) |>
+  mutate(
+    in_rct = row_number() <= 2000L,
+    a = if_else(in_rct, rep(c(0L, 1L), length.out = n()), if_else(y1 < y0, 1L, 0L)),
+    y = if_else(a == 1L, y1, y0),
+    study = if_else(in_rct, "Double-Blind RCT (20% random sample)", "Confounded Community Study (80% sample)")
+  ) |>
+  summarize(
+    n = n(),
+    risk_untreated = mean(y[a == 0L]),
+    risk_treated = mean(y[a == 1L]),
+    risk_overall = mean(y),
+    .by = study
+  ) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+The randomized trial unconfoundedly compares static strategies "treat everyone" (`0.571` mortality) versus "treat nobody" (`0.474` mortality) and makes the drug look harmful, whereas community self-selection implements the optimal dynamic rule $g^*(U)$ (`0.000` mortality). Observing $E[Y] < \min(E[Y^{a=0}], E[Y^{a=1}])$ proves that an unmeasured effect modifier drives beneficial real-world targeting and motivates measuring biomarkers to formalize that dynamic rule.
+
+### Exercise 8
+
+When patients meet eligibility criteria at multiple visits (`ever_a_prev == 0` and `tox_k == 0`), emulating a new target trial at every eligible month $m$ uses far more information than restricting to `m = 0`. Replace the code in that working chunk to stack `6` sequential 6-month target trials starting at `m = 0, 1, 2, 3, 4, 5` (tracking 6-month mortality `died_6m` over `k >= m` and `k < m + 6`), and print trial-by-trial `eligible_n`, `initiators`, `init_rate`, and `died_6m_rate` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-8
+#| echo: false
+learnr2::question(
+  "Stack 6 sequential 6-month target trials starting at m = 0, 1, 2, 3, 4, 5 among patients with ever_a_prev == 0 and tox_k == 0 at month m (tracking died_6m over k >= m and k < m + 6), and print trial-by-trial eligible_n, initiators, init_rate, and died_6m_rate rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-8-answer
+#| echo: true
+seq_trials <- map(0:5, function(m) {
+  elig <- ehr_cohort |>
+    filter(k == m, ever_a_prev == 0L, tox_k == 0L) |>
+    select(id, l_base = l_k, init = a_k)
+  ehr_cohort |>
+    filter(k >= m, k < m + 6L) |>
+    inner_join(elig, by = "id") |>
+    summarize(
+      died_6m = max(event),
+      .by = c(id, l0, s0, l_base, init)
+    ) |>
+    mutate(trial_m = m)
+}) |>
+  list_rbind() |>
+  arrange(id, trial_m)
+
+seq_trials |>
+  summarize(
+    eligible_n = n(),
+    initiators = sum(init),
+    init_rate = mean(init),
+    died_6m_rate = mean(died_6m),
+    .by = trial_m
+  ) |>
+  arrange(trial_m) |>
+  mutate(across(c(init_rate, died_6m_rate), ~ round(.x, 3)))
+```
+
+###
+
+Whereas the single baseline trial `trial_m = 0` captures only `360` initiators among `2,000` eligible patients, stacking sequential trials `m = 0..5` accumulates `1,064` treatment initiations across `7,152` eligible person-trials. Each nested trial aligns eligibility (`ever_a_prev == 0, tox_k == 0`), exposure (`init` at month `m`), and 6-month follow-up (`m` through `m + 5`) at its own clean time zero.
+
+### Exercise 9
+
+Estimate the stabilized IP-weighted 6-month initiation risk difference across `seq_trials` (numerator `init ~ factor(trial_m)`, denominator `init ~ factor(trial_m) + l_base + l0 + s0`, sorted by `id, trial_m` for **geepack** clustering), comparing `"Single trial at m = 0"`, `"Pooled trials m = 0..5 (naive row SE)"` (`id = row_id`), and `"Pooled trials m = 0..5 (patient-clustered SE)"` (`id = id`), with continuous columns rounded to `4` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-9
+#| echo: false
+learnr2::question(
+  "Estimate the stabilized IP-weighted 6-month initiation risk difference across seq_trials (numerator init ~ factor(trial_m), denominator init ~ factor(trial_m) + l_base + l0 + s0, sorted by id and trial_m), comparing \"Single trial at m = 0\", \"Pooled trials m = 0..5 (naive row SE)\", and \"Pooled trials m = 0..5 (patient-clustered SE)\" with continuous columns rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-9-answer
+#| echo: true
+seq_trials <- map(0:5, function(m) {
+  elig <- ehr_cohort |>
+    filter(k == m, ever_a_prev == 0L, tox_k == 0L) |>
+    select(id, l_base = l_k, init = a_k)
+  ehr_cohort |>
+    filter(k >= m, k < m + 6L) |>
+    inner_join(elig, by = "id") |>
+    summarize(died_6m = max(event), .by = c(id, l0, s0, l_base, init)) |>
+    mutate(trial_m = m)
+}) |>
+  list_rbind() |>
+  arrange(id, trial_m)
+
+p_num_seq <- predict(glm(init ~ factor(trial_m), family = binomial(), data = seq_trials), type = "response")
+p_den_seq <- predict(glm(init ~ factor(trial_m) + l_base + l0 + s0, family = binomial(), data = seq_trials), type = "response")
+seq_trials <- seq_trials |>
+  mutate(
+    sw_init = if_else(init == 1L, p_num_seq / p_den_seq, (1 - p_num_seq) / (1 - p_den_seq)),
+    row_id = row_number()
+  )
+
+m0_dat <- filter(seq_trials, trial_m == 0L)
+f_single <- geeglm(died_6m ~ init, data = m0_dat, weights = sw_init, id = id, corstr = "independence")
+f_unclust <- geeglm(died_6m ~ init + factor(trial_m), data = seq_trials, weights = sw_init, id = row_id, corstr = "independence")
+f_clust <- geeglm(died_6m ~ init + factor(trial_m), data = seq_trials, weights = sw_init, id = id, corstr = "independence")
+
+bind_rows(
+  tidy(f_single, conf.int = TRUE) |> filter(term == "init") |> mutate(analysis = "Single trial at m = 0", person_trials = nrow(m0_dat)),
+  tidy(f_unclust, conf.int = TRUE) |> filter(term == "init") |> mutate(analysis = "Pooled trials m = 0..5 (naive row SE)", person_trials = nrow(seq_trials)),
+  tidy(f_clust, conf.int = TRUE) |> filter(term == "init") |> mutate(analysis = "Pooled trials m = 0..5 (patient-clustered SE)", person_trials = nrow(seq_trials))
+) |>
+  select(analysis, person_trials, rd_6m = estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.double), ~ round(.x, 4)))
+```
+
+###
+
+Pooling sequential trials `m = 0..5` cuts `std.error` nearly in half—from `0.0202` (`[-0.0925, -0.0131]`) in the single `m = 0` trial down to `0.0106` (`[-0.0801, -0.0386]`, `rd_6m = -0.0594`)—because nearly three times as many treatment initiations inform the contrast. Clustering on patient `id` widens `std.error` from the invalid `0.0100` row-independent value to `0.0106`, accounting for untreated individuals re-entering multiple consecutive monthly trials.
+
+### Exercise 10
+
+Replace the table output in that chunk with a rough horizontal point-and-interval plot comparing estimated 6-month mortality risk differences across four designs: `"Immortal-Time Ever-Treated"`, `"Unadjusted Single Trial (m = 0)"`, `"IP-Weighted Single Trial (m = 0)"`, and `"IP-Weighted Sequential Trials (m = 0..5)"`, with a dashed vertical line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-10
+#| echo: false
+learnr2::question(
+  "Replace the table output in that chunk with a rough horizontal point-and-interval plot comparing estimated 6-month mortality risk differences across four designs: \"Immortal-Time Ever-Treated\", \"Unadjusted Single Trial (m = 0)\", \"IP-Weighted Single Trial (m = 0)\", and \"IP-Weighted Sequential Trials (m = 0..5)\", with a dashed vertical line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-10-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of estimated 6-month mortality risk differences across four observational designs, with a dashed vertical line at 0. Immortal-Time Ever-Treated sits far left near -0.17, Unadjusted Single Trial sits positive near +0.03, and both IP-Weighted Single Trial and IP-Weighted Sequential Trials sit near -0.05 to -0.06 with Sequential Trials displaying a much narrower confidence interval."
+d_6m_base <- ehr_cohort |>
+  filter(k < 6L) |>
+  summarize(died_6m = max(event), a0 = a_k[k == 0L], ever_6m = max(a_k), l0 = first(l0), s0 = first(s0), .by = id)
+
+seq_trials <- map(0:5, function(m) {
+  elig <- ehr_cohort |>
+    filter(k == m, ever_a_prev == 0L, tox_k == 0L) |>
+    select(id, l_base = l_k, init = a_k)
+  ehr_cohort |>
+    filter(k >= m, k < m + 6L) |>
+    inner_join(elig, by = "id") |>
+    summarize(died_6m = max(event), .by = c(id, l0, s0, l_base, init)) |>
+    mutate(trial_m = m)
+}) |>
+  list_rbind() |>
+  arrange(id, trial_m)
+
+p_num_seq <- predict(glm(init ~ factor(trial_m), family = binomial(), data = seq_trials), type = "response")
+p_den_seq <- predict(glm(init ~ factor(trial_m) + l_base + l0 + s0, family = binomial(), data = seq_trials), type = "response")
+seq_trials <- seq_trials |>
+  mutate(sw_init = if_else(init == 1L, p_num_seq / p_den_seq, (1 - p_num_seq) / (1 - p_den_seq)))
+
+m0_dat <- filter(seq_trials, trial_m == 0L)
+
+comp_6m <- bind_rows(
+  tidy(geeglm(died_6m ~ ever_6m + l0 + s0, data = d_6m_base, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "ever_6m") |> mutate(design = "Immortal-Time Ever-Treated"),
+  tidy(geeglm(died_6m ~ a0, data = d_6m_base, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "a0") |> mutate(design = "Unadjusted Single Trial (m = 0)"),
+  tidy(geeglm(died_6m ~ init, data = m0_dat, weights = sw_init, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "init") |> mutate(design = "IP-Weighted Single Trial (m = 0)"),
+  tidy(geeglm(died_6m ~ init + factor(trial_m), data = seq_trials, weights = sw_init, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "init") |> mutate(design = "IP-Weighted Sequential Trials (m = 0..5)")
+)
+
+ggplot(comp_6m, aes(x = estimate, y = design)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.2) +
+  geom_point(size = 2.5)
+```
+
+###
+
+Misaligning time zero (`Immortal-Time Ever-Treated`) distorts the 6-month risk difference nearly threefold (`-16.8` vs `-5.9` percentage points), an error far larger than ordinary baseline confounding (`+3.4` percentage points) and unaffected by covariate adjustment.
+
+### Exercise 11
+
+Polish that four-design comparison into a publication-ready forest plot. Order the y-axis from flawed designs at the top to aligned sequential emulation at the bottom, color biased versus target-trial-aligned specifications distinctly, format the x-axis with percentage-point labels (`label_percent(accuracy = 1)`), apply a minimal theme with a top legend, and add a declarative title, takeaway subtitle citing exact `-16.8%`, `+3.4%`, `-5.3%`, and `-5.9%` estimates, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-11
+#| echo: false
+learnr2::question(
+  "Polish that four-design comparison into a publication-ready forest plot. Order the y-axis from flawed designs at the top to aligned sequential emulation at the bottom, color biased versus target-trial-aligned specifications distinctly, format the x-axis with percentage-point labels, apply a minimal theme with a top legend, and add a declarative title, takeaway subtitle citing exact -16.8%, +3.4%, -5.3%, and -5.9% estimates, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-11-answer
+#| echo: true
+#| fig-alt: "Horizontal forest plot of 6-month mortality risk differences and 95% confidence intervals across four designs. Biased designs in red show +3.4% [-1.2%, +8.0%] for Unadjusted Single Trial and -16.8% [-20.1%, -13.5%] for Immortal-Time Ever-Treated, whereas aligned target-trial emulations in blue show -5.3% [-9.2%, -1.3%] for Single Trial (m = 0) and -5.9% [-8.0%, -3.9%] for Sequential Trials (m = 0..5)."
+d_6m_base <- ehr_cohort |>
+  filter(k < 6L) |>
+  summarize(died_6m = max(event), a0 = a_k[k == 0L], ever_6m = max(a_k), l0 = first(l0), s0 = first(s0), .by = id)
+
+seq_trials <- map(0:5, function(m) {
+  elig <- ehr_cohort |>
+    filter(k == m, ever_a_prev == 0L, tox_k == 0L) |>
+    select(id, l_base = l_k, init = a_k)
+  ehr_cohort |>
+    filter(k >= m, k < m + 6L) |>
+    inner_join(elig, by = "id") |>
+    summarize(died_6m = max(event), .by = c(id, l0, s0, l_base, init)) |>
+    mutate(trial_m = m)
+}) |>
+  list_rbind() |>
+  arrange(id, trial_m)
+
+p_num_seq <- predict(glm(init ~ factor(trial_m), family = binomial(), data = seq_trials), type = "response")
+p_den_seq <- predict(glm(init ~ factor(trial_m) + l_base + l0 + s0, family = binomial(), data = seq_trials), type = "response")
+seq_trials <- seq_trials |>
+  mutate(sw_init = if_else(init == 1L, p_num_seq / p_den_seq, (1 - p_num_seq) / (1 - p_den_seq)))
+
+m0_dat <- filter(seq_trials, trial_m == 0L)
+
+design_levels <- c(
+  "IP-Weighted Sequential Trials (m = 0..5)",
+  "IP-Weighted Single Trial (m = 0)",
+  "Unadjusted Single Trial (m = 0)",
+  "Immortal-Time Ever-Treated"
+)
+
+comp_6m <- bind_rows(
+  tidy(geeglm(died_6m ~ ever_6m + l0 + s0, data = d_6m_base, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "ever_6m") |> mutate(design = "Immortal-Time Ever-Treated", validity = "Flawed Specification"),
+  tidy(geeglm(died_6m ~ a0, data = d_6m_base, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "a0") |> mutate(design = "Unadjusted Single Trial (m = 0)", validity = "Flawed Specification"),
+  tidy(geeglm(died_6m ~ init, data = m0_dat, weights = sw_init, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "init") |> mutate(design = "IP-Weighted Single Trial (m = 0)", validity = "Aligned Target-Trial Emulation"),
+  tidy(geeglm(died_6m ~ init + factor(trial_m), data = seq_trials, weights = sw_init, id = id, corstr = "independence"), conf.int = TRUE) |>
+    filter(term == "init") |> mutate(design = "IP-Weighted Sequential Trials (m = 0..5)", validity = "Aligned Target-Trial Emulation")
+) |>
+  mutate(design = factor(design, levels = design_levels))
+
+ggplot(comp_6m, aes(x = estimate, y = design, color = validity)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray45") +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.22, linewidth = 0.85) +
+  geom_point(size = 2.8) +
+  scale_x_continuous(labels = label_percent(accuracy = 1)) +
+  scale_color_manual(
+    values = c(
+      "Aligned Target-Trial Emulation" = "#2b6cb0",
+      "Flawed Specification" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Estimated 6-Month Mortality Risk Difference Across Observational Designs",
+    subtitle = "Immortal time (-16.8%) exaggerates benefit and confounding flips sign (+3.4%),\nwhile sequential trials (-5.9%) halve SE relative to a single baseline trial (-5.3%)",
+    x = "6-Month Mortality Risk Difference (Initiation Minus Non-Initiation)",
+    y = NULL,
+    color = NULL,
+    caption = "Source: Simulated EHR cohort (n = 2,000 patients, 7,152 stacked person-trials; patient-clustered sandwich CIs)"
+  )
+```
+
+###
+
+Synchronizing eligibility, treatment initiation, and follow-up time zero removes immortal-time distortion, and pooling sequential nested trials sharpens precision without sacrificing design validity.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Align target trial time zero and pool sequential nested trials
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: protocol-alignment-estimands-and-time-zero-biases-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Align target trial time zero and pool sequential nested trials In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+target-trial-emulation $ git log --oneline -3
+8f2a9c4 (HEAD -> main, origin/main) Align target trial time zero and pool sequential nested trials
+4e11b7d Initial commit
+```
+
+###
+
+Initiator comparisons answer what happens when treatment begins at time zero, yet patients in routine care rarely initiate on the exact calendar day of eligibility and may discontinue later. Evaluating sustained strategies that include a realistic initiation grace period requires cloning, artificial censoring, and time-varying inverse probability weighting.
+
+## Grace-period strategies with clone-censor-weight
+
+In clinical practice, administrative approvals and laboratory workups take weeks, so realistic target trials define a **grace period**—here, `3` months (`k = 0, 1, 2`)—during which initiating therapy counts as immediate adherence. Because a patient who has not yet initiated at `k = 0` or `k = 1` is simultaneously compatible with `"Never initiate (g0)"` and `"Initiate within 3 months and continue unless toxicity arises (g1)"`, we create two clones per patient at time zero, censor each clone at the month its observed treatment departs from its assigned strategy, and reweight uncensored person-months by inverse probability of artificial censoring weights.
+
+### Exercise 1
+
+Start a new working chunk in `analysis.qmd` that defines `build_clones(df)` to construct `clones <- build_clones(ehr_cohort)`:
+1. Arm `"g0"` sets `c_art = as.integer(a_k == 1L)` and drops rows strictly after the first month with `c_art == 1L`.
+2. Arm `"g1"` sets `c_art = 0L` whenever `tox_k == 1L` (because stopping for clinical toxicity complies with the dynamic protocol), `c_art = 1L` if `ever_a_prev == 1L & a_k == 0L` (non-medical discontinuation), `c_art = 1L` if `k == 2L & ever_a_prev == 0L & a_k == 0L` (failing to initiate by the end of the 3-month grace window), and `0L` otherwise, dropping rows after the first `c_art == 1L`.
+
+Summarize by `arm`: `clones_k0` (`sum(k == 0L)`), `total_person_months`, `uncensored_months` (`sum(c_art == 0L)`), `censor_events` (`sum(c_art == 1L)`), and `mean_l0_k0` (`mean(l0[k == 0L])` rounded to `3` decimals). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-1
+#| echo: false
+learnr2::question(
+  "Start a new working chunk in analysis.qmd that defines build_clones(df) to construct clones <- build_clones(ehr_cohort) for arms \"g0\" and \"g1\", dropping person-months strictly after each clone's first artificial censoring event c_art == 1L. Summarize by arm: clones_k0, total_person_months, uncensored_months, censor_events, and mean_l0_k0 (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-1-answer
+#| echo: true
+build_clones <- function(df) {
+  c_g0 <- df |>
+    mutate(arm = "g0", c_art = as.integer(a_k == 1L)) |>
+    mutate(dropped = lag(cumsum(c_art), default = 0L) > 0L, .by = id) |>
+    filter(!dropped) |>
+    select(-dropped)
+
+  c_g1 <- df |>
+    mutate(
+      arm = "g1",
+      c_art = case_when(
+        tox_k == 1L ~ 0L,
+        ever_a_prev == 1L & a_k == 0L ~ 1L,
+        k == 2L & ever_a_prev == 0L & a_k == 0L ~ 1L,
+        TRUE ~ 0L
+      )
+    ) |>
+    mutate(dropped = lag(cumsum(c_art), default = 0L) > 0L, .by = id) |>
+    filter(!dropped) |>
+    select(-dropped)
+
+  bind_rows(c_g0, c_g1)
+}
+
+clones <- build_clones(ehr_cohort)
+
+clones |>
+  summarize(
+    clones_k0 = sum(k == 0L),
+    total_person_months = n(),
+    uncensored_months = sum(c_art == 0L),
+    censor_events = sum(c_art == 1L),
+    mean_l0_k0 = round(mean(l0[k == 0L]), 3),
+    .by = arm
+  )
+```
+
+###
+
+Cloning places all `2,000` eligible patients into both `g0` and `g1` at `k = 0`, guaranteeing exact baseline balance (`mean_l0_k0 = -0.014` in both arms). Because every individual belongs to both arms at baseline, an intention-to-treat contrast of cloned baseline groups would compare identical outcome sets, meaning grace-period cloning inherently targets a per-protocol contrast (`9,672` uncensored person-months in `g0` and `8,525` in `g1`).
+
+### Exercise 2
+
+Verify how cloning handles early deaths during the waiting window (`k = 0` and `k = 1`) before a patient initiates therapy. Replace the summary at the bottom of that chunk to filter `clones` to `k %in% 0:1` and `c_art == 0L`, printing `person_months`, `deaths_uninitiated` (`event == 1L & ever_a == 0L`), `deaths_initiated` (`event == 1L & ever_a == 1L`), and `total_deaths` grouped by `arm` and `k`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-2
+#| echo: false
+learnr2::question(
+  "Verify how cloning handles early deaths during the waiting window (k = 0 and k = 1) before a patient initiates therapy. Filter clones to k %in% 0:1 and c_art == 0L, printing person_months, deaths_uninitiated, deaths_initiated, and total_deaths grouped by arm and k. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-2-answer
+#| echo: true
+clones |>
+  filter(k %in% 0:1, c_art == 0L) |>
+  summarize(
+    person_months = n(),
+    deaths_uninitiated = sum(event == 1L & ever_a == 0L),
+    deaths_initiated = sum(event == 1L & ever_a == 1L),
+    total_deaths = sum(event == 1L),
+    .by = c(arm, k)
+  )
+```
+
+###
+
+Exactly `53` uninitiated deaths in Month `0` (`k = 0`) and `49` uninitiated deaths in Month `1` (`k = 1`) appear in **both** `g0` and `g1`. Double-allocating events that occur while a patient's history remains compatible with both strategies prevents the immortal-time mistake of assigning all pre-initiation waiting-period deaths exclusively to `g0`.
+
+### Exercise 3
+
+Trace when artificial censoring (`c_art == 1`) occurs across months `k = 0` to `5` in each cloned strategy. Replace the summary at the bottom of that chunk to filter `clones` to `k <= 5`, summarizing `at_risk = n()`, `censored = sum(c_art == 1L)`, and `censor_rate = round(mean(c_art), 3)` by `arm` and `k`, pivoted wider so `"g0"` and `"g1"` censoring rates appear side by side across `k = 0..5`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-3
+#| echo: false
+learnr2::question(
+  "Trace when artificial censoring (c_art == 1) occurs across months k = 0 to 5 in each cloned strategy. Filter clones to k <= 5, compute censor_rate = round(mean(c_art), 3) by arm and k, and pivot wider so g0 and g1 censoring rates appear side by side across k = 0..5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-3-answer
+#| echo: true
+clones |>
+  filter(k <= 5L) |>
+  summarize(censor_rate = round(mean(c_art), 3), .by = c(arm, k)) |>
+  pivot_wider(names_from = arm, values_from = censor_rate, names_prefix = "censor_") |>
+  arrange(k)
+```
+
+###
+
+In `g0`, clones are censored steadily starting at `k = 0` (`censor_g0 = 0.180`) whenever patients initiate treatment, whereas `g1` experiences `0.000` censoring at `k = 0` (every baseline decision complies with a 3-month grace window!), tiny discontinuation censoring at `k = 1` (`0.022`), and a sharp `0.578` censoring spike at the `k = 2` grace-period deadline when still-untreated toxicity-free clones fail to initiate.
+
+### Exercise 4
+
+Check whether artificial censoring is prognostic by comparing `person_months`, `mean_lk`, `mean_l0`, and `s0_share` (rounded to `3` decimal places) between uncensored (`c_art == 0`) and artificially censored (`c_art == 1`) person-months within each `arm`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-4
+#| echo: false
+learnr2::question(
+  "Check whether artificial censoring is prognostic by comparing person_months, mean_lk, mean_l0, and s0_share (rounded to 3 decimal places) between uncensored (c_art == 0) and artificially censored (c_art == 1) person-months within each arm. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-4-answer
+#| echo: true
+clones |>
+  summarize(
+    person_months = n(),
+    mean_lk = round(mean(l_k), 3),
+    mean_l0 = round(mean(l0), 3),
+    s0_share = round(mean(s0), 3),
+    .by = c(arm, c_art)
+  ) |>
+  arrange(arm, c_art)
+```
+
+###
+
+Artificial censoring is strongly informative in opposite directions across arms: in `g0`, sicker person-months initiate therapy (`mean_lk = +0.272` among censored vs `-0.425` among uncensored), selectively leaving healthier survivors in `g0`. In `g1`, healthier low-`l_k` clones fail to initiate by Month `2` or stop early (`mean_lk = -0.446` censored vs `-0.368` uncensored), leaving higher-risk patients inside `g1`.
+
+### Exercise 5
+
+Keep `build_clones()` and `clones <- build_clones(ehr_cohort)` silent in that chunk, and start a new working chunk below it that defines `weight_clones(cl)` to compute arm-specific unstabilized (`w_ipcw = cumprod(1 / p_den)`) and month-stabilized (`sw_ipcw = cumprod(p_num / p_den)`, where `p_num = mean(1L - c_art)` within each arm-month `k`) adherence weights:
+1. In `g0`, set `p_den = 1` when `tox_k == 1L` (since initiation is impossible under toxicity) and otherwise fit `I(1L - c_art) ~ factor(k) + l_k + l0 + s0`.
+2. In `g1`, set `p_den = 1` when `tox_k == 1L` or `k < 2L & ever_a_prev == 0L`, fit `I(1L - c_art) ~ l_k + l0 + s0` at the grace deadline (`k == 2L & ever_a_prev == 0L & tox_k == 0L`), and fit `I(1L - c_art) ~ factor(k) + l_k + l0 + s0` for post-initiation continuation (`ever_a_prev == 1L & tox_k == 0L`).
+
+Keep uncensored rows (`c_art == 0L`) as `unc_clones <- weight_clones(clones)` and print `uncens_months`, `mean_sw`, `sd_sw`, `min_sw`, `max_sw`, `mean_unw`, and `max_unw` by `arm` rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-5
+#| echo: false
+learnr2::question(
+  "Keep build_clones() and clones <- build_clones(ehr_cohort) silent, and start a new working chunk below it that defines weight_clones(cl) to compute arm-specific unstabilized (w_ipcw) and month-stabilized (sw_ipcw) IPCW weights, storing uncensored rows as unc_clones <- weight_clones(clones). Print uncens_months, mean_sw, sd_sw, min_sw, max_sw, mean_unw, and max_unw by arm rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-5-answer
+#| echo: true
+weight_clones <- function(cl) {
+  g0 <- cl |> filter(arm == "g0") |> arrange(id, k)
+  sub0 <- g0$tox_k == 0L
+  p0 <- rep(1, nrow(g0))
+  p0[sub0] <- predict(
+    glm(I(1L - c_art) ~ factor(k) + l_k + l0 + s0, family = binomial(), data = g0[sub0, ]),
+    type = "response"
+  )
+  g0 <- g0 |>
+    mutate(p_den = p0) |>
+    mutate(p_num = mean(1L - c_art), .by = k) |>
+    mutate(w_ipcw = cumprod(1 / p_den), sw_ipcw = cumprod(p_num / p_den), .by = id)
+
+  g1 <- cl |> filter(arm == "g1") |> arrange(id, k)
+  sub1_g <- g1$k == 2L & g1$ever_a_prev == 0L & g1$tox_k == 0L
+  sub1_c <- g1$ever_a_prev == 1L & g1$tox_k == 0L
+  p1 <- rep(1, nrow(g1))
+  p1[sub1_g] <- predict(
+    glm(I(1L - c_art) ~ l_k + l0 + s0, family = binomial(), data = g1[sub1_g, ]),
+    type = "response"
+  )
+  p1[sub1_c] <- predict(
+    glm(I(1L - c_art) ~ factor(k) + l_k + l0 + s0, family = binomial(), data = g1[sub1_c, ]),
+    type = "response"
+  )
+  g1 <- g1 |>
+    mutate(p_den = p1) |>
+    mutate(p_num = mean(1L - c_art), .by = k) |>
+    mutate(w_ipcw = cumprod(1 / p_den), sw_ipcw = cumprod(p_num / p_den), .by = id)
+
+  bind_rows(g0, g1) |> filter(c_art == 0L)
+}
+
+unc_clones <- weight_clones(clones)
+
+unc_clones |>
+  summarize(
+    uncens_months = n(),
+    mean_sw = mean(sw_ipcw),
+    sd_sw = sd(sw_ipcw),
+    min_sw = min(sw_ipcw),
+    max_sw = max(sw_ipcw),
+    mean_unw = mean(w_ipcw),
+    max_unw = max(w_ipcw),
+    .by = arm
+  ) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Assigning `p_den = 1` during person-months where adherence is deterministic (`tox_k == 1` or `k < 2` while uninitiated in `g1`) mirrors the true structural rule and avoids extrapolating logistic models into structural-one regions. Month-level stabilization keeps `mean_sw` centered near `1` (`0.959` in `g0`, `1.047` in `g1`) and tames maximum weights from `32.622` and `65.652` down to `9.956` and `14.887`.
+
+### Exercise 6
+
+Compare nonparametric discrete-time product-limit 12-month cumulative mortality $1 - \prod_{k=0}^{11}(1 - \hat{h}_k)$ across `g0` and `g1` under three weightings of `unc_clones`: unweighted `risk_naive`, unstabilized IPCW `risk_unstab`, and month-stabilized IPCW `risk_stab`, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-6
+#| echo: false
+learnr2::question(
+  "Compare nonparametric discrete-time product-limit 12-month cumulative mortality across g0 and g1 under unweighted risk_naive, unstabilized IPCW risk_unstab, and month-stabilized IPCW risk_stab, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-6-answer
+#| echo: true
+unc_clones |>
+  summarize(
+    h_naive = mean(event),
+    h_unstab = weighted.mean(event, w_ipcw),
+    h_stab = weighted.mean(event, sw_ipcw),
+    .by = c(arm, k)
+  ) |>
+  arrange(arm, k) |>
+  mutate(
+    month = k + 1L,
+    risk_naive = 1 - cumprod(1 - h_naive),
+    risk_unstab = 1 - cumprod(1 - h_unstab),
+    risk_stab = 1 - cumprod(1 - h_stab),
+    .by = arm
+  ) |>
+  filter(month == 12L) |>
+  select(arm, risk_naive, risk_unstab, risk_stab) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Unweighted on-protocol clones make the protective grace strategy look slightly harmful (`0.341` in `g1` vs `0.330` in `g0`) because sicker patients preferentially initiate and stay in `g1` while getting censored out of `g0`. Time-varying IPCW corrects that selection bias completely—yielding `0.364` in `g0` versus `0.223` in `g1` (`-14.1` percentage points, matching the `-14.5`-point population truth)—and stabilized weights match unstabilized product-limit hazards identically (`0.364` and `0.223`) because `p_num` is constant within each `(arm, k)` cell.
+
+### Exercise 7
+
+Smooth those monthly hazards with an IPCW pooled logistic marginal structural model `glm(event ~ arm * poly(k, 2), family = quasibinomial(), data = unc_clones, weights = sw_ipcw)` and print predicted monthly hazards `h_plr` and cumulative risks `risk_plr` at `month = 3, 6, 9, 12` for `g0` and `g1`, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-7
+#| echo: false
+learnr2::question(
+  "Fit an IPCW pooled logistic marginal structural model glm(event ~ arm * poly(k, 2), family = quasibinomial(), data = unc_clones, weights = sw_ipcw) and print predicted monthly hazards h_plr and cumulative risks risk_plr at month = 3, 6, 9, 12 for g0 and g1, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-7-answer
+#| echo: true
+plr_fit <- glm(
+  event ~ arm * poly(k, 2),
+  family = quasibinomial(),
+  data = unc_clones,
+  weights = sw_ipcw
+)
+
+expand_grid(arm = c("g0", "g1"), k = 0:11) |>
+  mutate(h_plr = predict(plr_fit, newdata = pick(everything()), type = "response")) |>
+  mutate(month = k + 1L, risk_plr = 1 - cumprod(1 - h_plr), .by = arm) |>
+  filter(month %in% c(3L, 6L, 9L, 12L)) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Cumulative mortality under `g0` and `g1` is nearly identical at the end of the 3-month grace period (`0.110` vs `0.107` at `month = 3`), because many `g1` clones have only just initiated and fragile initiators experience their transient first-dose hazard early. Afterward, monthly hazard in `g1` falls from `0.030` (`k = 2`) to `0.010` (`k = 11`), opening a wide survival advantage by Month `12` (`0.221` vs `0.365`).
+
+### Exercise 8
+
+Show what goes wrong when an "on-treatment" analysis forgets that `g1` is a **dynamic** strategy and mistakenly censors patients who stop therapy due to clinical toxicity (`tox_k == 1 & a_k == 0`). Replace the bottom summary in that chunk to build `c_g1_bad` without the `tox_k == 1L ~ 0L` exemption, compute its unweighted and truncated-IPCW (`pmax(pb, 0.02)`) 12-month risks alongside dynamic `g1`'s `0.223` risk, and print the three-row comparison rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-8
+#| echo: false
+learnr2::question(
+  "Show what goes wrong when an on-treatment analysis mistakenly censors patients who stop therapy due to clinical toxicity (tox_k == 1 & a_k == 0). Build c_g1_bad without the tox_k == 1L ~ 0L exemption, compute its unweighted and truncated-IPCW (pmax(pb, 0.02)) 12-month risks alongside dynamic g1, and print the three-row comparison rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-8-answer
+#| echo: true
+c_g1_bad <- ehr_cohort |>
+  mutate(
+    c_art = case_when(
+      ever_a_prev == 1L & a_k == 0L ~ 1L,
+      k == 2L & ever_a_prev == 0L & a_k == 0L ~ 1L,
+      TRUE ~ 0L
+    )
+  ) |>
+  mutate(dropped = lag(cumsum(c_art), default = 0L) > 0L, .by = id) |>
+  filter(!dropped) |>
+  arrange(id, k)
+
+sub_bg <- c_g1_bad$k == 2L & c_g1_bad$ever_a_prev == 0L
+sub_bc <- c_g1_bad$ever_a_prev == 1L
+pb <- rep(1, nrow(c_g1_bad))
+pb[sub_bg] <- predict(glm(I(1L - c_art) ~ l_k + l0 + s0 + tox_k, family = binomial(), data = c_g1_bad[sub_bg, ]), type = "response")
+pb[sub_bc] <- predict(glm(I(1L - c_art) ~ factor(k) + l_k + l0 + s0, family = binomial(), data = c_g1_bad[sub_bc, ]), type = "response")
+
+c_g1_bad <- c_g1_bad |>
+  mutate(p_den = pmax(pb, 0.02)) |>
+  mutate(p_num = mean(1L - c_art), .by = k) |>
+  mutate(sw = cumprod(p_num / p_den), .by = id) |>
+  filter(c_art == 0L)
+
+tibble(
+  specification = c(
+    "Dynamic g1 (toxicity stop = protocol-compliant)",
+    "Mistaken static g1: unweighted on-treatment",
+    "Mistaken static g1: IPCW (positivity violated)"
+  ),
+  risk_12m = c(
+    unc_clones |> filter(arm == "g1") |> summarize(h = weighted.mean(event, sw_ipcw), .by = k) |>
+      arrange(k) |> summarize(r = 1 - prod(1 - h)) |> pull(r),
+    c_g1_bad |> summarize(h = mean(event), .by = k) |> arrange(k) |> summarize(r = 1 - prod(1 - h)) |> pull(r),
+    c_g1_bad |> summarize(h = weighted.mean(event, sw), .by = k) |> arrange(k) |> summarize(r = 1 - prod(1 - h)) |> pull(r)
+  )
+) |>
+  mutate(risk_12m = round(risk_12m, 3))
+```
+
+###
+
+Censoring patients as soon as clinical toxicity forces them off therapy selectively purges high-mortality `tox_k == 1` individuals (`+0.90` log-odds on death) from the risk set and artificially depresses estimated 12-month mortality from `0.223` down to `0.140`. Even IP weighting cannot rescue that specification because `Pr(A_k = 1 | tox_k = 1) = 0` violates positivity—confirming why medically indicated stopping must remain uncensored inside `g1`.
+
+### Exercise 9
+
+Because each patient contributes clones to both arms and IPCW weights are estimated from the sample, valid confidence intervals require **bootstrapping patients** (`1:2000`) and re-fitting the censoring models inside every replicate. Keep `weight_clones()` and `unc_clones` silent in the previous chunk, and add a new working chunk that runs a `200`-replicate `set.seed(1)` patient-level **boot** analysis (`b_out`) returning monthly risks `rk0[1:12]`, `rk1[1:12]`, `rk1[12] - rk0[12]`, and `rk1[12] / rk0[12]`, printing `estimate`, `boot_se`, `conf.low`, and `conf.high` for the four Month-12 estimands rounded to `3` decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-9
+#| echo: false
+learnr2::question(
+  "Add a new working chunk that runs a 200-replicate set.seed(1) patient-level boot() analysis (b_out) resampling patient IDs 1:2000 and re-fitting IPCW weights in each replicate, printing estimate, boot_se, conf.low, and conf.high for Never initiate (g0) 12-month risk, 3-month grace strategy (g1) 12-month risk, Risk difference (g1 - g0), and Risk ratio (g1 / g0) rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-9-answer
+#| echo: true
+g0_b <- clones |> filter(arm == "g0") |> arrange(id, k)
+g1_b <- clones |> filter(arm == "g1") |> arrange(id, k)
+idx0 <- split(seq_len(nrow(g0_b)), factor(g0_b$id, levels = 1:2000))
+idx1 <- split(seq_len(nrow(g1_b)), factor(g1_b$id, levels = 1:2000))
+len0_id <- lengths(idx0)
+len1_id <- lengths(idx1)
+X0_m <- model.matrix(~ factor(k) + l_k + l0 + s0, data = g0_b)
+X1g_m <- cbind(1, g1_b$l_k, g1_b$l0, g1_b$s0)
+X1c_m <- model.matrix(~ factor(k) + l_k + l0 + s0, data = g1_b)
+
+cumprod_by_len <- function(x, lens) {
+  lens <- lens[lens > 0L]
+  lp <- cumsum(log(x))
+  ends <- cumsum(lens)
+  prev <- c(0, lp[ends[-length(ends)]])
+  exp(lp - rep.int(prev, lens))
+}
+
+boot_ccw_curves <- function(ids_pool, boot_i) {
+  bids <- ids_pool[boot_i]
+  r0 <- unlist(idx0[bids], use.names = FALSE)
+  s0_ok <- g0_b$tox_k[r0] == 0L
+  y0 <- 1L - g0_b$c_art[r0]
+  p0 <- rep(1, length(r0))
+  p0[s0_ok] <- glm.fit(X0_m[r0[s0_ok], , drop = FALSE], y0[s0_ok], family = binomial())$fitted.values
+  k0 <- g0_b$k[r0]
+  p0_num <- (as.numeric(rowsum(y0, k0)) / tabulate(k0 + 1L, 12L))[k0 + 1L]
+  sw0 <- cumprod_by_len(p0_num / p0, len0_id[bids])
+  u0 <- y0 == 1L
+  h0 <- as.numeric(rowsum(sw0[u0] * g0_b$event[r0[u0]], k0[u0]) / rowsum(sw0[u0], k0[u0]))
+  rk0 <- 1 - cumprod(1 - h0)
+
+  r1 <- unlist(idx1[bids], use.names = FALSE)
+  k1 <- g1_b$k[r1]
+  tx1 <- g1_b$tox_k[r1]
+  ep1 <- g1_b$ever_a_prev[r1]
+  y1 <- 1L - g1_b$c_art[r1]
+  sg <- k1 == 2L & ep1 == 0L & tx1 == 0L
+  sc <- ep1 == 1L & tx1 == 0L
+  p1 <- rep(1, length(r1))
+  p1[sg] <- glm.fit(X1g_m[r1[sg], , drop = FALSE], y1[sg], family = binomial())$fitted.values
+  p1[sc] <- glm.fit(X1c_m[r1[sc], , drop = FALSE], y1[sc], family = binomial())$fitted.values
+  p1_num <- (as.numeric(rowsum(y1, k1)) / tabulate(k1 + 1L, 12L))[k1 + 1L]
+  sw1 <- cumprod_by_len(p1_num / p1, len1_id[bids])
+  u1 <- y1 == 1L
+  h1 <- as.numeric(rowsum(sw1[u1] * g1_b$event[r1[u1]], k1[u1]) / rowsum(sw1[u1], k1[u1]))
+  rk1 <- 1 - cumprod(1 - h1)
+
+  c(rk0, rk1, rk1[12] - rk0[12], rk1[12] / rk0[12])
+}
+
+set.seed(1)
+b_out <- boot(data = 1:2000, statistic = boot_ccw_curves, R = 200)
+
+tibble(
+  estimand = c(
+    "Never initiate (g0): 12-month risk",
+    "3-month grace strategy (g1): 12-month risk",
+    "Risk difference (g1 - g0)",
+    "Risk ratio (g1 / g0)"
+  ),
+  idx = c(12L, 24L, 25L, 26L)
+) |>
+  mutate(
+    estimate = b_out$t0[idx],
+    boot_se = apply(b_out$t[, idx], 2, sd),
+    conf.low = estimate - 1.96 * boot_se,
+    conf.high = estimate + 1.96 * boot_se,
+    across(where(is.double), ~ round(.x, 3))
+  ) |>
+  select(-idx)
+```
+
+###
+
+Clone-censor-weight estimates a 12-month mortality risk of `0.364` (`[0.323, 0.405]`) under `"Never initiate (g0)"` versus `0.223` (`[0.191, 0.255]`) under `"3-month grace strategy (g1)"`, yielding a risk difference of `-0.141` (`[-0.191, -0.091]`) and risk ratio of `0.613` (`[0.506, 0.720]`). Every `95%` patient-bootstrap interval cleanly covers the `50,000`-patient counterfactual target-trial truths (`0.385`, `0.240`, `-0.145`, and `0.623`).
+
+### Exercise 10
+
+Extract the full 12-month trajectory table `b_bands` (`month = 1..12` for `"Never Initiate (g0)"` and `"3-Month Grace Strategy (g1)"` with `est`, `se`, `low`, and `high`) from `b_out`, and print the `8` rows at `month %in% c(3, 6, 9, 12)` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-10
+#| echo: false
+learnr2::question(
+  "Extract the full 12-month trajectory table b_bands (month = 1..12 for \"Never Initiate (g0)\" and \"3-Month Grace Strategy (g1)\" with est, se, low, and high) from b_out, and print the 8 rows at month %in% c(3, 6, 9, 12) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-10-answer
+#| echo: true
+b_bands <- tibble(
+  month = rep(1:12, 2),
+  strategy = rep(c("Never Initiate (g0)", "3-Month Grace Strategy (g1)"), each = 12),
+  est = b_out$t0[1:24],
+  se = apply(b_out$t[, 1:24], 2, sd)
+) |>
+  mutate(
+    low = pmax(0, est - 1.96 * se),
+    high = pmin(1, est + 1.96 * se)
+  )
+
+b_bands |>
+  filter(month %in% c(3L, 6L, 9L, 12L)) |>
+  mutate(across(where(is.double), ~ round(.x, 3)))
+```
+
+###
+
+Through `month = 3`, `g1` (`0.124`, `[0.100, 0.147]`) sits slightly above `g0` (`0.113`, `[0.094, 0.131]`) because susceptible early initiators pay their acute first-dose risk during the grace period. By `month = 6` (`0.162` vs `0.204`) the cumulative curves cross decisively, widening to `0.196` versus `0.299` at `month = 9` and `0.223` versus `0.364` at `month = 12`.
+
+### Exercise 11
+
+Replace the `month %in% c(3, 6, 9, 12)` table display at the bottom of that chunk with a rough line-and-ribbon plot (`est` and `low`/`high` across `month = 1..12` colored by `strategy`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-11
+#| echo: false
+learnr2::question(
+  "Replace the table display at the bottom of that chunk with a rough line-and-ribbon plot (est and low/high across month = 1..12 colored by strategy). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-11-answer
+#| echo: true
+#| fig-alt: "Line chart with shaded 95% confidence ribbons showing cumulative mortality across months 1 to 12 for Never Initiate (g0) and 3-Month Grace Strategy (g1). The two curves overlap near 11% to 12% through Month 3 before diverging steadily to 36.4% for Never Initiate versus 22.3% for the 3-Month Grace Strategy at Month 12."
+b_bands <- tibble(
+  month = rep(1:12, 2),
+  strategy = rep(c("Never Initiate (g0)", "3-Month Grace Strategy (g1)"), each = 12),
+  est = b_out$t0[1:24],
+  se = apply(b_out$t[, 1:24], 2, sd)
+) |>
+  mutate(
+    low = pmax(0, est - 1.96 * se),
+    high = pmin(1, est + 1.96 * se)
+  )
+
+ggplot(b_bands, aes(x = month, y = est, color = strategy, fill = strategy)) +
+  geom_ribbon(aes(ymin = low, ymax = high), alpha = 0.2, color = NA) +
+  geom_line()
+```
+
+###
+
+Plotting the entire 12-month cumulative-risk curve instead of a single summary hazard ratio reveals the delayed crossing between Months `3` and `4`—explaining why prevalent-user studies that truncate early months overstate relative protection while short 2-month trials would miss sustained benefit.
+
+### Exercise 12
+
+Polish that clone-censor-weight trajectory chart into a publication-ready graphic. Add a vertical dotted marker at `month = 3` (end of the initiation grace window), set integer x-axis breaks `1:12`, format the y-axis with percentage labels (`label_percent(accuracy = 1)`), use distinct red (`g0`) and blue (`g1`) colors with a top legend and no legend title, apply `theme_minimal()`, and include a declarative title, takeaway subtitle citing exact `36.4%`, `22.3%`, and `-14.1` percentage-point Month-12 benchmarks, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-12
+#| echo: false
+learnr2::question(
+  "Polish that clone-censor-weight trajectory chart into a publication-ready graphic. Add a vertical dotted marker at month = 3, set integer x-axis breaks 1:12, format the y-axis with percentage labels, use distinct red and blue colors with a top legend, apply theme_minimal(), and include a declarative title, takeaway subtitle citing exact 36.4%, 22.3%, and -14.1 percentage-point Month-12 benchmarks, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: grace-period-strategies-with-clone-censor-weight-12-answer
+#| echo: true
+#| fig-alt: "Cumulative mortality trajectories and 95% patient-bootstrap confidence ribbons across Months 1 to 12 for Never Initiate (g0, red) versus 3-Month Grace Strategy (g1, blue), with a vertical dotted marker at Month 3. Curves overlap through the 3-month grace window (11.3% vs 12.4%) before separating to 36.4% versus 22.3% by Month 12, a -14.1 percentage-point reduction."
+b_bands <- tibble(
+  month = rep(1:12, 2),
+  strategy = rep(c("Never Initiate (g0)", "3-Month Grace Strategy (g1)"), each = 12),
+  est = b_out$t0[1:24],
+  se = apply(b_out$t[, 1:24], 2, sd)
+) |>
+  mutate(
+    low = pmax(0, est - 1.96 * se),
+    high = pmin(1, est + 1.96 * se)
+  )
+
+ggplot(b_bands, aes(x = month, y = est, color = strategy, fill = strategy)) +
+  geom_vline(xintercept = 3, linetype = "dotted", color = "gray40", linewidth = 0.7) +
+  geom_ribbon(aes(ymin = low, ymax = high), alpha = 0.18, color = NA) +
+  geom_line(linewidth = 0.95) +
+  geom_point(size = 1.8) +
+  scale_x_continuous(breaks = 1:12) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  scale_color_manual(
+    values = c(
+      "Never Initiate (g0)" = "#c53030",
+      "3-Month Grace Strategy (g1)" = "#2b6cb0"
+    )
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Never Initiate (g0)" = "#c53030",
+      "3-Month Grace Strategy (g1)" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "12-Month Cumulative Mortality Under Sustained Grace-Period Target Trial Emulation",
+    subtitle = "Curves overlap through the 3-month grace deadline (dotted line) before 3-Month Grace (22.3%)\nlowers Month-12 mortality by 14.1 percentage points vs Never Initiate (36.4%)",
+    x = "Follow-Up Month Since Eligibility Time Zero",
+    y = "Counterfactual Cumulative Mortality Risk",
+    color = NULL,
+    fill = NULL,
+    caption = "Source: Clone-censor-weight analysis of simulated EHR cohort (n = 2,000 patients, 200 patient-bootstrap replicates)"
+  )
+```
+
+###
+
+Target trial emulation and g-methods unify randomized and observational longitudinal research under a single workflow: define realistic dynamic strategies, align eligibility and follow-up at time zero, clone when baseline observations fit multiple strategies, and weight uncensored person-time for evolving prognostic factors.
+
+## Summary
+
+This tutorial covered Chapter 22: Target Trial Emulation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to specify the protocol of a pragmatic target trial, avoid immortal-time and prevalent-user biases by synchronizing eligibility, treatment assignment, and follow-up time zero, pool sequential nested target trials with patient-clustered variance, and evaluate sustained grace-period strategies via clone-censor-weight estimation.
+
+For foundational applications of target trial emulation and grace-period cloning, see Miguel A. Hernán and James M. Robins's `2016` *American Journal of Epidemiology* paper [*Using Big Data to Emulate a Target Trial When a Randomized Trial Is Not Available*](https://doi.org/10.1093/aje/kwv254) and Lauren E. Cain, James M. Robins, Emilie Lanoy, Roger Logan, Dominique Costagliola, and Miguel A. Hernán's `2010` *International Journal of Biostatistics* article [*When to Start Treatment? A Systematic Approach to the Comparison of Dynamic Regimes Using Observational Data*](https://doi.org/10.2202/1557-4679.1212).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/target-trial-emulation/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto analysis demonstrates how sequential nested target trials cut 6-month risk-difference standard errors nearly in half (`0.0202` to `0.0106`) while avoiding `-16.8%` immortal-time distortion, and how clone-censor-weight recovers the `-14.1` percentage-point 12-month survival benefit (`22.3%` vs `36.4%`) of a 3-month dynamic initiation grace period.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/target-trial-emulation/`.
+
+###
+
+The final tutorial, "Causal Mediation," extends explicit target-trial thinking to pathway decomposition by replacing untestable cross-world natural direct and indirect effects with separable treatment components that can be tested in future experiments.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "target-trial-emulation")
+```

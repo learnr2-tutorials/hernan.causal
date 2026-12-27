@@ -1,0 +1,1693 @@
+---
+title: "Treatment-Confounder Feedback"
+subtitle: "G-null tests, collider-stratification bias, mediated feedback, and the failure of traditional adjustment."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 20
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(broom)
+library(MatchIt)
+library(boot)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 20: Treatment-Confounder Feedback from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why sequential exchangeability alone does not salvage stratification, regression, or matching when earlier therapy alters future confounders, how Robins's g-null test verifies zero causal effects on longitudinal tables, and why conditioning on a post-treatment confounder or mismeasured prior exposure introduces collider bias.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `treatment-confounder`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Treatment-Confounder Feedback"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named treatment-confounder. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Treatment-Confounder Feedback\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Sequential exchangeability guarantees that observed longitudinal treatment and covariate histories contain enough information to identify causal effects of sustained regimens. Identifying an effect mathematically does not guarantee that standard conditioning estimators recover it without bias.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[broom](https://broom.tidymodels.org/)**, **[MatchIt](https://kosukeimai.github.io/MatchIt/)**, **[boot](https://cran.r-project.org/package=boot)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, broom, MatchIt, boot, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(broom)
+library(MatchIt)
+library(boot)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for structural population calculations and graphics, while **broom**, **MatchIt**, **boot**, and **scales** handle model tidying, exact covariate matching, bootstrap uncertainty, and readable axis labels. Because time-varying feedback traps depend on unmeasured common causes that real cohorts never record directly, controlled structural populations and patient-level simulations expose the exact algebra of the bias.
+
+## Treatment-confounder feedback under the sharp null
+
+Dynamic clinical care creates a reciprocal cycle: physicians prescribe therapy $A_k$ using evolving biomarkers $L_k$, and prior therapy $A_{k-1}$ alters the biomarker $L_k$ measured at the next visit. Unrolling discrete intervals $k = 0, 1$ turns that cycle into a directed acyclic graph ($A_0 \rightarrow L_1 \rightarrow A_1$) where we can verify sequential exchangeability, apply Robins's (`1986`) g-null test to a `32,000`-patient HIV trial under the sharp null, and trace why both unadjusted comparisons and $L_1$-stratified estimates miss the true causal effect of `0`.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that builds the `16`-cell structural population of `32,000` HIV patients over binary indicators $(U_1, A_0, L_1, A_1) \in \{0, 1\}^4$, where unmeasured severe immunosuppression $U_1$ and baseline antiretroviral assignment $A_0$ each occur independently with probability `0.5`, low month-1 CD4 count $L_1 = 1$ occurs with probability `0.5` for $(A_0 = 0, U_1 = 0)$, `1.0` for $(A_0 = 0, U_1 = 1)$, `1/6` for $(A_0 = 1, U_1 = 0)$, and `5/6` for $(A_0 = 1, U_1 = 1)$, month-1 treatment $A_1 = 1$ occurs with probability `0.4` when $L_1 = 0$ and `0.8` when $L_1 = 1$, and clinical health score is $Y = 84 - 48 U_1$. Collapse over the unmeasured $U_1$ to print all `8` observable $(A_0, L_1, A_1)$ cells with count `n`, hidden immunosuppression prevalence `prop_u1` (`3` decimals), and `mean_y` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that builds the 16-cell structural population of 32,000 HIV patients over binary indicators (U1, A0, L1, A1) in {0, 1}^4, where unmeasured severe immunosuppression U1 and baseline antiretroviral assignment A0 each occur independently with probability 0.5, low month-1 CD4 count L1 = 1 occurs with probability 0.5 for (A0 = 0, U1 = 0), 1.0 for (A0 = 0, U1 = 1), 1/6 for (A0 = 1, U1 = 0), and 5/6 for (A0 = 1, U1 = 1), month-1 treatment A1 = 1 occurs with probability 0.4 when L1 = 0 and 0.8 when L1 = 1, and clinical health score is Y = 84 - 48 * U1. Collapse over the unmeasured U1 to print all 8 observable (A0, L1, A1) cells with count n, hidden immunosuppression prevalence prop_u1 (3 decimals), and mean_y (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-1-answer
+#| echo: true
+expand_grid(u1 = c(0L, 1L), a0 = c(0L, 1L), l1 = c(0L, 1L), a1 = c(0L, 1L)) |>
+  mutate(
+    p_l1_1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    p_l1 = if_else(l1 == 1L, p_l1_1, 1 - p_l1_1),
+    p_a1 = if_else(a1 == 1L, if_else(l1 == 1L, 0.8, 0.4), if_else(l1 == 1L, 0.2, 0.6)),
+    cell_n = as.integer(round(32000 * 0.25 * p_l1 * p_a1)),
+    y = 84 - 48 * u1
+  ) |>
+  summarize(
+    n = sum(cell_n),
+    prop_u1 = round(weighted.mean(u1, cell_n), 3),
+    mean_y = round(weighted.mean(y, cell_n), 1),
+    .by = c(a0, l1, a1)
+  ) |>
+  arrange(a0, l1, a1) |>
+  print(n = 8)
+```
+
+###
+
+Collapsing over unmeasured immunosuppression $U_1$ reproduces the exact `8`-row frequency and outcome table from Section 20.2 (`n` from `1,600` to `9,600` and `mean_y` equal to `84`, `52`, `76`, and `44`). Because $Y = 84 - 48 U_1$ contains no $A_0$, $L_1$, or $A_1$ terms, neither drug dose alters any patient's health score, yet discrete-time indexing ($A_0 \rightarrow L_1 \rightarrow A_1$) captures the clinical feedback cycle on an acyclic graph.
+
+### Exercise 2
+
+Check how baseline treatment $A_0$ shifts the downstream confounder $L_1$ and month-1 prescribing $A_1$ without altering $U_1$ or $Y$. Replace the code in that chunk to summarize by baseline arm `a0` (`0` vs `1`) the arm size `n`, hidden immunosuppression share `prop_u1`, low-CD4 prevalence `prop_l1`, month-1 treatment prevalence `prop_a1` (all `3` decimals), and `mean_y` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-2
+#| echo: false
+learnr2::question(
+  "Check how baseline treatment A0 shifts the downstream confounder L1 and month-1 prescribing A1 without altering U1 or Y. Replace the code in that chunk to summarize by baseline arm a0 (0 vs 1) the arm size n, hidden immunosuppression share prop_u1, low-CD4 prevalence prop_l1, month-1 treatment prevalence prop_a1 (all 3 decimals), and mean_y (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-2-answer
+#| echo: true
+expand_grid(u1 = c(0L, 1L), a0 = c(0L, 1L), l1 = c(0L, 1L), a1 = c(0L, 1L)) |>
+  mutate(
+    p_l1_1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    p_l1 = if_else(l1 == 1L, p_l1_1, 1 - p_l1_1),
+    p_a1 = if_else(a1 == 1L, if_else(l1 == 1L, 0.8, 0.4), if_else(l1 == 1L, 0.2, 0.6)),
+    cell_n = as.integer(round(32000 * 0.25 * p_l1 * p_a1)),
+    y = 84 - 48 * u1
+  ) |>
+  summarize(
+    n = sum(cell_n),
+    prop_u1 = round(weighted.mean(u1, cell_n), 3),
+    prop_l1 = round(weighted.mean(l1, cell_n), 3),
+    prop_a1 = round(weighted.mean(a1, cell_n), 3),
+    mean_y = round(weighted.mean(y, cell_n), 1),
+    .by = a0
+  )
+```
+
+###
+
+Baseline therapy $A_0 = 1$ cuts the prevalence of low month-1 CD4 counts (`prop_l1`) by `25` percentage points from `0.75` to `0.50`, which in turn lowers month-1 prescription uptake (`prop_a1`) from `0.70` to `0.60`. Time-varying confounding without feedback lacks that $A_0 \rightarrow L_1$ arrow and leaves `prop_l1` identical across baseline arms, whereas here $A_0$ actively reshapes the confounder for $A_1$ while marginal `mean_y` stays at `60` in both arms.
+
+### Exercise 3
+
+Work directly from the `8` observable trial cells (`a0`, `l1`, `a1`, `n`, `mean_y`) that an investigator actually sees when $U_1$ is unmeasured. Replace the code in that chunk to store those `8` observable rows and summarize within each of the `4` history strata `(a0, l1)` the stratum size `n_total`, untreated month-1 count `n_a1_0`, treated month-1 count `n_a1_1`, treatment probability `prop_a1` (`2` decimals), and `mean_y` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-3
+#| echo: false
+learnr2::question(
+  "Work directly from the 8 observable trial cells (a0, l1, a1, n, mean_y) that an investigator actually sees when U1 is unmeasured. Replace the code in that chunk to store those 8 observable rows and summarize within each of the 4 history strata (a0, l1) the stratum size n_total, untreated month-1 count n_a1_0, treated month-1 count n_a1_1, treatment probability prop_a1 (2 decimals), and mean_y (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-3-answer
+#| echo: true
+tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+) |>
+  summarize(
+    n_total = sum(n),
+    n_a1_0 = sum(n[a1 == 0L]),
+    n_a1_1 = sum(n[a1 == 1L]),
+    prop_a1 = round(sum(n[a1 == 1L]) / sum(n), 2),
+    mean_y = round(weighted.mean(mean_y, n), 1),
+    .by = c(a0, l1)
+  )
+```
+
+###
+
+Every history cell `(a0, l1)` has strictly positive counts in both month-1 arms (`1,600` to `9,600` patients), confirming strict positivity across all four static regimens. Month-1 prescribing probability `prop_a1` equals `0.40` whenever `l1 == 0` and `0.80` whenever `l1 == 1` regardless of `a0`, matching a sequentially randomized protocol where doctors assign $A_1$ using $L_1$ alone.
+
+### Exercise 4
+
+Perform the month-1 component of Robins's (`1986`) g-null test ($Y \perp\!\!\!\perp A_1 \mid A_0, L_1$). Replace the code in that chunk to summarize within each `(a0, l1)` stratum the total count `n`, mean outcome under month-1 non-treatment `mean_y_a1_0`, mean outcome under month-1 treatment `mean_y_a1_1`, and their contrast `effect_a1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-4
+#| echo: false
+learnr2::question(
+  "Perform the month-1 component of Robins's (1986) g-null test (Y independent of A1 given A0, L1). Replace the code in that chunk to summarize within each (a0, l1) stratum the total count n, mean outcome under month-1 non-treatment mean_y_a1_0, mean outcome under month-1 treatment mean_y_a1_1, and their contrast effect_a1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-4-answer
+#| echo: true
+tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+) |>
+  summarize(
+    n = sum(n),
+    mean_y_a1_0 = mean_y[a1 == 0L],
+    mean_y_a1_1 = mean_y[a1 == 1L],
+    effect_a1 = mean_y[a1 == 1L] - mean_y[a1 == 0L],
+    .by = c(a0, l1)
+  )
+```
+
+###
+
+Across all four `(a0, l1)` strata (`84` vs `84`, `52` vs `52`, `76` vs `76`, and `44` vs `44`), `effect_a1` equals `0` exactly. Because $A_1$ is conditionally randomized given $L_1$, these zero associational contrasts prove that month-1 therapy has zero average causal effect inside every history subgroup.
+
+### Exercise 5
+
+Complete the g-null verification by computing the exact g-formula counterfactual mean $E[Y^{a_0, a_1}] = \sum_{l_1} E[Y \mid A_0 = a_0, L_1 = l_1, A_1 = a_1] \Pr[L_1 = l_1 \mid A_0 = a_0]$ for all four static regimens `(0,0)`, `(0,1)`, `(1,0)`, and `(1,1)` along with each regimen's difference `diff_vs_never` relative to `(0,0)`. Replace the code in that chunk to print `regimen`, `a0`, `a1`, `g_formula_mean`, and `diff_vs_never`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-5
+#| echo: false
+learnr2::question(
+  "Complete the g-null verification by computing the exact g-formula counterfactual mean E[Y^(a0, a1)] = sum over l1 of E[Y | A0 = a0, L1 = l1, A1 = a1] * Pr[L1 = l1 | A0 = a0] for all four static regimens (0,0), (0,1), (1,0), and (1,1) along with each regimen's difference diff_vs_never relative to (0,0). Replace the code in that chunk to print regimen, a0, a1, g_formula_mean, and diff_vs_never. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-5-answer
+#| echo: true
+tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+) |>
+  mutate(p_l1_given_a0 = ave(n, a0, l1, FUN = sum) / ave(n, a0, FUN = sum)) |>
+  summarize(
+    g_formula_mean = round(sum(mean_y * p_l1_given_a0), 1),
+    .by = c(a0, a1)
+  ) |>
+  mutate(
+    regimen = c("Never (0,0)", "Month 1 only (0,1)", "Month 0 only (1,0)", "Always (1,1)"),
+    diff_vs_never = g_formula_mean - g_formula_mean[a0 == 0L & a1 == 0L]
+  ) |>
+  select(regimen, a0, a1, g_formula_mean, diff_vs_never)
+```
+
+###
+
+Weighting each `(a0, l1, a1)` cell mean by its arm-specific confounder distribution (`0.25 * 84 + 0.75 * 52 = 60` when `a0 == 0` and `0.50 * 76 + 0.50 * 44 = 60` when `a0 == 1`) yields `g_formula_mean = 60` and `diff_vs_never = 0` for all four regimens. Robins's g-null theorem guarantees that whenever $Y \perp\!\!\!\perp A_0$ and $Y \perp\!\!\!\perp A_1 \mid A_0, L_1$ hold under sequential exchangeability, every joint regimen $g$ shares the exact observed population mean `60`.
+
+### Exercise 6
+
+Test what happens when an analyst ignores $L_1$ and compares observed patient outcomes directly across the four `(a0, a1)` regimens. Replace the code in that chunk to summarize `n`, low-CD4 share `prop_l1` (`3` decimals), observed mean health `obs_mean_y` (`1` decimal), and the crude contrast `unadj_diff` relative to `"Never (0,0)"` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-6
+#| echo: false
+learnr2::question(
+  "Test what happens when an analyst ignores L1 and compares observed patient outcomes directly across the four (a0, a1) regimens. Replace the code in that chunk to summarize n, low-CD4 share prop_l1 (3 decimals), observed mean health obs_mean_y (1 decimal), and the crude contrast unadj_diff relative to \"Never (0,0)\" (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-6-answer
+#| echo: true
+tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+) |>
+  summarize(
+    prop_l1 = round(weighted.mean(l1, n), 3),
+    obs_mean_y = round(weighted.mean(mean_y, n), 1),
+    n = sum(n),
+    .by = c(a0, a1)
+  ) |>
+  mutate(
+    regimen = c("Never (0,0)", "Month 1 only (0,1)", "Month 0 only (1,0)", "Always (1,1)"),
+    unadj_diff = round(obs_mean_y - obs_mean_y[a0 == 0L & a1 == 0L], 1)
+  ) |>
+  select(regimen, n, prop_l1, obs_mean_y, unadj_diff)
+```
+
+###
+
+Comparing the `9,600` continuously treated patients (`obs_mean_y = 54.7`) with the `4,800` never-treated patients (`obs_mean_y = 68.0`) produces a crude difference of `-13.3` points, making an inert drug look severely harmful. That distortion reflects classic confounding by indication at month `1` because doctors assigned $A_1 = 1$ twice as often when CD4 was low (`prop_l1 = 0.667` in `(1,1)` versus `0.500` in `(0,0)`).
+
+### Exercise 7
+
+Attempt to remove month-1 confounding via nonparametric stratification on $L_1$. Replace the code in that chunk to restrict to the sustained regimens `(0,0)` and `(1,1)` and compute within each level of `l1` (`0` and `1`) the counts `n_never` and `n_always`, the stratum means `mean_never` and `mean_always`, and the stratum-specific difference `strat_diff = mean_always - mean_never`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-7
+#| echo: false
+learnr2::question(
+  "Attempt to remove month-1 confounding via nonparametric stratification on L1. Replace the code in that chunk to restrict to the sustained regimens (0,0) and (1,1) and compute within each level of l1 (0 and 1) the counts n_never and n_always, the stratum means mean_never and mean_always, and the stratum-specific difference strat_diff = mean_always - mean_never. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-7-answer
+#| echo: true
+tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+) |>
+  filter(a0 == a1) |>
+  summarize(
+    n_never = n[a0 == 0L],
+    mean_never = mean_y[a0 == 0L],
+    n_always = n[a0 == 1L],
+    mean_always = mean_y[a0 == 1L],
+    strat_diff = mean_y[a0 == 1L] - mean_y[a0 == 0L],
+    .by = l1
+  )
+```
+
+###
+
+Stratifying on $L_1$ still fails: `strat_diff` equals `-8` points (`76 - 84`) among high-CD4 patients (`l1 == 0`) and `-8` points (`44 - 52`) among low-CD4 patients (`l1 == 1`). Because every stratum estimate equals `-8`, no weighted average across $L_1$ strata can ever recover the true causal effect of `0`.
+
+### Exercise 8
+
+Uncover the exact source of that `-8`-point error by returning to the `16`-cell structural population and checking how conditioning on $L_1$ distorts the unmeasured variable $U_1$. Replace the code in that chunk to summarize `n`, `prop_u1` (`3` decimals), and `mean_y` (`1` decimal) by `(l1, a0)` alongside the within-stratum shifts `delta_u1` and `delta_y` between `a0 == 1` and `a0 == 0`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-8
+#| echo: false
+learnr2::question(
+  "Uncover the exact source of that -8-point error by returning to the 16-cell structural population and checking how conditioning on L1 distorts the unmeasured variable U1. Replace the code in that chunk to summarize n, prop_u1 (3 decimals), and mean_y (1 decimal) by (l1, a0) alongside the within-stratum shifts delta_u1 and delta_y between a0 == 1 and a0 == 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-8-answer
+#| echo: true
+expand_grid(u1 = c(0L, 1L), a0 = c(0L, 1L), l1 = c(0L, 1L), a1 = c(0L, 1L)) |>
+  mutate(
+    p_l1_1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    p_l1 = if_else(l1 == 1L, p_l1_1, 1 - p_l1_1),
+    p_a1 = if_else(a1 == 1L, if_else(l1 == 1L, 0.8, 0.4), if_else(l1 == 1L, 0.2, 0.6)),
+    cell_n = as.integer(round(32000 * 0.25 * p_l1 * p_a1)),
+    y = 84 - 48 * u1
+  ) |>
+  summarize(
+    n = sum(cell_n),
+    prop_u1 = weighted.mean(u1, cell_n),
+    mean_y = weighted.mean(y, cell_n),
+    .by = c(l1, a0)
+  ) |>
+  arrange(l1, a0) |>
+  mutate(
+    delta_u1 = round(prop_u1 - prop_u1[a0 == 0L], 3),
+    delta_y = round(mean_y - mean_y[a0 == 0L], 1),
+    prop_u1 = round(prop_u1, 3),
+    mean_y = round(mean_y, 1),
+    .by = l1
+  )
+```
+
+###
+
+Because both $A_0$ and $U_1$ affect $L_1$, month-1 CD4 status is a collider on the path $A_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$. Stratifying on `l1 == 0` raises severe immunosuppression `prop_u1` from `0.000` to `0.167` (`+1/6`) and stratifying on `l1 == 1` raises `prop_u1` from `0.667` to `0.833` (`+1/6`), multiplying the `-48`-point $U_1$ penalty into `-48 * (1/6) = -8` points of selection bias against $A_0 = 1$ while eliminating confounding for $A_1$.
+
+### Exercise 9
+
+Verify Section 20.3's observational generalization ($A_0 \leftarrow W_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$), where $A_0$ has zero causal effect on $L_1$ yet shares an unmeasured baseline factor $W_0$ with $L_1$. Replace the code in that chunk to build a `32`-cell joint probability table over `(w0, u1, a0, l1, a1)` with $\Pr[W_0 = 1] = \Pr[U_1 = 1] = 0.5$, $\Pr[A_0 = 1 \mid W_0] = 0.2 + 0.6 W_0$, $W_0$ replacing $A_0$ in the $L_1$ probability equation, $\Pr[A_1 = 1 \mid L_1] = 0.4 + 0.4 L_1$, and $Y = 84 - 48 U_1$, printing `prop_u1` (`3` decimals), `mean_y` (`1` decimal), and `strat_diff` (`1` decimal) for `(0,0)` versus `(1,1)` within each level of `l1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-9
+#| echo: false
+learnr2::question(
+  "Verify Section 20.3's observational generalization (A0 <- W0 -> L1 <- U1 -> Y), where A0 has zero causal effect on L1 yet shares an unmeasured baseline factor W0 with L1. Replace the code in that chunk to build a 32-cell joint probability table over (w0, u1, a0, l1, a1) with Pr[W0 = 1] = Pr[U1 = 1] = 0.5, Pr[A0 = 1 | W0] = 0.2 + 0.6 * W0, W0 replacing A0 in the L1 probability equation, Pr[A1 = 1 | L1] = 0.4 + 0.4 * L1, and Y = 84 - 48 * U1, printing prop_u1 (3 decimals), mean_y (1 decimal), and strat_diff (1 decimal) for (0,0) versus (1,1) within each level of l1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-9-answer
+#| echo: true
+expand_grid(w0 = c(0L, 1L), u1 = c(0L, 1L), a0 = c(0L, 1L), l1 = c(0L, 1L), a1 = c(0L, 1L)) |>
+  mutate(
+    p_w0 = 0.5,
+    p_u1 = 0.5,
+    p_a0 = if_else(a0 == 1L, 0.2 + 0.6 * w0, 0.8 - 0.6 * w0),
+    p_l1_1 = case_when(
+      w0 == 0L & u1 == 0L ~ 0.5,
+      w0 == 0L & u1 == 1L ~ 1.0,
+      w0 == 1L & u1 == 0L ~ 1 / 6,
+      w0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    p_l1 = if_else(l1 == 1L, p_l1_1, 1 - p_l1_1),
+    p_a1 = if_else(a1 == 1L, if_else(l1 == 1L, 0.8, 0.4), if_else(l1 == 1L, 0.2, 0.6)),
+    prob = p_w0 * p_u1 * p_a0 * p_l1 * p_a1,
+    y = 84 - 48 * u1
+  ) |>
+  filter(a0 == a1) |>
+  summarize(
+    prop_u1 = round(weighted.mean(u1, prob), 3),
+    mean_y = round(weighted.mean(y, prob), 1),
+    .by = c(l1, a0)
+  ) |>
+  arrange(l1, a0) |>
+  mutate(
+    strat_diff = round(mean_y - mean_y[a0 == 0L], 1),
+    .by = l1
+  )
+```
+
+###
+
+Even without a direct $A_0 \rightarrow L_1$ arrow, stratifying on collider status $L_1$ activates the noncausal chain $A_0 \leftarrow W_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$, pushing `prop_u1` up from `0.056` to `0.148` in `l1 == 0` (`strat_diff = -4.4`) and from `0.690` to `0.788` in `l1 == 1` (`strat_diff = -4.7`). Both causal structures ($A_0 \rightarrow L_1$ and $A_0 \leftarrow W_0 \rightarrow L_1$) satisfy sequential exchangeability given $(A_0, L_1)$ yet break conventional stratification on $L_1$.
+
+### Exercise 10
+
+Confirm that these population biases persist in noisy individual-level patient records. Replace the code in that chunk to set `set.seed(1)`, simulate `6,000` patients from the sequentially randomized sharp-null DGP with individual health scores `y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)`, and print a `5`-row comparison table pairing `pop_target` (`-13.3`, `-8.0`, `-8.0`, `-8.0`, `0.0`) against `sample_est` (`1` decimal) for the unadjusted contrast, `l1 == 0` stratum, `l1 == 1` stratum, traditional `L1`-standardized average, and sequential g-formula. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-10
+#| echo: false
+learnr2::question(
+  "Confirm that these population biases persist in noisy individual-level patient records. Replace the code in that chunk to set set.seed(1), simulate 6,000 patients from the sequentially randomized sharp-null DGP with individual health scores y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10), and print a 5-row comparison table pairing pop_target (-13.3, -8.0, -8.0, -8.0, 0.0) against sample_est (1 decimal) for the unadjusted contrast, l1 == 0 stratum, l1 == 1 stratum, traditional L1-standardized average, and sequential g-formula. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-10-answer
+#| echo: true
+set.seed(1)
+sim_t1 <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+unadj_est <- with(sim_t1, mean(y[a0 == 1 & a1 == 1]) - mean(y[a0 == 0 & a1 == 0]))
+strat_l0 <- with(sim_t1, mean(y[a0 == 1 & a1 == 1 & l1 == 0]) - mean(y[a0 == 0 & a1 == 0 & l1 == 0]))
+strat_l1 <- with(sim_t1, mean(y[a0 == 1 & a1 == 1 & l1 == 1]) - mean(y[a0 == 0 & a1 == 0 & l1 == 1]))
+strat_pooled <- mean(sim_t1$l1 == 0) * strat_l0 + mean(sim_t1$l1 == 1) * strat_l1
+gf_always <- mean(sim_t1$l1[sim_t1$a0 == 1] == 0) * mean(sim_t1$y[sim_t1$a0 == 1 & sim_t1$l1 == 0 & sim_t1$a1 == 1]) +
+  mean(sim_t1$l1[sim_t1$a0 == 1] == 1) * mean(sim_t1$y[sim_t1$a0 == 1 & sim_t1$l1 == 1 & sim_t1$a1 == 1])
+gf_never <- mean(sim_t1$l1[sim_t1$a0 == 0] == 0) * mean(sim_t1$y[sim_t1$a0 == 0 & sim_t1$l1 == 0 & sim_t1$a1 == 0]) +
+  mean(sim_t1$l1[sim_t1$a0 == 0] == 1) * mean(sim_t1$y[sim_t1$a0 == 0 & sim_t1$l1 == 1 & sim_t1$a1 == 0])
+
+tibble(
+  analysis = c(
+    "Unadjusted (1,1 vs 0,0)",
+    "L1-stratified (L1 = 0)",
+    "L1-stratified (L1 = 1)",
+    "L1-standardized traditional",
+    "Sequential g-formula"
+  ),
+  pop_target = c(-13.3, -8.0, -8.0, -8.0, 0.0),
+  sample_est = round(c(unadj_est, strat_l0, strat_l1, strat_pooled, gf_always - gf_never), 1)
+)
+```
+
+###
+
+On `6,000` simulated trial participants, every estimator tracks its asymptotic target closely: `-13.5` unadjusted, `-8.8` and `-6.9` inside the two CD4 strata (`-7.6` when pooled over marginal $\Pr[L_1]$), and `+0.2` under the sequential g-formula. Standardizing over the marginal distribution $\Pr[L_1 = l_1]$ fails because $L_1$ itself responds to $A_0$, whereas weighting each stratum by $\Pr[L_1 = l_1 \mid A_0 = a_0]$ respects the causal ordering.
+
+### Exercise 11
+
+Replace the code in that chunk to build a rough connected point-and-line plot from the `32,000`-person trial table showing observed mean health across the four ordered regimens `"(0,0)"`, `"(0,1)"`, `"(1,0)"`, and `"(1,1)"` for `"High CD4 (L1 = 0)"`, `"Low CD4 (L1 = 1)"`, and `"Pooled (Unadjusted)"` relative to a dashed horizontal line at `60`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to build a rough connected point-and-line plot from the 32,000-person trial table showing observed mean health across the four ordered regimens \"(0,0)\", \"(0,1)\", \"(1,0)\", and \"(1,1)\" for \"High CD4 (L1 = 0)\", \"Low CD4 (L1 = 1)\", and \"Pooled (Unadjusted)\" relative to a dashed horizontal line at 60. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-11-answer
+#| echo: true
+#| fig-alt: "Connected line-and-point chart of observed mean health score across four regimens (0,0), (0,1), (1,0), and (1,1) for High CD4 (L1 = 0), Low CD4 (L1 = 1), and Pooled (Unadjusted) groups relative to a dashed line at 60. Within each CD4 stratum the mean stays flat when A1 changes (84 to 84 and 76 to 76 in High CD4, 52 to 52 and 44 to 44 in Low CD4) yet drops 8 points when A0 shifts from 0 to 1, while the pooled curve drops from 68.0 at (0,0) to 54.7 at (1,1)."
+pop_tbl <- tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+)
+
+bind_rows(
+  pop_tbl |>
+    mutate(series = if_else(l1 == 0L, "High CD4 (L1 = 0)", "Low CD4 (L1 = 1)")) |>
+    summarize(obs_y = weighted.mean(mean_y, n), .by = c(series, a0, a1)),
+  pop_tbl |>
+    summarize(obs_y = weighted.mean(mean_y, n), .by = c(a0, a1)) |>
+    mutate(series = "Pooled (Unadjusted)")
+) |>
+  mutate(
+    regimen = factor(
+      paste0("(", a0, ",", a1, ")"),
+      levels = c("(0,0)", "(0,1)", "(1,0)", "(1,1)")
+    )
+  ) |>
+  ggplot(aes(x = regimen, y = obs_y, color = series, group = series)) +
+  geom_hline(yintercept = 60, linetype = "dashed") +
+  geom_line() +
+  geom_point(size = 2.5)
+```
+
+###
+
+Both stratum profiles display a clean stair-step geometry: flat segments from `(0,0)` to `(0,1)` and from `(1,0)` to `(1,1)` confirm zero month-1 causal effect inside `L1`, while the `-8`-point step between `(0,1)` and `(1,0)` visualizes the collider penalty triggered by conditioning on `L1`.
+
+### Exercise 12
+
+Polish that regimen profile into a publication-ready figure. Label the four horizontal categories `"Never\n(0, 0)"`, `"Month 1\n(0, 1)"`, `"Month 0\n(1, 0)"`, and `"Always\n(1, 1)"`, format the vertical axis with a `" pts"` suffix from `40` to `90`, apply a minimal theme with a top legend, and add a declarative title, a takeaway subtitle contrasting the `60`-point sharp-null benchmark against the `-13.3`-point unadjusted and `-8.0`-point stratified drops, readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-12
+#| echo: false
+learnr2::question(
+  "Polish that regimen profile into a publication-ready figure. Label the four horizontal categories \"Never\\n(0, 0)\", \"Month 1\\n(0, 1)\", \"Month 0\\n(1, 0)\", and \"Always\\n(1, 1)\", format the vertical axis with a \" pts\" suffix from 40 to 90, apply a minimal theme with a top legend, and add a declarative title, a takeaway subtitle contrasting the 60-point sharp-null benchmark against the -13.3-point unadjusted and -8.0-point stratified drops, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-12-answer
+#| echo: true
+#| fig-alt: "Line-and-point chart of mean clinical health score (in pts) across Never (0, 0), Month 1 (0, 1), Month 0 (1, 0), and Always (1, 1) HIV regimens for the High CD4 Stratum (L1 = 0), Marginal Population (Unadjusted), and Low CD4 Stratum (L1 = 1), relative to a dashed 60 pts sharp-null reference line. High CD4 steps down 8 pts from 84 to 76 and Low CD4 steps down 8 pts from 52 to 44 when baseline therapy A0 = 1 is introduced, while the unadjusted population curve falls 13.3 pts overall from 68.0 to 54.7."
+pop_tbl <- tibble(
+  a0 = c(0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L),
+  l1 = c(0L, 0L, 1L, 1L, 0L, 0L, 1L, 1L),
+  a1 = c(0L, 1L, 0L, 1L, 0L, 1L, 0L, 1L),
+  n = c(2400L, 1600L, 2400L, 9600L, 4800L, 3200L, 1600L, 6400L),
+  mean_y = c(84, 84, 52, 52, 76, 76, 44, 44)
+)
+
+bind_rows(
+  pop_tbl |>
+    mutate(series = if_else(l1 == 0L, "High CD4 Stratum (L1 = 0)", "Low CD4 Stratum (L1 = 1)")) |>
+    summarize(obs_y = weighted.mean(mean_y, n), .by = c(series, a0, a1)),
+  pop_tbl |>
+    summarize(obs_y = weighted.mean(mean_y, n), .by = c(a0, a1)) |>
+    mutate(series = "Marginal Population (Unadjusted)")
+) |>
+  mutate(
+    regimen = factor(
+      case_when(
+        a0 == 0L & a1 == 0L ~ "Never\n(0, 0)",
+        a0 == 0L & a1 == 1L ~ "Month 1\n(0, 1)",
+        a0 == 1L & a1 == 0L ~ "Month 0\n(1, 0)",
+        a0 == 1L & a1 == 1L ~ "Always\n(1, 1)"
+      ),
+      levels = c("Never\n(0, 0)", "Month 1\n(0, 1)", "Month 0\n(1, 0)", "Always\n(1, 1)")
+    ),
+    series = factor(
+      series,
+      levels = c(
+        "High CD4 Stratum (L1 = 0)",
+        "Marginal Population (Unadjusted)",
+        "Low CD4 Stratum (L1 = 1)"
+      )
+    )
+  ) |>
+  ggplot(aes(x = regimen, y = obs_y, color = series, group = series)) +
+  geom_hline(yintercept = 60, linetype = "dashed", color = "gray45") +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.8) +
+  scale_y_continuous(labels = label_number(suffix = " pts"), limits = c(40, 90)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Observed Mean Health Score Across Two-Month HIV Regimens",
+    subtitle = "Under the sharp null (true mean = 60 pts), Always vs. Never drops by 13.3 pts unadjusted\nand by 8.0 pts inside both CD4 strata due to collider selection on L1",
+    x = "Two-Month Treatment Regimen (A0, A1)",
+    y = "Mean Clinical Health Score",
+    color = NULL,
+    caption = "Source: Chapter 20 sequentially randomized HIV trial population (N = 32,000)"
+  )
+```
+
+###
+
+Notice the fundamental catch-22 displayed across the three curves: omitting `L1` leaves month-1 prescribing confounded (`68.0` down to `56.6` when `A1` turns on at `A0 = 0`), whereas conditioning on `L1` eliminates that month-1 slope at the price of opening an `-8.0`-point baseline gap between `A0 = 0` and `A0 = 1`.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Verify g-null test and collider bias in two-month HIV trial
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: treatment-confounder-feedback-under-the-sharp-null-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Verify g-null test and collider bias in two-month HIV trial In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+treatment-confounder $ git log --oneline -3
+8f2a9c4 (HEAD -> main, origin/main) Verify g-null test and collider bias in two-month HIV trial
+3d17e02 Initial commit
+```
+
+###
+
+Nonparametric stratification failed on two periods because conditioning on $L_1$ selects asymmetric subsets of $U_1$ across baseline treatment arms despite full sequential exchangeability.
+
+## Why regression, matching, and naive adjustment fail
+
+Across $K = 100$ monthly visits, $2^{100}$ static regimens outstrip any conceivable sample size and force analysts to specify parametric outcome models such as cumulative treatment duration $\text{cum}(\bar{A}) = \sum_{k=0}^K A_k$. Because linear regression and exact matching still condition on $L_1$, neither escapes collider bias under the sharp null, both block genuine mediated benefits when $A_0 \rightarrow L_1 \rightarrow Y$ operates, and even random nondifferential error in past treatment $A_0^*$ biases short-term $A_1$ estimates when doctors base $A_1$ on treatment history.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that sets `set.seed(1)`, simulates `6,000` HIV trial patients from the two-month sharp-null feedback DGP (`y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)`), defines cumulative treatment months `cum_a = a0 + a1` (`0`, `1`, or `2`), and summarizes `n`, `prop_l1`, `prop_u1` (`3` decimals), `mean_y`, and `sd_y` (`1` decimal) across `cum_a`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that sets set.seed(1), simulates 6,000 HIV trial patients from the two-month sharp-null feedback DGP (y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)), defines cumulative treatment months cum_a = a0 + a1 (0, 1, or 2), and summarizes n, prop_l1, prop_u1 (3 decimals), mean_y, and sd_y (1 decimal) across cum_a. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-1-answer
+#| echo: true
+set.seed(1)
+cohort <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+cohort |>
+  summarize(
+    n = n(),
+    prop_l1 = round(mean(l1), 3),
+    prop_u1 = round(mean(u1), 3),
+    mean_y = round(mean(y), 1),
+    sd_y = round(sd(y), 1),
+    .by = cum_a
+  ) |>
+  arrange(cum_a)
+```
+
+###
+
+Collapsing the four regimens into cumulative exposure months `cum_a` (`876` patients at `0` months, `3,340` at `1` month, and `1,784` at `2` months) reveals a monotonic crude gradient from `68.2` down to `54.7` points. Hidden severe immunosuppression `prop_u1` climbs from `0.334` at `cum_a == 0` to `0.610` at `cum_a == 2` because sicker patients trigger low month-1 CD4 counts (`prop_l1` rising from `0.486` to `0.669`) and get prescribed $A_1 = 1$.
+
+### Exercise 2
+
+Fit Section 20.4's parametric cumulative-dose regression $E[Y \mid \bar{A}, L_1] = \theta_0 + \theta_1 \text{cum}(\bar{A}) + \theta_2 L_1$ on those `6,000` patients. Replace the code in that chunk to regenerate `cohort` with `set.seed(1)`, fit that linear model, and print `term`, `estimate`, `std.error`, `conf.low`, `conf.high`, and `implied_2x` (`2 * estimate` for `cum_a` and `NA` otherwise, all rounded to `1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-2
+#| echo: false
+learnr2::question(
+  "Fit Section 20.4's parametric cumulative-dose regression E[Y | A_bar, L1] = theta_0 + theta_1 * cum(A_bar) + theta_2 * L1 on those 6,000 patients. Replace the code in that chunk to regenerate cohort with set.seed(1), fit that linear model, and print term, estimate, std.error, conf.low, conf.high, and implied_2x (2 * estimate for cum_a and NA otherwise, all rounded to 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-2-answer
+#| echo: true
+set.seed(1)
+cohort <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+lm(y ~ cum_a + l1, data = cohort) |>
+  tidy(conf.int = TRUE) |>
+  mutate(
+    implied_2x = if_else(term == "cum_a", round(2 * estimate, 1), NA_real_),
+    across(c(estimate, std.error, conf.low, conf.high), \(x) round(x, 1))
+  ) |>
+  select(term, estimate, std.error, conf.low, conf.high, implied_2x)
+```
+
+###
+
+Adjusting linearly for `l1` yields $\hat{\theta}_1 = -4.4$ points per month (`95%` CI `[-5.3, -3.6]`), implying a two-month `"Always vs. Never"` effect of $2\hat{\theta}_1 = -8.8$ points whose confidence interval excludes `0` by more than ten standard errors. Parametric regression is simply a smoothed form of stratification, so conditioning on the collider `l1` contaminates `cum_a` through its `a0` component even when the functional form is nearly linear.
+
+### Exercise 3
+
+Decompose how entering `l1` into separate-period linear regressions shifts bias from `a1` onto `a0`. Replace the code in that chunk to regenerate `cohort` (`set.seed(1)`), fit the unadjusted additive model `y ~ a0 + a1`, the `L1`-adjusted additive model `y ~ a0 + a1 + l1`, and the fully saturated model `y ~ a0 * l1 * a1`, and print `model`, `b_a0`, `b_a1`, and the implied two-month contrast `always_vs_never` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-3
+#| echo: false
+learnr2::question(
+  "Decompose how entering l1 into separate-period linear regressions shifts bias from a1 onto a0. Replace the code in that chunk to regenerate cohort (set.seed(1)), fit the unadjusted additive model y ~ a0 + a1, the L1-adjusted additive model y ~ a0 + a1 + l1, and the fully saturated model y ~ a0 * l1 * a1, and print model, b_a0, b_a1, and the implied two-month contrast always_vs_never (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-3-answer
+#| echo: true
+set.seed(1)
+cohort <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+m_unadj <- lm(y ~ a0 + a1, data = cohort)
+m_adj <- lm(y ~ a0 + a1 + l1, data = cohort)
+m_sat <- lm(y ~ a0 * l1 * a1, data = cohort)
+
+tibble(
+  model = c(
+    "Unadjusted: y ~ a0 + a1",
+    "L1-adjusted: y ~ a0 + a1 + l1",
+    "Saturated (L1 = 0): y ~ a0 * l1 * a1"
+  ),
+  b_a0 = round(c(coef(m_unadj)[["a0"]], coef(m_adj)[["a0"]], coef(m_sat)[["a0"]]), 1),
+  b_a1 = round(c(coef(m_unadj)[["a1"]], coef(m_adj)[["a1"]], coef(m_sat)[["a1"]]), 1),
+  always_vs_never = round(c(
+    coef(m_unadj)[["a0"]] + coef(m_unadj)[["a1"]],
+    coef(m_adj)[["a0"]] + coef(m_adj)[["a1"]],
+    coef(m_sat)[["a0"]] + coef(m_sat)[["a1"]] + coef(m_sat)[["a0:a1"]]
+  ), 1)
+)
+```
+
+###
+
+Look at the exact trade-off between rows `1` and `2`: omitting `l1` leaves `b_a1` severely confounded at `-11.9` (`always_vs_never = -14.1`), whereas adding `l1` brings `b_a1` close to zero (`+0.8`) while driving `b_a0` to `-8.6` (`always_vs_never = -7.8`). Saturating every interaction (`-8.8` at `L1 = 0`) proves that model misspecification is not to blame.
+
+### Exercise 4
+
+Check whether exact covariate matching on $L_1$ suffers from the identical collider distortion. Replace the code in that chunk to regenerate `cohort` (`set.seed(1)`), filter to the `cum_a %in% c(0L, 2L)` arms (`always = as.integer(cum_a == 2L)`), perform exact matching on `l1` with **MatchIt**, and summarize `n_matched`, weighted `l1` shares `l1_never` and `l1_always` (`3` decimals), weighted unmeasured `u1` shares `u1_never` and `u1_always` (`3` decimals), `matched_est`, and `se` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-4
+#| echo: false
+learnr2::question(
+  "Check whether exact covariate matching on L1 suffers from the identical collider distortion. Replace the code in that chunk to regenerate cohort (set.seed(1)), filter to the cum_a %in% c(0L, 2L) arms (always = as.integer(cum_a == 2L)), perform exact matching on l1 with MatchIt, and summarize n_matched, weighted l1 shares l1_never and l1_always (3 decimals), weighted unmeasured u1 shares u1_never and u1_always (3 decimals), matched_est, and se (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-4-answer
+#| echo: true
+set.seed(1)
+cohort <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+sub_match <- cohort |>
+  filter(cum_a %in% c(0L, 2L)) |>
+  mutate(always = as.integer(cum_a == 2L))
+
+m_out <- matchit(always ~ l1, data = sub_match, method = "exact")
+m_data <- match.data(m_out)
+fit_match <- lm(y ~ always, data = m_data, weights = weights)
+
+tibble(
+  n_matched = nrow(m_data),
+  l1_never = round(weighted.mean(m_data$l1[m_data$always == 0L], m_data$weights[m_data$always == 0L]), 3),
+  l1_always = round(weighted.mean(m_data$l1[m_data$always == 1L], m_data$weights[m_data$always == 1L]), 3),
+  u1_never = round(weighted.mean(m_data$u1[m_data$always == 0L], m_data$weights[m_data$always == 0L]), 3),
+  u1_always = round(weighted.mean(m_data$u1[m_data$always == 1L], m_data$weights[m_data$always == 1L]), 3),
+  matched_est = round(coef(fit_match)[["always"]], 1),
+  se = round(summary(fit_match)$coefficients["always", "Std. Error"], 1)
+)
+```
+
+###
+
+Exact matching across `2,660` continuously treated and untreated patients balances observed `l1` to `3` decimal places (`0.669` versus `0.669`), yet creates a `15`-percentage-point imbalance in hidden immunosuppression (`u1_always = 0.610` versus `u1_never = 0.460`). Forcing post-baseline `l1` equality yields `matched_est = -7.5` (`SE = 1.1`), matching the `-7.8` outcome-regression bias.
+
+### Exercise 5
+
+Examine Fine Point 20.2's mediated-confounder structure ($A_0 \rightarrow L_1 \rightarrow Y$ alongside $A_1 \rightarrow Y$), where low CD4 directly harms health by `-16` points and month-1 therapy raises health by `+6` points (`y_nonnull = y - 16 * l1 + 6 * a1`). Because $A_0 = 1$ lowers $\Pr[L_1 = 1]$ by `-0.25`, its true mediated effect is $(-0.25)(-16) = +4.0$ points and the true `"Always vs. Never"` causal effect is `+4.0 + 6.0 = +10.0` points. Replace the code in that chunk to compare the `+4.0`, `+6.0`, and `+10.0` truth against `y_nonnull ~ a0 + a1`, `y_nonnull ~ a0 + a1 + l1`, and `y_nonnull ~ cum_a + l1` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-5
+#| echo: false
+learnr2::question(
+  "Examine Fine Point 20.2's mediated-confounder structure (A0 -> L1 -> Y alongside A1 -> Y), where low CD4 directly harms health by -16 points and month-1 therapy raises health by +6 points (y_nonnull = y - 16 * l1 + 6 * a1). Because A0 = 1 lowers Pr[L1 = 1] by -0.25, its true mediated effect is (-0.25)(-16) = +4.0 points and the true \"Always vs. Never\" causal effect is +4.0 + 6.0 = +10.0 points. Replace the code in that chunk to compare the +4.0, +6.0, and +10.0 truth against y_nonnull ~ a0 + a1, y_nonnull ~ a0 + a1 + l1, and y_nonnull ~ cum_a + l1 (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-5-answer
+#| echo: true
+set.seed(1)
+cohort_nonnull <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10),
+    y_nonnull = y - 16 * l1 + 6 * a1
+  )
+
+m_nn_unadj <- lm(y_nonnull ~ a0 + a1, data = cohort_nonnull)
+m_nn_adj <- lm(y_nonnull ~ a0 + a1 + l1, data = cohort_nonnull)
+m_nn_cum <- lm(y_nonnull ~ cum_a + l1, data = cohort_nonnull)
+
+tibble(
+  estimator = c(
+    "True causal effect E[Y^{1,1} - Y^{0,0}]",
+    "Unadjusted: y ~ a0 + a1",
+    "L1-adjusted: y ~ a0 + a1 + l1",
+    "Cumulative dose: 2 * theta_1 | l1"
+  ),
+  b_a0 = round(c(4.0, coef(m_nn_unadj)[["a0"]], coef(m_nn_adj)[["a0"]], coef(m_nn_cum)[["cum_a"]]), 1),
+  b_a1 = round(c(6.0, coef(m_nn_unadj)[["a1"]], coef(m_nn_adj)[["a1"]], coef(m_nn_cum)[["cum_a"]]), 1),
+  joint_effect = round(c(
+    10.0,
+    coef(m_nn_unadj)[["a0"]] + coef(m_nn_unadj)[["a1"]],
+    coef(m_nn_adj)[["a0"]] + coef(m_nn_adj)[["a1"]],
+    2 * coef(m_nn_cum)[["cum_a"]]
+  ), 1)
+)
+```
+
+###
+
+Conditioning on `l1` inflicts a double bias when $L_1$ lies on the causal pathway: it blocks all `+4.0` points of $A_0$'s protective CD4 mediation and adds `-8.6` points of collider selection, turning a genuinely beneficial `+10.0`-point regimen into apparent harms of `-1.8` (`a0 + a1 + l1`) and `-3.5` (`2 * theta_1`). Leaving `l1` out fares even worse (`-11.2`) because $L_1$ confounds $A_1$ by both `-16` directly and `-32` via $U_1$.
+
+### Exercise 6
+
+Verify that sequential inverse probability weighting resolves both biases simultaneously without conditioning on the collider $L_1$. Replace the code in that chunk to regenerate `cohort_nonnull` (`set.seed(1)`), compute stabilized treatment weights $SW = \frac{0.25}{\hat{\Pr}[A_0] \hat{\Pr}[A_1 \mid A_0, L_1]}$ from empirical baseline shares and a saturated logistic model for `a1`, fit weighted `a0 * a1` marginal structural models to `y` and `y_nonnull`, and print `scenario`, `mean_sw`, `max_sw` (`3` decimals), `trad_adj_est`, and `ipw_msm_est` (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-6
+#| echo: false
+learnr2::question(
+  "Verify that sequential inverse probability weighting resolves both biases simultaneously without conditioning on the collider L1. Replace the code in that chunk to regenerate cohort_nonnull (set.seed(1)), compute stabilized treatment weights SW = 0.25 / (Pr_hat[A0] * Pr_hat[A1 | A0, L1]) from empirical baseline shares and a saturated logistic model for a1, fit weighted a0 * a1 marginal structural models to y and y_nonnull, and print scenario, mean_sw, max_sw (3 decimals), trad_adj_est, and ipw_msm_est (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-6-answer
+#| echo: true
+set.seed(1)
+ipw_df <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10),
+    y_nonnull = y - 16 * l1 + 6 * a1,
+    p_a0_obs = if_else(a0 == 1L, mean(a0 == 1L), mean(a0 == 0L)),
+    p_a1_hat = fitted(glm(a1 ~ a0 * l1, family = binomial, data = pick(everything()))),
+    p_a1_obs = if_else(a1 == 1L, p_a1_hat, 1 - p_a1_hat),
+    sw = 0.25 / (p_a0_obs * p_a1_obs)
+  )
+
+m_adj_null <- lm(y ~ a0 + a1 + l1, data = ipw_df)
+m_adj_nn <- lm(y_nonnull ~ a0 + a1 + l1, data = ipw_df)
+msm_null <- lm(y ~ a0 * a1, data = ipw_df, weights = sw)
+msm_nn <- lm(y_nonnull ~ a0 * a1, data = ipw_df, weights = sw)
+
+tibble(
+  scenario = c("Sharp null (True = 0.0)", "Mediated non-null (True = +10.0)"),
+  mean_sw = round(mean(ipw_df$sw), 3),
+  max_sw = round(max(ipw_df$sw), 3),
+  trad_adj_est = round(c(
+    coef(m_adj_null)[["a0"]] + coef(m_adj_null)[["a1"]],
+    coef(m_adj_nn)[["a0"]] + coef(m_adj_nn)[["a1"]]
+  ), 1),
+  ipw_msm_est = round(c(
+    sum(coef(msm_null)[c("a0", "a1", "a0:a1")]),
+    sum(coef(msm_nn)[c("a0", "a1", "a0:a1")])
+  ), 1)
+)
+```
+
+###
+
+Reweighting by `sw` (`mean_sw = 1.000`, `max_sw = 2.610`) erases the $L_1 \rightarrow A_1$ confounding arrow in a pseudo-population while leaving the $A_0 \rightarrow L_1$ pathway intact and never conditioning on $L_1$. Consequently, `ipw_msm_est` recovers `+0.2` under the sharp null (`0.0`) and `+10.1` under mediated feedback (`+10.0`), whereas `trad_adj_est` yields `-7.8` and `-1.8`.
+
+### Exercise 7
+
+Turn to Section 20.5, where physicians consider both prior treatment $A_0$ and month-1 CD4 status $L_1$ when prescribing $A_1$ ($A_0 \rightarrow A_1$, Figure 20.8). Replace the code in that chunk to set `set.seed(1)`, simulate `6,000` sharp-null patients (`y = 84 - 48 * u1 + rnorm(n(), 0, 10)`) with $\Pr[A_1 = 1 \mid A_0, L_1] = 0.15 + 0.45 A_0 + 0.35 L_1$ plus questionnaire recall `a0_star` suffering `20%` independent misclassification, and compare the short-term `a1` coefficient and `95%` CI (`1` decimal) across `y ~ a1`, `y ~ a1 + l1`, and `y ~ a1 + l1 + a0`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-7
+#| echo: false
+learnr2::question(
+  "Turn to Section 20.5, where physicians consider both prior treatment A0 and month-1 CD4 status L1 when prescribing A1 (A0 -> A1, Figure 20.8). Replace the code in that chunk to set set.seed(1), simulate 6,000 sharp-null patients (y = 84 - 48 * u1 + rnorm(n(), 0, 10)) with Pr[A1 = 1 | A0, L1] = 0.15 + 0.45 * A0 + 0.35 * L1 plus questionnaire recall a0_star suffering 20% independent misclassification, and compare the short-term a1 coefficient and 95% CI (1 decimal) across y ~ a1, y ~ a1 + l1, and y ~ a1 + l1 + a0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-7-answer
+#| echo: true
+set.seed(1)
+cohort_past <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, 0.15 + 0.45 * a0 + 0.35 * l1),
+    a0_star = if_else(rbinom(n(), 1, 0.20) == 1L, 1L - a0, a0),
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+bind_rows(
+  tidy(lm(y ~ a1, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(spec = "Crude: y ~ a1"),
+  tidy(lm(y ~ a1 + l1, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(spec = "Omit A0: y ~ a1 + l1"),
+  tidy(lm(y ~ a1 + l1 + a0, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(spec = "Adjust A0: y ~ a1 + l1 + a0")
+) |>
+  mutate(across(c(estimate, std.error, conf.low, conf.high), \(x) round(x, 1))) |>
+  select(spec, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Adjusting for `l1` while omitting `a0` yields a spurious short-term `a1` effect of `-3.6` points (`95%` CI `[-4.7, -2.4]`), even though `a1` has zero causal effect on `y`. Holding collider variable `l1` fixed unblocks the backdoor chain $A_1 \leftarrow A_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$, so sequential exchangeability at visit `1` requires conditioning on prior treatment history `a0` as well (`+0.6`, `95%` CI `[-0.7, 1.8]`).
+
+### Exercise 8
+
+Test how a new-user design blocks that backdoor path by restricting analysis to treatment-naive individuals (`a0 == 0`). Replace the code in that chunk to regenerate `cohort_past` (`set.seed(1)`) and compare `design`, sample size `n`, and the `l1`-adjusted `a1` estimate, `std.error`, `conf.low`, and `conf.high` (`1` decimal) across the pooled cohort omitting `a0`, baseline non-users (`a0 == 0`), and baseline prior users (`a0 == 1`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-8
+#| echo: false
+learnr2::question(
+  "Test how a new-user design blocks that backdoor path by restricting analysis to treatment-naive individuals (a0 == 0). Replace the code in that chunk to regenerate cohort_past (set.seed(1)) and compare design, sample size n, and the l1-adjusted a1 estimate, std.error, conf.low, and conf.high (1 decimal) across the pooled cohort omitting a0, baseline non-users (a0 == 0), and baseline prior users (a0 == 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-8-answer
+#| echo: true
+set.seed(1)
+cohort_past <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, 0.15 + 0.45 * a0 + 0.35 * l1),
+    a0_star = if_else(rbinom(n(), 1, 0.20) == 1L, 1L - a0, a0),
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+bind_rows(
+  tidy(lm(y ~ a1 + l1, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(design = "Prevalent + new users (omit a0)", n = nrow(cohort_past)),
+  tidy(lm(y ~ a1 + l1, data = filter(cohort_past, a0 == 0L)), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(design = "New-user restriction (a0 == 0)", n = sum(cohort_past$a0 == 0L)),
+  tidy(lm(y ~ a1 + l1, data = filter(cohort_past, a0 == 1L)), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(design = "Prior-user restriction (a0 == 1)", n = sum(cohort_past$a0 == 1L))
+) |>
+  mutate(across(c(estimate, std.error, conf.low, conf.high), \(x) round(x, 1))) |>
+  select(design, n, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Mixing prevalent continuers with treatment initiators without controlling for prior exposure produces the `-3.6`-point artifact, whereas restricting to the `2,998` baseline non-users (`a0 == 0`) holds $A_0$ constant by design and recovers `-0.3` (`95%` CI `[-2.0, 1.4]`). Epidemiologic new-user cohorts eliminate prevalent-user selection bias whenever accurate baseline washout windows exclude prior users.
+
+### Exercise 9
+
+Demonstrate Robins's (`1987`) result that purely random, nondifferential mismeasurement of past treatment biases null effects away from zero. Replace the code in that chunk to regenerate `cohort_past` (`set.seed(1)`) and compare the `l1`-adjusted `a1` estimate, `std.error`, `conf.low`, and `conf.high` (`1` decimal) across no history control (`y ~ a1 + l1`), noisy self-reported history (`y ~ a1 + l1 + a0_star`), and exact medical records (`y ~ a1 + l1 + a0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-9
+#| echo: false
+learnr2::question(
+  "Demonstrate Robins's (1987) result that purely random, nondifferential mismeasurement of past treatment biases null effects away from zero. Replace the code in that chunk to regenerate cohort_past (set.seed(1)) and compare the l1-adjusted a1 estimate, std.error, conf.low, and conf.high (1 decimal) across no history control (y ~ a1 + l1), noisy self-reported history (y ~ a1 + l1 + a0_star), and exact medical records (y ~ a1 + l1 + a0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-9-answer
+#| echo: true
+set.seed(1)
+cohort_past <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, 0.15 + 0.45 * a0 + 0.35 * l1),
+    a0_star = if_else(rbinom(n(), 1, 0.20) == 1L, 1L - a0, a0),
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10)
+  )
+
+bind_rows(
+  tidy(lm(y ~ a1 + l1, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(history_control = "None (omit A0)"),
+  tidy(lm(y ~ a1 + l1 + a0_star, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(history_control = "Noisy recall A0* (20% error)"),
+  tidy(lm(y ~ a1 + l1 + a0, data = cohort_past), conf.int = TRUE) |>
+    filter(term == "a1") |>
+    mutate(history_control = "Exact record A0 (0% error)")
+) |>
+  mutate(across(c(estimate, std.error, conf.low, conf.high), \(x) round(x, 1))) |>
+  select(history_control, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Even though `a0_star` has symmetric `80%` sensitivity and `80%` specificity independent of `u1`, `l1`, `a1`, and `y`, adjusting for `a0_star` leaves a statistically significant `-2.2`-point false signal (`95%` CI `[-3.3, -1.0]`). In longitudinal data, earlier exposure $A_0$ acts as a confounder for later exposure $A_1$ once $L_1$ is conditioned on, so nondifferential exposure error behaves like residual confounding rather than benign attenuation toward zero.
+
+### Exercise 10
+
+Quantify sampling uncertainty across all five joint `"Always vs. Never"` estimators under both the sharp-null (`0`) and mediated-feedback (`+10`) cohorts using `200` nonparametric bootstrap replications in **boot**. Replace the code in that chunk to set `set.seed(1)` for `cohort_nonnull` (`n = 6,000`), set `set.seed(1)` before running `200` bootstrap resamples computing the unadjusted contrast, `a0 + a1 + l1` regression sum, `2 * cum_a` cumulative regression slope, exact `l1`-matched contrast, and sequential IPW / g-formula contrast, and print all `10` rows (`1` decimal). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-10
+#| echo: false
+learnr2::question(
+  "Quantify sampling uncertainty across all five joint \"Always vs. Never\" estimators under both the sharp-null (0) and mediated-feedback (+10) cohorts using 200 nonparametric bootstrap replications in boot. Replace the code in that chunk to set set.seed(1) for cohort_nonnull (n = 6,000), set set.seed(1) before running 200 bootstrap resamples computing the unadjusted contrast, a0 + a1 + l1 regression sum, 2 * cum_a cumulative regression slope, exact l1-matched contrast, and sequential IPW / g-formula contrast, and print all 10 rows (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-10-answer
+#| echo: true
+set.seed(1)
+cohort_nonnull <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10),
+    y_nonnull = y - 16 * l1 + 6 * a1
+  )
+
+est_all <- function(d, idx) {
+  a0 <- d$a0[idx]
+  l1 <- d$l1[idx]
+  a1 <- d$a1[idx]
+  cum_a <- d$cum_a[idx]
+  ymat <- cbind(d$y[idx], d$y_nonnull[idx])
+
+  is_11 <- a0 == 1L & a1 == 1L
+  is_00 <- a0 == 0L & a1 == 0L
+  u_est <- colMeans(ymat[is_11, , drop = FALSE]) - colMeans(ymat[is_00, , drop = FALSE])
+
+  b_adj <- .lm.fit(cbind(1, a0, a1, l1), ymat)$coefficients
+  r_est <- b_adj[2, ] + b_adj[3, ]
+
+  b_cum <- .lm.fit(cbind(1, cum_a, l1), ymat)$coefficients
+  k_est <- 2 * b_cum[2, ]
+
+  p_l1_alw <- mean(l1[is_11])
+  d_l0 <- colMeans(ymat[is_11 & l1 == 0L, , drop = FALSE]) - colMeans(ymat[is_00 & l1 == 0L, , drop = FALSE])
+  d_l1 <- colMeans(ymat[is_11 & l1 == 1L, , drop = FALSE]) - colMeans(ymat[is_00 & l1 == 1L, , drop = FALSE])
+  m_est <- (1 - p_l1_alw) * d_l0 + p_l1_alw * d_l1
+
+  p1_1 <- mean(l1[a0 == 1L])
+  p1_0 <- mean(l1[a0 == 0L])
+  g_11 <- (1 - p1_1) * colMeans(ymat[is_11 & l1 == 0L, , drop = FALSE]) +
+    p1_1 * colMeans(ymat[is_11 & l1 == 1L, , drop = FALSE])
+  g_00 <- (1 - p1_0) * colMeans(ymat[is_00 & l1 == 0L, , drop = FALSE]) +
+    p1_0 * colMeans(ymat[is_00 & l1 == 1L, , drop = FALSE])
+  g_est <- g_11 - g_00
+
+  c(u_est[1], r_est[1], k_est[1], m_est[1], g_est[1],
+    u_est[2], r_est[2], k_est[2], m_est[2], g_est[2])
+}
+
+set.seed(1)
+boot_joint <- boot(data = cohort_nonnull, statistic = est_all, R = 200)
+ses <- apply(boot_joint$t, 2, sd)
+
+tibble(
+  scenario = rep(c("Sharp null (0)", "Mediated (+10)"), each = 5),
+  estimator = rep(
+    c("Unadjusted", "Adj: a0 + a1 + l1", "Cum: 2 * cum_a | l1", "Exact L1 match", "Sequential IPW"),
+    2
+  ),
+  estimate = round(boot_joint$t0, 1),
+  se = round(ses, 1),
+  conf_low = round(boot_joint$t0 - 1.96 * ses, 1),
+  conf_high = round(boot_joint$t0 + 1.96 * ses, 1)
+) |>
+  print(n = 10)
+```
+
+###
+
+Every conventional `95%` interval misses the true causal effect by a wide margin: under the sharp null (`0`), regression, cumulative-dose modeling, and exact matching sit tightly between `-10.5` and `-5.6`, while under mediated feedback (`+10`) all four traditional intervals stay near or below zero (`-13.1` to `+0.4`). Only sequential IPW / g-formula covers both causal targets (`[-2.1, 2.5]` around `0` and `[7.6, 12.5]` around `+10`).
+
+### Exercise 11
+
+Replace the code in that chunk to build a rough horizontal point-and-interval plot of the five sharp-null `"Always vs. Never"` estimates and `95%` bootstrap intervals relative to a dashed vertical reference line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to build a rough horizontal point-and-interval plot of the five sharp-null \"Always vs. Never\" estimates and 95% bootstrap intervals relative to a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-11-answer
+#| echo: true
+#| fig-alt: "Horizontal point-range forest plot of five Always-vs.-Never effect estimates and 95% bootstrap confidence intervals under the sharp null relative to a dashed vertical line at 0. Unadjusted sits near -13.5, while Adj: a0 + a1 + l1, Cum: 2 * cum_a | l1, and Exact L1 match cluster near -7.5 to -8.8 far to the left of 0, and Sequential IPW straddles 0 at +0.2."
+set.seed(1)
+cohort_nonnull <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10),
+    y_nonnull = y - 16 * l1 + 6 * a1
+  )
+
+est_null <- function(d, idx) {
+  a0 <- d$a0[idx]
+  l1 <- d$l1[idx]
+  a1 <- d$a1[idx]
+  cum_a <- d$cum_a[idx]
+  y <- d$y[idx]
+
+  is_11 <- a0 == 1L & a1 == 1L
+  is_00 <- a0 == 0L & a1 == 0L
+  u_est <- mean(y[is_11]) - mean(y[is_00])
+  b_adj <- .lm.fit(cbind(1, a0, a1, l1), y)$coefficients
+  r_est <- b_adj[2] + b_adj[3]
+  k_est <- 2 * .lm.fit(cbind(1, cum_a, l1), y)$coefficients[2]
+  p_l1_alw <- mean(l1[is_11])
+  m_est <- (1 - p_l1_alw) * (mean(y[is_11 & l1 == 0L]) - mean(y[is_00 & l1 == 0L])) +
+    p_l1_alw * (mean(y[is_11 & l1 == 1L]) - mean(y[is_00 & l1 == 1L]))
+  p1_1 <- mean(l1[a0 == 1L])
+  p1_0 <- mean(l1[a0 == 0L])
+  g_est <- ((1 - p1_1) * mean(y[is_11 & l1 == 0L]) + p1_1 * mean(y[is_11 & l1 == 1L])) -
+    ((1 - p1_0) * mean(y[is_00 & l1 == 0L]) + p1_0 * mean(y[is_00 & l1 == 1L]))
+  c(u_est, r_est, k_est, m_est, g_est)
+}
+
+set.seed(1)
+b11 <- boot(data = cohort_nonnull, statistic = est_null, R = 200)
+s11 <- apply(b11$t, 2, sd)
+
+tibble(
+  estimator = c("Unadjusted", "Adj: a0 + a1 + l1", "Cum: 2 * cum_a | l1", "Exact L1 match", "Sequential IPW"),
+  estimate = b11$t0,
+  conf_low = b11$t0 - 1.96 * s11,
+  conf_high = b11$t0 + 1.96 * s11
+) |>
+  ggplot(aes(x = estimate, y = estimator, xmin = conf_low, xmax = conf_high)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange()
+```
+
+###
+
+Notice how tightly the three `L1`-conditioning estimators (`Adj: a0 + a1 + l1`, `Cum: 2 * cum_a | l1`, and `Exact L1 match`) cluster around `-8` points: switching between regression functional forms and nonparametric matching cannot fix a structural collider bias caused by conditioning on $L_1$ itself.
+
+### Exercise 12
+
+Polish that comparison into a two-panel publication-ready forest plot contrasting `"Sharp Null (True ATE = 0 pts)"` and `"Mediated Feedback (True ATE = +10 pts)"` side by side with `scales = "free_x"`. Color points and horizontal `95%` error bars by estimator family (`"Traditional Conditioning / Unadjusted"` versus `"Longitudinal G-Method"`), add a dashed vertical line at each panel's true causal effect (`0` and `10`), format horizontal tick labels with a `" pts"` suffix, apply `theme_minimal()` with a top legend, and include a declarative title, takeaway subtitle, readable axis label, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-12
+#| echo: false
+learnr2::question(
+  "Polish that comparison into a two-panel publication-ready forest plot contrasting \"Sharp Null (True ATE = 0 pts)\" and \"Mediated Feedback (True ATE = +10 pts)\" side by side with scales = \"free_x\". Color points and horizontal 95% error bars by estimator family (\"Traditional Conditioning / Unadjusted\" versus \"Longitudinal G-Method\"), add a dashed vertical line at each panel's true causal effect (0 and 10), format horizontal tick labels with a \" pts\" suffix, apply theme_minimal() with a top legend, and include a declarative title, takeaway subtitle, readable axis label, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: why-regression-matching-and-naive-adjustment-fail-12-answer
+#| echo: true
+#| fig-alt: "Two-panel faceted forest plot comparing 95% bootstrap confidence intervals for five Always-vs.-Never HIV estimators under Sharp Null (True ATE = 0 pts) and Mediated Feedback (True ATE = +10 pts). All four traditional conditioning and unadjusted estimators fall far below the dashed truth line in both panels (clustering around -13.5 to -7.5 pts under the null and -10.5 to -1.5 pts when true benefit is +10 pts), whereas Sequential IPW / G-Formula captures 0 pts (+0.2) and +10 pts (+10.1)."
+set.seed(1)
+cohort_nonnull <- tibble(
+  u1 = rbinom(6000, 1, 0.5),
+  a0 = rbinom(6000, 1, 0.5)
+) |>
+  mutate(
+    p_l1 = case_when(
+      a0 == 0L & u1 == 0L ~ 0.5,
+      a0 == 0L & u1 == 1L ~ 1.0,
+      a0 == 1L & u1 == 0L ~ 1 / 6,
+      a0 == 1L & u1 == 1L ~ 5 / 6
+    ),
+    l1 = rbinom(n(), 1, p_l1),
+    a1 = rbinom(n(), 1, if_else(l1 == 1L, 0.8, 0.4)),
+    cum_a = a0 + a1,
+    y = 84 - 48 * u1 + rnorm(n(), mean = 0, sd = 10),
+    y_nonnull = y - 16 * l1 + 6 * a1
+  )
+
+est_all <- function(d, idx) {
+  a0 <- d$a0[idx]
+  l1 <- d$l1[idx]
+  a1 <- d$a1[idx]
+  cum_a <- d$cum_a[idx]
+  ymat <- cbind(d$y[idx], d$y_nonnull[idx])
+
+  is_11 <- a0 == 1L & a1 == 1L
+  is_00 <- a0 == 0L & a1 == 0L
+  u_est <- colMeans(ymat[is_11, , drop = FALSE]) - colMeans(ymat[is_00, , drop = FALSE])
+
+  b_adj <- .lm.fit(cbind(1, a0, a1, l1), ymat)$coefficients
+  r_est <- b_adj[2, ] + b_adj[3, ]
+
+  b_cum <- .lm.fit(cbind(1, cum_a, l1), ymat)$coefficients
+  k_est <- 2 * b_cum[2, ]
+
+  p_l1_alw <- mean(l1[is_11])
+  d_l0 <- colMeans(ymat[is_11 & l1 == 0L, , drop = FALSE]) - colMeans(ymat[is_00 & l1 == 0L, , drop = FALSE])
+  d_l1 <- colMeans(ymat[is_11 & l1 == 1L, , drop = FALSE]) - colMeans(ymat[is_00 & l1 == 1L, , drop = FALSE])
+  m_est <- (1 - p_l1_alw) * d_l0 + p_l1_alw * d_l1
+
+  p1_1 <- mean(l1[a0 == 1L])
+  p1_0 <- mean(l1[a0 == 0L])
+  g_11 <- (1 - p1_1) * colMeans(ymat[is_11 & l1 == 0L, , drop = FALSE]) +
+    p1_1 * colMeans(ymat[is_11 & l1 == 1L, , drop = FALSE])
+  g_00 <- (1 - p1_0) * colMeans(ymat[is_00 & l1 == 0L, , drop = FALSE]) +
+    p1_0 * colMeans(ymat[is_00 & l1 == 1L, , drop = FALSE])
+  g_est <- g_11 - g_00
+
+  c(u_est[1], r_est[1], k_est[1], m_est[1], g_est[1],
+    u_est[2], r_est[2], k_est[2], m_est[2], g_est[2])
+}
+
+set.seed(1)
+b12 <- boot(data = cohort_nonnull, statistic = est_all, R = 200)
+s12 <- apply(b12$t, 2, sd)
+
+tibble(
+  scenario = factor(
+    rep(c("Sharp Null (True ATE = 0 pts)", "Mediated Feedback (True ATE = +10 pts)"), each = 5),
+    levels = c("Sharp Null (True ATE = 0 pts)", "Mediated Feedback (True ATE = +10 pts)")
+  ),
+  truth = rep(c(0, 10), each = 5),
+  estimator = factor(
+    rep(
+      c(
+        "Unadjusted Difference",
+        "Outcome Regression (A0 + A1 + L1)",
+        "Cumulative Dose (2 * cum_a | L1)",
+        "Exact L1 Matching",
+        "Sequential IPW / G-Formula"
+      ),
+      2
+    ),
+    levels = c(
+      "Unadjusted Difference",
+      "Cumulative Dose (2 * cum_a | L1)",
+      "Outcome Regression (A0 + A1 + L1)",
+      "Exact L1 Matching",
+      "Sequential IPW / G-Formula"
+    )
+  ),
+  method_type = rep(c(rep("Traditional Conditioning / Unadjusted", 4), "Longitudinal G-Method"), 2),
+  estimate = b12$t0,
+  conf_low = b12$t0 - 1.96 * s12,
+  conf_high = b12$t0 + 1.96 * s12
+) |>
+  ggplot(aes(x = estimate, y = estimator, xmin = conf_low, xmax = conf_high, color = method_type)) +
+  geom_vline(aes(xintercept = truth), linetype = "dashed", color = "gray35") +
+  geom_errorbar(width = 0.22, linewidth = 0.8) +
+  geom_point(size = 2.8) +
+  facet_wrap(~ scenario, scales = "free_x") +
+  scale_x_continuous(labels = label_number(suffix = " pts")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Estimated Always-vs.-Never HIV Regimen Effects Across Adjustment Methods",
+    subtitle = "Stratifying, regressing, or matching on collider L1 biases the sharp null near -8 pts\nand flips a +10 pt beneficial regimen negative, while sequential IPW recovers both targets",
+    x = "Estimated Joint Effect E[Y^(1,1) - Y^(0,0)]",
+    y = NULL,
+    color = NULL,
+    caption = "Source: Simulated two-month sequentially randomized HIV cohort (n = 6,000, 200 bootstrap replications)"
+  )
+```
+
+###
+
+Pairing the two panels shows why longitudinal feedback requires g-methods whether the true effect is zero or large: conditioning on a treatment-affected confounder $L_1$ creates selection bias via $A_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$ in both settings and simultaneously strips away indirect benefit along $A_0 \rightarrow L_1 \rightarrow Y$.
+
+## Summary
+
+This tutorial covered Chapter 20: Treatment-Confounder Feedback from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned why sequential exchangeability alone does not salvage stratification, regression, or matching when earlier therapy alters future confounders, how Robins's g-null test verifies zero causal effects on longitudinal tables, and why conditioning on a post-treatment confounder or mismeasured prior exposure introduces collider bias.
+
+For the foundational theory and clinical HIV application behind this chapter, read James M. Robins's `1986` *Mathematical Modelling* paper [*A New Approach to Causal Inference in Mortality Studies with a Sustained Exposure Period—Application to Control of the Healthy Worker Survivor Effect*](https://doi.org/10.1016/0270-0255(86)90088-6) and Miguel A. Hernán, Babette Brumback, and James M. Robins's `2000` *Epidemiology* paper [*Marginal Structural Models to Estimate the Causal Effect of Zidovudine on the Survival of HIV-Positive Men*](https://doi.org/10.1097/00001648-200009000-00012).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/treatment-confounder/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto analysis demonstrates both Robins's g-null paradox on the `32,000`-patient trial (`-13.3` unadjusted and `-8.0` stratified versus `0` causal effect) and the patient-level failure of linear regression (`-7.8`), cumulative-dose modeling (`-8.8`), exact matching (`-7.5`), and mismeasured history control (`-2.2`).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/treatment-confounder/`.
+
+###
+
+Chapter 21 ("G-Methods for Time-Varying Treatments") scales the parametric g-formula, inverse probability weighting of marginal structural models, and g-estimation of structural nested models to multi-period cohorts with censoring and dynamic clinical strategies.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "treatment-confounder")
+```

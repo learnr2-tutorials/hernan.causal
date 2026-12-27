@@ -1,0 +1,1596 @@
+---
+title: "Graphical Representation of Causal Effects"
+subtitle: "Directed acyclic graphs, d-separation, collider bias, faithfulness, and post-treatment conditioning."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 6: Graphical Representation of Causal Effects from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how causal directed acyclic graphs encode qualitative causal assumptions and conditional independencies through d-separation, why adjusting for mediators or colliders distorts causal contrasts, and how faithfulness, positivity, and post-treatment conditioning govern empirical analyses in the NHANES I Epidemiologic Follow-Up Study.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `graphical-representation`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Graphical Representation of Causal Effects"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named graphical-representation. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Graphical Representation of Causal Effects\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Drawing a causal diagram before running regressions forces investigators to state which variables directly alter others and which pairs share prior causes. Every omitted arrow asserts a sharp individual-level null of zero direct effect, while every included common cause links structural counterfactual equations to testable patterns of association.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, causaldata, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(causaldata)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, **[forcats](https://forcats.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for simulating structural counterfactual graphs and plotting conditional contrasts alongside **broom** and **scales**. Pairing those tools with `nhefs_complete` from **causaldata** connects idealized three-node graph rules directly to longitudinal smoking-cessation records.
+
+## Forks, chains, and colliders
+
+Every path in a directed acyclic graph (DAG) is built from three elementary three-node motifs: forks ($A \leftarrow L \rightarrow Y$), chains ($A \rightarrow M \rightarrow Y$), and colliders ($A \rightarrow C \leftarrow Y$). Using `10,000`-person structural counterfactual simulations, this section verifies the causal Markov factorization, demonstrates how conditioning blocks forks and chains while opening colliders, quantifies Berkson's selection bias, and contrasts systematic structural bias against finite-sample noise.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates a `10,000`-row fork ($A \leftarrow L \rightarrow Y$) under the sharp causal null: generate binary baseline smoker status `L` with probability `0.30`, pocket-lighter indicator `A` with probability `0.10 + 0.70 * L`, identical potential outcomes `Y_a0` and `Y_a1` with probability `0.05 + 0.35 * L`, and factual outcome `Y`. Summarize sample size `n`, `prev_L`, `prev_A`, `prev_Y`, the true causal risk difference `true_rd`, and the unadjusted associational risk difference `crude_rd` between `A == 1` and `A == 0`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates a 10,000-row fork (A <- L -> Y) under the sharp causal null: generate binary baseline smoker status L with probability 0.30, pocket-lighter indicator A with probability 0.10 + 0.70 * L, identical potential outcomes Y_a0 and Y_a1 with probability 0.05 + 0.35 * L, and factual outcome Y. Summarize sample size n, prev_L, prev_A, prev_Y, the true causal risk difference true_rd, and the unadjusted associational risk difference crude_rd between A == 1 and A == 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-1-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  L = rbinom(n, 1, 0.30),
+  A = rbinom(n, 1, 0.10 + 0.70 * L),
+  Y_a0 = rbinom(n, 1, 0.05 + 0.35 * L),
+  Y_a1 = Y_a0,
+  Y = if_else(A == 1, Y_a1, Y_a0)
+) |>
+  summarize(
+    n = n(),
+    prev_L = mean(L),
+    prev_A = mean(A),
+    prev_Y = mean(Y),
+    true_rd = mean(Y_a1 - Y_a0),
+    crude_rd = mean(Y[A == 1]) - mean(Y[A == 0])
+  )
+```
+
+###
+
+Omitting an arrow from `A` to `Y` encodes $Y^{a=1} = Y^{a=0}$ for every person (`true_rd = 0`), yet `crude_rd` reaches `0.234` (`23.4` percentage points) because association travels symmetrically along the unblocked fork $A \leftarrow L \rightarrow Y$. Observing `A = 1` shifts posterior probability toward `L = 1`, which in turn predicts elevated outcome risk without any causal action by `A`.
+
+### Exercise 2
+
+Replace the code in that chunk to regenerate the same `set.seed(1)` `10,000`-row fork and stratify by `L`, reporting `L`, `n_stratum`, `share`, `risk_A1`, `risk_A0`, `stratum_rd`, and the `L`-standardized risk difference `std_rd` across the two strata. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to regenerate the same set.seed(1) 10,000-row fork and stratify by L, reporting L, n_stratum, share, risk_A1, risk_A0, stratum_rd, and the L-standardized risk difference std_rd across the two strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-2-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+fork_df <- tibble(
+  L = rbinom(n, 1, 0.30),
+  A = rbinom(n, 1, 0.10 + 0.70 * L),
+  Y_a0 = rbinom(n, 1, 0.05 + 0.35 * L),
+  Y_a1 = Y_a0,
+  Y = if_else(A == 1, Y_a1, Y_a0)
+)
+
+fork_df |>
+  summarize(
+    n_stratum = n(),
+    share = n() / nrow(fork_df),
+    risk_A1 = mean(Y[A == 1]),
+    risk_A0 = mean(Y[A == 0]),
+    stratum_rd = risk_A1 - risk_A0,
+    .by = L
+  ) |>
+  arrange(L) |>
+  mutate(std_rd = sum(share * stratum_rd))
+```
+
+###
+
+Placing a conditioning box around parent `L` blocks the non-collider path $A \leftarrow \boxed{L} \rightarrow Y$, collapsing the `0.234` marginal gap to `-0.0115` when `L = 0`, `-0.00309` when `L = 1`, and `-0.00896` after standardization. Under the causal Markov property ($f(l, a, y) = f(l)f(a \mid l)f(y \mid l)$), `A` and `Y` become conditionally independent ($A \perp\!\!\!\perp Y \mid L$) once their sole shared ancestor is fixed.
+
+### Exercise 3
+
+Update the chunk to check the causal Markov factorization directly on all `8` cells of `(L, A, Y)` from that `set.seed(1)` `10,000`-row fork: compare each cell's empirical joint proportion `f_joint` against the factored product `f_markov = f(L) * f(A | L) * f(Y | L)` with `Y` omitting `A` as a parent, printing `L`, `A`, `Y`, `f_joint`, `f_markov`, and `abs_gap = abs(f_joint - f_markov)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-3
+#| echo: false
+learnr2::question(
+  "Update the chunk to check the causal Markov factorization directly on all 8 cells of (L, A, Y) from that set.seed(1) 10,000-row fork: compare each cell's empirical joint proportion f_joint against the factored product f_markov = f(L) * f(A | L) * f(Y | L) with Y omitting A as a parent, printing L, A, Y, f_joint, f_markov, and abs_gap = abs(f_joint - f_markov). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-3-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+fork_df <- tibble(
+  L = rbinom(n, 1, 0.30),
+  A = rbinom(n, 1, 0.10 + 0.70 * L),
+  Y = rbinom(n, 1, 0.05 + 0.35 * L)
+)
+
+fork_df |>
+  count(L, A, Y, name = "n_cell") |>
+  mutate(f_joint = n_cell / sum(n_cell)) |>
+  mutate(n_L = sum(n_cell), f_L = n_L / nrow(fork_df), .by = L) |>
+  mutate(f_A_given_L = sum(n_cell) / first(n_L), .by = c(L, A)) |>
+  mutate(f_Y_given_L = sum(n_cell) / first(n_L), .by = c(L, Y)) |>
+  mutate(
+    f_markov = f_L * f_A_given_L * f_Y_given_L,
+    abs_gap = abs(f_joint - f_markov)
+  ) |>
+  select(L, A, Y, f_joint, f_markov, abs_gap)
+```
+
+###
+
+Across all `8` cells, the empirical joint distribution `f_joint` matches the parent-conditioned product $f(l)f(a \mid l)f(y \mid l)$ to within `0.000751` (less than one tenth of one percentage point). Removing the $A \rightarrow Y$ arrow drops `A` from `Y`'s parent set $PA_Y$, which mathematically enforces $f(y \mid l, a) = f(y \mid l)$.
+
+### Exercise 4
+
+Replace the chunk code to set `set.seed(1)` and simulate a `10,000`-row causal chain ($A \rightarrow M \rightarrow Y$) from explicit one-step-ahead counterfactuals: generate randomized treatment `A` at `0.50`, potential platelet-reactivity mediators `M_a0` (`0.70`) and `M_a1` (`0.20`), potential vascular outcomes `Y_m0` (`0.10`) and `Y_m1` (`0.50`), recursive individual counterfactuals `Y_a0` and `Y_a1`, and observed `M` and `Y`. Print `n`, `prev_A`, `prev_M`, `prev_Y`, `true_rd`, and `crude_rd`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-4
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to set set.seed(1) and simulate a 10,000-row causal chain (A -> M -> Y) from explicit one-step-ahead counterfactuals: generate randomized treatment A at 0.50, potential platelet-reactivity mediators M_a0 (0.70) and M_a1 (0.20), potential vascular outcomes Y_m0 (0.10) and Y_m1 (0.50), recursive individual counterfactuals Y_a0 and Y_a1, and observed M and Y. Print n, prev_A, prev_M, prev_Y, true_rd, and crude_rd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-4-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  A = rbinom(n, 1, 0.50),
+  M_a0 = rbinom(n, 1, 0.70),
+  M_a1 = rbinom(n, 1, 0.20),
+  Y_m0 = rbinom(n, 1, 0.10),
+  Y_m1 = rbinom(n, 1, 0.50),
+  Y_a0 = if_else(M_a0 == 1, Y_m1, Y_m0),
+  Y_a1 = if_else(M_a1 == 1, Y_m1, Y_m0),
+  M = if_else(A == 1, M_a1, M_a0),
+  Y = if_else(M == 1, Y_m1, Y_m0)
+) |>
+  summarize(
+    n = n(),
+    prev_A = mean(A),
+    prev_M = mean(M),
+    prev_Y = mean(Y),
+    true_rd = mean(Y_a1 - Y_a0),
+    crude_rd = mean(Y[A == 1]) - mean(Y[A == 0])
+  )
+```
+
+###
+
+In a nonparametric structural equation model, recursive composition ($Y^a = Y^{m = M^a}$) produces a `-0.203` true risk reduction (`-0.50` mediator drop times `+0.40` mediator-to-outcome risk increase), which the unconditioned contrast `crude_rd = -0.205` recovers cleanly. Because `A` is unconditionally randomized and no backdoor path exists, association flowing forward along $A \rightarrow M \rightarrow Y$ equals the total causal effect.
+
+### Exercise 5
+
+Update the chain simulation (`set.seed(1)`, `n = 10000`) to stratify on the intermediate variable `M`, printing `M`, `n_stratum`, `risk_A1`, `risk_A0`, and `stratum_rd` for `M == 0` and `M == 1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-5
+#| echo: false
+learnr2::question(
+  "Update the chain simulation (set.seed(1), n = 10000) to stratify on the intermediate variable M, printing M, n_stratum, risk_A1, risk_A0, and stratum_rd for M == 0 and M == 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-5-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  A = rbinom(n, 1, 0.50),
+  M_a0 = rbinom(n, 1, 0.70),
+  M_a1 = rbinom(n, 1, 0.20),
+  Y_m0 = rbinom(n, 1, 0.10),
+  Y_m1 = rbinom(n, 1, 0.50),
+  M = if_else(A == 1, M_a1, M_a0),
+  Y = if_else(M == 1, Y_m1, Y_m0)
+) |>
+  summarize(
+    n_stratum = n(),
+    risk_A1 = mean(Y[A == 1]),
+    risk_A0 = mean(Y[A == 0]),
+    stratum_rd = risk_A1 - risk_A0,
+    .by = M
+  ) |>
+  arrange(M)
+```
+
+###
+
+Conditioning on mediator `M` places a box around a non-collider on $A \rightarrow \boxed{M} \rightarrow Y$, shrinking `stratum_rd` to `0.00981` when `M = 0` and `-0.000603` when `M = 1`. Once platelet reactivity `M` is already known, treatment `A` adds zero predictive information about `Y` ($A \perp\!\!\!\perp Y \mid M$), so adjusting for `M` erases the `-0.203` protective effect completely.
+
+### Exercise 6
+
+Replace the chunk code to set `set.seed(1)` and simulate a `10,000`-row collider ($A \rightarrow C \leftarrow Y$) where genetic variant `A` (`0.40`) and smoking `Y` (`0.30`, with `Y_a1 = Y_a0 = Y`) are generated independently, while cardiac hospitalization `C` occurs with probability `0.05 + 0.45 * A + 0.45 * Y`. Print `n`, `prev_A`, `prev_Y`, `prev_C`, `true_rd`, and `crude_rd`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-6
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to set set.seed(1) and simulate a 10,000-row collider (A -> C <- Y) where genetic variant A (0.40) and smoking Y (0.30, with Y_a1 = Y_a0 = Y) are generated independently, while cardiac hospitalization C occurs with probability 0.05 + 0.45 * A + 0.45 * Y. Print n, prev_A, prev_Y, prev_C, true_rd, and crude_rd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-6-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  A = rbinom(n, 1, 0.40),
+  Y_a0 = rbinom(n, 1, 0.30),
+  Y_a1 = Y_a0,
+  Y = Y_a0,
+  C = rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+) |>
+  summarize(
+    n = n(),
+    prev_A = mean(A),
+    prev_Y = mean(Y),
+    prev_C = mean(C),
+    true_rd = mean(Y_a1 - Y_a0),
+    crude_rd = mean(Y[A == 1]) - mean(Y[A == 0])
+  )
+```
+
+###
+
+Two arrowheads meeting head-to-head at `C` naturally block $A \rightarrow C \leftarrow Y$ when `C` is left unconditioned, yielding `crude_rd = -0.000356` alongside `true_rd = 0`. A shared future consequence cannot create marginal association between two independent causes in the general population ($A \perp\!\!\!\perp Y$).
+
+### Exercise 7
+
+Update that collider simulation (`set.seed(1)`, `n = 10000`) to stratify on common effect `C`, reporting `C`, `n_stratum`, `risk_A1`, `risk_A0`, and `stratum_rd` within both `C == 0` and `C == 1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-7
+#| echo: false
+learnr2::question(
+  "Update that collider simulation (set.seed(1), n = 10000) to stratify on common effect C, reporting C, n_stratum, risk_A1, risk_A0, and stratum_rd within both C == 0 and C == 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-7-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  A = rbinom(n, 1, 0.40),
+  Y = rbinom(n, 1, 0.30),
+  C = rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+) |>
+  summarize(
+    n_stratum = n(),
+    risk_A1 = mean(Y[A == 1]),
+    risk_A0 = mean(Y[A == 0]),
+    stratum_rd = risk_A1 - risk_A0,
+    .by = C
+  ) |>
+  arrange(C)
+```
+
+###
+
+Restricting to hospitalized patients (`C = 1`, $A \rightarrow \boxed{C} \leftarrow Y$) opens the colliding path and fabricates a `-0.359` inverse risk difference (`0.452` vs `0.811`), while `C = 0` shows `-0.146` (`0.0387` vs `0.185`). Among hospitalized individuals lacking genetic risk (`A = 0`), another sufficient cause of admission must usually be present, driving smoking prevalence up to `81.1%` (Berkson's collider-stratification bias under the null).
+
+### Exercise 8
+
+Test how background risk controls the strength of collider explaining-away (`set.seed(1)`): across baseline `C` probabilities `p0` of `0`, `0.05`, `0.20`, and `0.50`, simulate `10,000` independent draws of `A` (`0.40`), `Y` (`0.30`), and noisy-OR collider `C` with probability `1 - (1 - p0) * (1 - 0.60 * A) * (1 - 0.60 * Y)`, restrict to `C == 1`, and print `p0`, `n_C1`, `risk_A1_C1`, `risk_A0_C1`, and `rd_C1`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-8
+#| echo: false
+learnr2::question(
+  "Test how background risk controls the strength of collider explaining-away (set.seed(1)): across baseline C probabilities p0 of 0, 0.05, 0.20, and 0.50, simulate 10,000 independent draws of A (0.40), Y (0.30), and noisy-OR collider C with probability 1 - (1 - p0) * (1 - 0.60 * A) * (1 - 0.60 * Y), restrict to C == 1, and print p0, n_C1, risk_A1_C1, risk_A0_C1, and rd_C1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-8-answer
+#| echo: true
+set.seed(1)
+map(c(0, 0.05, 0.20, 0.50), \(p0) {
+  tibble(
+    A = rbinom(10000, 1, 0.40),
+    Y = rbinom(10000, 1, 0.30),
+    C = rbinom(10000, 1, 1 - (1 - p0) * (1 - 0.60 * A) * (1 - 0.60 * Y))
+  ) |>
+    filter(C == 1) |>
+    summarize(
+      p0 = p0,
+      n_C1 = n(),
+      risk_A1_C1 = mean(Y[A == 1]),
+      risk_A0_C1 = mean(Y[A == 0]),
+      rd_C1 = risk_A1_C1 - risk_A0_C1
+    )
+}) |>
+  list_rbind()
+```
+
+###
+
+When `A` and `Y` are the only pathways to `C = 1` (`p0 = 0`), every hospitalized person without `A` must have `Y = 1` (`risk_A0_C1 = 1.000`), producing a massive `-0.629` spurious risk difference. Even when half of unaffected people enter `C = 1` through unrelated causes (`p0 = 0.50`), restricting to `C = 1` still induces `-0.0853` (`8.5` percentage points) of selection bias under the null.
+
+### Exercise 9
+
+Replace the chunk code to assemble all three `10,000`-row `set.seed(1)` structures (`"Fork (A <- L -> Y)"`, `"Chain (A -> M -> Y)"`, and `"Collider (A -> C <- Y)"`, denoting each third node as `Z`) and fit three linear-probability specifications per graph: `"Unadjusted (Y ~ A)"`, `"Adjusted (Y ~ A + Z)"`, and `"Restricted (Z = 1)"`. Print `dag`, `strategy`, `estimate`, `std.error`, `conf.low`, `conf.high`, `true_rd`, and `bias = estimate - true_rd` for all `9` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-9
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to assemble all three 10,000-row set.seed(1) structures (\"Fork (A <- L -> Y)\", \"Chain (A -> M -> Y)\", and \"Collider (A -> C <- Y)\", denoting each third node as Z) and fit three linear-probability specifications per graph: \"Unadjusted (Y ~ A)\", \"Adjusted (Y ~ A + Z)\", and \"Restricted (Z = 1)\". Print dag, strategy, estimate, std.error, conf.low, conf.high, true_rd, and bias = estimate - true_rd for all 9 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-9-answer
+#| echo: true
+n <- 10000
+dags_list <- list(
+  "Fork (A <- L -> Y)" = {
+    set.seed(1)
+    L <- rbinom(n, 1, 0.30)
+    A <- rbinom(n, 1, 0.10 + 0.70 * L)
+    Y_a0 <- rbinom(n, 1, 0.05 + 0.35 * L)
+    tibble(A = A, Z = L, Y = Y_a0, true_rd = 0)
+  },
+  "Chain (A -> M -> Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.50)
+    M_a0 <- rbinom(n, 1, 0.70)
+    M_a1 <- rbinom(n, 1, 0.20)
+    Y_m0 <- rbinom(n, 1, 0.10)
+    Y_m1 <- rbinom(n, 1, 0.50)
+    M <- if_else(A == 1, M_a1, M_a0)
+    Y <- if_else(M == 1, Y_m1, Y_m0)
+    true_eff <- mean(if_else(M_a1 == 1, Y_m1, Y_m0) - if_else(M_a0 == 1, Y_m1, Y_m0))
+    tibble(A = A, Z = M, Y = Y, true_rd = true_eff)
+  },
+  "Collider (A -> C <- Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.40)
+    Y <- rbinom(n, 1, 0.30)
+    C <- rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+    tibble(A = A, Z = C, Y = Y, true_rd = 0)
+  }
+)
+
+imap(dags_list, \(df, dag_name) {
+  list(
+    "Unadjusted (Y ~ A)" = lm(Y ~ A, data = df),
+    "Adjusted (Y ~ A + Z)" = lm(Y ~ A + Z, data = df),
+    "Restricted (Z = 1)" = lm(Y ~ A, data = filter(df, Z == 1))
+  ) |>
+    imap(\(m, est_name) {
+      tidy(m, conf.int = TRUE) |>
+        filter(term == "A") |>
+        mutate(
+          dag = dag_name,
+          strategy = est_name,
+          true_rd = first(df$true_rd),
+          bias = estimate - true_rd
+        ) |>
+        select(dag, strategy, estimate, std.error, conf.low, conf.high, true_rd, bias)
+    }) |>
+    list_rbind()
+}) |>
+  list_rbind()
+```
+
+###
+
+Routine regression adjustment (`Y ~ A + Z`) produces three opposite outcomes depending on causal topology: it eliminates `+0.234` confounding bias in the fork (`bias = -0.00790`), introduces `+0.208` overadjustment bias in the chain (`estimate = 0.00559` vs `-0.203`), and creates `-0.232` collider bias in the collider (`-0.359` when restricted to `Z = 1`). Valid adjustment requires d-separating all noncausal paths between `A` and `Y` while leaving every directed causal path untouched.
+
+### Exercise 10
+
+Update the chunk to evaluate causal discovery and Markov equivalence across those three `10,000`-row `set.seed(1)` graphs (`dags_list`): for each graph, compute the three marginal correlations (`cor_AZ`, `cor_ZY`, `cor_AY`) alongside the `Z`-adjusted slope `adj_slope_AY` and `adj_p_value` for `A` in `Y ~ A + Z`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-10
+#| echo: false
+learnr2::question(
+  "Update the chunk to evaluate causal discovery and Markov equivalence across those three 10,000-row set.seed(1) graphs (dags_list): for each graph, compute the three marginal correlations (cor_AZ, cor_ZY, cor_AY) alongside the Z-adjusted slope adj_slope_AY and adj_p_value for A in Y ~ A + Z. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-10-answer
+#| echo: true
+n <- 10000
+dags_list <- list(
+  "Fork (A <- L -> Y)" = {
+    set.seed(1)
+    L <- rbinom(n, 1, 0.30)
+    A <- rbinom(n, 1, 0.10 + 0.70 * L)
+    Y <- rbinom(n, 1, 0.05 + 0.35 * L)
+    tibble(A = A, Z = L, Y = Y)
+  },
+  "Chain (A -> M -> Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.50)
+    M_a0 <- rbinom(n, 1, 0.70)
+    M_a1 <- rbinom(n, 1, 0.20)
+    Y_m0 <- rbinom(n, 1, 0.10)
+    Y_m1 <- rbinom(n, 1, 0.50)
+    M <- if_else(A == 1, M_a1, M_a0)
+    Y <- if_else(M == 1, Y_m1, Y_m0)
+    tibble(A = A, Z = M, Y = Y)
+  },
+  "Collider (A -> C <- Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.40)
+    Y <- rbinom(n, 1, 0.30)
+    C <- rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+    tibble(A = A, Z = C, Y = Y)
+  }
+)
+
+imap(dags_list, \(df, dag_name) {
+  adj <- tidy(lm(Y ~ A + Z, data = df)) |> filter(term == "A")
+  tibble(
+    dag = dag_name,
+    cor_AZ = cor(df$A, df$Z),
+    cor_ZY = cor(df$Z, df$Y),
+    cor_AY = cor(df$A, df$Y),
+    adj_slope_AY = adj$estimate,
+    adj_p_value = adj$p.value
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Without prior knowledge of time order, the fork and the chain are observationally Markov-equivalent: both display strong marginal correlations across all three pairs (`|cor_AY|` of `0.304` and `0.228`) that vanish upon conditioning on `Z` (`adj_p_value` of `0.404` and `0.549`). Only the unshielded collider exhibits the opposite statistical signature, pairing near-zero marginal correlation (`cor_AY = -0.000380`) with an unmistakable conditional association (`adj_slope_AY = -0.232`, `p = 1.02e-135`), while distinguishing forks from chains still requires temporal or subject-matter knowledge.
+
+### Exercise 11
+
+Build a rough faceted point-and-interval plot of the `9` estimates (`estimate` with `95%` bounds `conf.low` to `conf.high`) across `"Unadjusted (Y ~ A)"`, `"Adjusted (Y ~ A + Z)"`, and `"Restricted (Z = 1)"` for the three `10,000`-row `set.seed(1)` DAGs, including a dashed reference line at each graph's `true_rd`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forks-chains-and-colliders-11
+#| echo: false
+learnr2::question(
+  "Build a rough faceted point-and-interval plot of the 9 estimates (estimate with 95% bounds conf.low to conf.high) across \"Unadjusted (Y ~ A)\", \"Adjusted (Y ~ A + Z)\", and \"Restricted (Z = 1)\" for the three 10,000-row set.seed(1) DAGs, including a dashed reference line at each graph's true_rd. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-11-answer
+#| echo: true
+#| fig-alt: "Three-panel horizontal point-and-interval plot comparing Unadjusted, Adjusted, and Restricted risk-difference estimates across Fork, Chain, and Collider simulations of 10,000 observations each, with dashed vertical lines at 0 for Fork and Collider and -0.203 for Chain."
+n <- 10000
+dags_list <- list(
+  "Fork (A <- L -> Y)" = {
+    set.seed(1)
+    L <- rbinom(n, 1, 0.30)
+    A <- rbinom(n, 1, 0.10 + 0.70 * L)
+    Y <- rbinom(n, 1, 0.05 + 0.35 * L)
+    tibble(A = A, Z = L, Y = Y, true_rd = 0)
+  },
+  "Chain (A -> M -> Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.50)
+    M_a0 <- rbinom(n, 1, 0.70)
+    M_a1 <- rbinom(n, 1, 0.20)
+    Y_m0 <- rbinom(n, 1, 0.10)
+    Y_m1 <- rbinom(n, 1, 0.50)
+    M <- if_else(A == 1, M_a1, M_a0)
+    Y <- if_else(M == 1, Y_m1, Y_m0)
+    true_eff <- mean(if_else(M_a1 == 1, Y_m1, Y_m0) - if_else(M_a0 == 1, Y_m1, Y_m0))
+    tibble(A = A, Z = M, Y = Y, true_rd = true_eff)
+  },
+  "Collider (A -> C <- Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.40)
+    Y <- rbinom(n, 1, 0.30)
+    C <- rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+    tibble(A = A, Z = C, Y = Y, true_rd = 0)
+  }
+)
+
+imap(dags_list, \(df, dag_name) {
+  list(
+    "Unadjusted (Y ~ A)" = lm(Y ~ A, data = df),
+    "Adjusted (Y ~ A + Z)" = lm(Y ~ A + Z, data = df),
+    "Restricted (Z = 1)" = lm(Y ~ A, data = filter(df, Z == 1))
+  ) |>
+    imap(\(m, est_name) {
+      tidy(m, conf.int = TRUE) |>
+        filter(term == "A") |>
+        mutate(dag = dag_name, strategy = est_name, true_rd = first(df$true_rd))
+    }) |>
+    list_rbind()
+}) |>
+  list_rbind() |>
+  ggplot(aes(x = estimate, y = strategy, xmin = conf.low, xmax = conf.high)) +
+  geom_vline(aes(xintercept = true_rd), linetype = "dashed") +
+  geom_errorbar(width = 0.2) +
+  geom_point() +
+  facet_wrap(~ dag)
+```
+
+###
+
+Stacking the three graphs against their known counterfactual benchmarks shows why narrow `95%` intervals around `+0.234` (unadjusted fork), `+0.00559` (adjusted chain), or `-0.359` (restricted collider) provide zero protection against systematic structural bias. Larger samples tighten the interval width around the biased estimand rather than pulling it toward `true_rd`.
+
+### Exercise 12
+
+Polish that `9`-estimate comparison into a publication-ready stacked forest plot: color-code estimates that `"Identify True Causal Effect"` versus `"Systematic Structural Bias"`, format the horizontal axis in signed percentage points (`+0%` style), stack the three graph panels vertically under a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing `+23.4` pp fork bias, `-20.3` pp mediated truth, and `-35.9` pp collider bias, clear axis labels, and a simulation source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forks-chains-and-colliders-12
+#| echo: false
+learnr2::question(
+  "Polish that 9-estimate comparison into a publication-ready stacked forest plot: color-code estimates that \"Identify True Causal Effect\" versus \"Systematic Structural Bias\", format the horizontal axis in signed percentage points (+0% style), stack the three graph panels vertically under a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing +23.4 pp fork bias, -20.3 pp mediated truth, and -35.9 pp collider bias, clear axis labels, and a simulation source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forks-chains-and-colliders-12-answer
+#| echo: true
+#| fig-alt: "Three-panel stacked horizontal forest plot of estimated risk differences in percentage points across Fork, Chain, and Collider DAGs (n = 10,000 each), contrasting blue unbiased estimates sitting on the dashed true-effect lines (0% for Fork and Collider, -20.3% for Chain) against red structurally biased estimates (+23.4% unadjusted Fork, +0.6% and -0.1% conditioned Chain, and -23.2% adjusted and -35.9% restricted Collider)."
+n <- 10000
+dags_list <- list(
+  "Fork (A <- L -> Y)" = {
+    set.seed(1)
+    L <- rbinom(n, 1, 0.30)
+    A <- rbinom(n, 1, 0.10 + 0.70 * L)
+    Y <- rbinom(n, 1, 0.05 + 0.35 * L)
+    tibble(A = A, Z = L, Y = Y, true_rd = 0)
+  },
+  "Chain (A -> M -> Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.50)
+    M_a0 <- rbinom(n, 1, 0.70)
+    M_a1 <- rbinom(n, 1, 0.20)
+    Y_m0 <- rbinom(n, 1, 0.10)
+    Y_m1 <- rbinom(n, 1, 0.50)
+    M <- if_else(A == 1, M_a1, M_a0)
+    Y <- if_else(M == 1, Y_m1, Y_m0)
+    true_eff <- mean(if_else(M_a1 == 1, Y_m1, Y_m0) - if_else(M_a0 == 1, Y_m1, Y_m0))
+    tibble(A = A, Z = M, Y = Y, true_rd = true_eff)
+  },
+  "Collider (A -> C <- Y)" = {
+    set.seed(1)
+    A <- rbinom(n, 1, 0.40)
+    Y <- rbinom(n, 1, 0.30)
+    C <- rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y)
+    tibble(A = A, Z = C, Y = Y, true_rd = 0)
+  }
+)
+
+imap(dags_list, \(df, dag_name) {
+  list(
+    "Unadjusted (Y ~ A)" = lm(Y ~ A, data = df),
+    "Adjusted (Y ~ A + Z)" = lm(Y ~ A + Z, data = df),
+    "Restricted (Z = 1)" = lm(Y ~ A, data = filter(df, Z == 1))
+  ) |>
+    imap(\(m, est_name) {
+      tidy(m, conf.int = TRUE) |>
+        filter(term == "A") |>
+        mutate(dag = dag_name, strategy = est_name, true_rd = first(df$true_rd))
+    }) |>
+    list_rbind()
+}) |>
+  list_rbind() |>
+  mutate(
+    validity = if_else(
+      (dag == "Fork (A <- L -> Y)" & strategy != "Unadjusted (Y ~ A)") |
+        (dag == "Chain (A -> M -> Y)" & strategy == "Unadjusted (Y ~ A)") |
+        (dag == "Collider (A -> C <- Y)" & strategy == "Unadjusted (Y ~ A)"),
+      "Identifies True Causal Effect",
+      "Systematic Structural Bias"
+    ),
+    strategy = factor(
+      strategy,
+      levels = c("Restricted (Z = 1)", "Adjusted (Y ~ A + Z)", "Unadjusted (Y ~ A)")
+    )
+  ) |>
+  ggplot(aes(x = estimate, y = strategy, xmin = conf.low, xmax = conf.high, color = validity)) +
+  geom_vline(aes(xintercept = true_rd), linetype = "dashed", color = "#4a5568") +
+  geom_errorbar(width = 0.2, linewidth = 0.8) +
+  geom_point(size = 2.6) +
+  facet_wrap(~ dag, ncol = 1) +
+  scale_x_continuous(labels = label_percent(accuracy = 1, style_positive = "plus")) +
+  scale_color_manual(
+    values = c(
+      "Identifies True Causal Effect" = "#2b6cb0",
+      "Systematic Structural Bias" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Estimated Treatment Risk Differences Across Forks, Chains, and Colliders",
+    subtitle = "Conditioning removes +23.4 pp fork bias, erases a -20.3 pp mediated effect,\nand creates -35.9 pp collider-stratification bias when restricted to Z = 1",
+    x = "Estimated Risk Difference (Percentage Points)",
+    y = NULL,
+    color = NULL,
+    caption = "Source: Simulated structural counterfactual DAGs (n = 10,000 per graph, seed = 1; dashed lines mark true causal effects)"
+  )
+```
+
+###
+
+Every blue interval lands squarely on its dashed counterfactual target (`-0.8%` and `-0.3%` vs `0%` in the fork, `-20.5%` vs `-20.3%` in the chain, and `-0.04%` vs `0%` in the collider), whereas red intervals miss by `20` to `36` percentage points. Classifying bias structurally reduces to two root breaches of exchangeability under the null: open shared-cause forks (confounding) and conditioned shared-effect colliders (selection bias).
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Simulate forks, chains, and colliders to test d-separation
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: forks-chains-and-colliders-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Simulate forks, chains, and colliders to test d-separation In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+graphical-representation $ git log --oneline -3
+7e4c19b (HEAD -> main, origin/main) Simulate forks, chains, and colliders to test d-separation
+3b82d04 Initial commit
+```
+
+###
+
+Real epidemiologic cohorts add four subtleties beyond elementary three-node diagrams: conditioning on downstream descendants of colliders, unfaithful distributions where opposing paths cancel, deterministic arrows that violate positivity or consistency, and distinguishing pre-treatment baseline confounders from post-treatment clinical measurements.
+
+## Faithfulness, positivity, and post-treatment conditioning in NHEFS
+
+Applying d-separation in practice requires watching for four extensions beyond basic forks, chains, and colliders: conditioning on descendants of colliders, unfaithful cancellations across subgroups or matched cohorts, deterministic arrows that violate positivity or treatment consistency, and mistakenly adjusting for post-treatment clinical variables. Combining targeted structural simulations with the `1,566`-person `nhefs_complete` follow-up cohort, this section tests each graphical rule empirically.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that sets `set.seed(1)` and extends the `10,000`-row collider ($A \rightarrow C \leftarrow Y$, where independent `A` at `0.40` and `Y` at `0.30` drive cardiac admission `C` with probability `0.05 + 0.45 * A + 0.45 * Y`) by adding downstream diuretic prescription `D` ($C \rightarrow D$) generated with probability `0.10 + 0.75 * C`. Compare tidy slopes and `95%` intervals for `A` across four analyses: `"Unconditioned (Y ~ A)"`, `"Collider restricted (C = 1)"`, `"Descendant restricted (D = 1)"`, and `"Descendant adjusted (Y ~ A + D)"`, printing `analysis`, `n`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that sets set.seed(1) and extends the 10,000-row collider (A -> C <- Y, where independent A at 0.40 and Y at 0.30 drive cardiac admission C with probability 0.05 + 0.45 * A + 0.45 * Y) by adding downstream diuretic prescription D (C -> D) generated with probability 0.10 + 0.75 * C. Compare tidy slopes and 95% intervals for A across four analyses: \"Unconditioned (Y ~ A)\", \"Collider restricted (C = 1)\", \"Descendant restricted (D = 1)\", and \"Descendant adjusted (Y ~ A + D)\", printing analysis, n, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-1-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+desc_df <- tibble(
+  A = rbinom(n, 1, 0.40),
+  Y = rbinom(n, 1, 0.30),
+  C = rbinom(n, 1, 0.05 + 0.45 * A + 0.45 * Y),
+  D = rbinom(n, 1, 0.10 + 0.75 * C)
+)
+
+list(
+  "Unconditioned (Y ~ A)" = lm(Y ~ A, data = desc_df),
+  "Collider restricted (C = 1)" = lm(Y ~ A, data = filter(desc_df, C == 1)),
+  "Descendant restricted (D = 1)" = lm(Y ~ A, data = filter(desc_df, D == 1)),
+  "Descendant adjusted (Y ~ A + D)" = lm(Y ~ A + D, data = desc_df)
+) |>
+  imap(\(m, nm) {
+    tidy(m, conf.int = TRUE) |>
+      filter(term == "A") |>
+      mutate(analysis = nm, n = nobs(m), .before = 1) |>
+      select(analysis, n, estimate, std.error, conf.low, conf.high)
+  }) |>
+  list_rbind()
+```
+
+###
+
+Conditioning on downstream proxy `D` partially opens $A \rightarrow C \leftarrow Y$ even when `C` itself is never touched, producing `-0.168` (`95%` CI `[-0.201, -0.136]`) when restricted to `D = 1` and `-0.115` (`[-0.133, -0.0967]`) when regression-adjusted for `D`. Because diuretic use `D` carries noisy information about collider `C`, stratifying on any descendant of a collider violates d-separation Rule 4 and induces selection bias under the null.
+
+### Exercise 2
+
+Replace the code in this second chunk to test a faithfulness violation from qualitative effect modification (`set.seed(1)`, `n = 10000`): assign `5,000` individuals to `V = 0` and `5,000` to `V = 1`, randomize `A` at `0.50`, generate potential outcomes where `A` raises risk from `0.30` to `0.50` in `V = 0` (`+0.20`) and lowers risk from `0.50` to `0.30` in `V = 1` (`-0.20`), and print `group`, `n`, `true_rd`, and observed `obs_rd` for `"Stratum V = 0"`, `"Stratum V = 1"`, and `"Pooled Population"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-2
+#| echo: false
+learnr2::question(
+  "Replace the code in this second chunk to test a faithfulness violation from qualitative effect modification (set.seed(1), n = 10000): assign 5,000 individuals to V = 0 and 5,000 to V = 1, randomize A at 0.50, generate potential outcomes where A raises risk from 0.30 to 0.50 in V = 0 (+0.20) and lowers risk from 0.50 to 0.30 in V = 1 (-0.20), and print group, n, true_rd, and observed obs_rd for \"Stratum V = 0\", \"Stratum V = 1\", and \"Pooled Population\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-2-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+unfaithful_em <- tibble(
+  V = rep(c(0L, 1L), each = n / 2),
+  A = rbinom(n, 1, 0.50),
+  Y_a0 = if_else(V == 0, rbinom(n, 1, 0.30), rbinom(n, 1, 0.50)),
+  Y_a1 = if_else(V == 0, rbinom(n, 1, 0.50), rbinom(n, 1, 0.30)),
+  Y = if_else(A == 1, Y_a1, Y_a0)
+)
+
+bind_rows(
+  unfaithful_em |>
+    mutate(group = if_else(V == 0, "Stratum V = 0", "Stratum V = 1")) |>
+    summarize(
+      n = n(),
+      true_rd = mean(Y_a1 - Y_a0),
+      obs_rd = mean(Y[A == 1]) - mean(Y[A == 0]),
+      .by = group
+    ),
+  unfaithful_em |>
+    summarize(
+      group = "Pooled Population",
+      n = n(),
+      true_rd = mean(Y_a1 - Y_a0),
+      obs_rd = mean(Y[A == 1]) - mean(Y[A == 0])
+    )
+)
+```
+
+###
+
+Every stratum experiences a roughly `20`-point treatment shift (`obs_rd = 0.203` in `V = 0` and `-0.192` in `V = 1`), so the causal arrow $A \rightarrow Y$ must remain on the DAG even though the pooled contrast cancels to `0.00573`. Faithfulness assumes that d-connected nodes exhibit non-zero association, an assumption violated whenever opposing subgroup effects balance out in equal proportions.
+
+### Exercise 3
+
+Update this second chunk to demonstrate unfaithfulness created intentionally by cohort matching (`set.seed(1)`, `n = 10000`): simulate baseline factor `L` (`0.30`) driving `A` (`0.20 + 0.50 * L`), then construct a `1:1` matched selection indicator `S` that randomly retains equal counts of `A == 1` and `A == 0` inside each level of `L` (`L -> S <- A`). Compare `n`, `prop_A_L1`, `prop_A_L0`, and `diff_A_by_L` between `"Full Cohort (Unconditioned)"` and `"Matched Cohort (S = 1)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-3
+#| echo: false
+learnr2::question(
+  "Update this second chunk to demonstrate unfaithfulness created intentionally by cohort matching (set.seed(1), n = 10000): simulate baseline factor L (0.30) driving A (0.20 + 0.50 * L), then construct a 1:1 matched selection indicator S that randomly retains equal counts of A == 1 and A == 0 inside each level of L (L -> S <- A). Compare n, prop_A_L1, prop_A_L0, and diff_A_by_L between \"Full Cohort (Unconditioned)\" and \"Matched Cohort (S = 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-3-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+match_df <- tibble(
+  L = rbinom(n, 1, 0.30),
+  A = rbinom(n, 1, 0.20 + 0.50 * L)
+) |>
+  mutate(n_min = min(sum(A == 1), sum(A == 0)), .by = L) |>
+  mutate(
+    rank_in_arm = sample(n()),
+    S = as.integer(rank_in_arm <= first(n_min)),
+    .by = c(L, A)
+  )
+
+bind_rows(
+  match_df |>
+    summarize(
+      cohort = "Full Cohort (Unconditioned)",
+      n = n(),
+      prop_A_L1 = mean(A[L == 1]),
+      prop_A_L0 = mean(A[L == 0]),
+      diff_A_by_L = prop_A_L1 - prop_A_L0
+    ),
+  match_df |>
+    filter(S == 1) |>
+    summarize(
+      cohort = "Matched Cohort (S = 1)",
+      n = n(),
+      prop_A_L1 = mean(A[L == 1]),
+      prop_A_L0 = mean(A[L == 0]),
+      diff_A_by_L = prop_A_L1 - prop_A_L0
+    )
+)
+```
+
+###
+
+Restricting to `S = 1` (`4,578` matched subjects) leaves two d-connected paths open between `L` and `A` ($L \rightarrow A$ and $L \rightarrow \boxed{S} \leftarrow A$), yet `diff_A_by_L` drops from `0.503` (`0.702` vs `0.199`) to `0` (`0.500` vs `0.500`). Matching engineers a collider association along $L \rightarrow \boxed{S} \leftarrow A$ of `-0.503` that cancels the `+0.503` direct path by design.
+
+### Exercise 4
+
+Replace the chunk code to test a bold deterministic arrow ($L \xrightarrow{\text{bold}} A$) that violates positivity (`set.seed(1)`, `n = 10000`): sample severity `L` from `0`, `1`, and `2` with probabilities `0.40`, `0.40`, and `0.20`, assign treatment `A` with probabilities `0.25` (`L = 0`), `0.65` (`L = 1`), and `0.00` (`L = 2`, deterministic contraindication), and generate counterfactual risks `(0.20, 0.45, 0.80)` under `A = 0` versus `(0.10, 0.25, 0.35)` under `A = 1`. Report `true_pop_rd`, the `L < 2` subpopulation truth `true_L01_rd`, complete-stratum standardization `naive_std_L01`, and Horvitz-Thompson IP weighting `naive_ht_ipw` using empirical `p_hat = Pr[A = 1 | L]`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-4
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to test a bold deterministic arrow (L -> A) that violates positivity (set.seed(1), n = 10000): sample severity L from 0, 1, and 2 with probabilities 0.40, 0.40, and 0.20, assign treatment A with probabilities 0.25 (L = 0), 0.65 (L = 1), and 0.00 (L = 2, deterministic contraindication), and generate counterfactual risks (0.20, 0.45, 0.80) under A = 0 versus (0.10, 0.25, 0.35) under A = 1. Report true_pop_rd, the L < 2 subpopulation truth true_L01_rd, complete-stratum standardization naive_std_L01, and Horvitz-Thompson IP weighting naive_ht_ipw using empirical p_hat = Pr[A = 1 | L]. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-4-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+pos_df <- tibble(
+  L = sample(c(0L, 1L, 2L), size = n, replace = TRUE, prob = c(0.40, 0.40, 0.20)),
+  p_treat = case_when(L == 0 ~ 0.25, L == 1 ~ 0.65, L == 2 ~ 0.00),
+  A = rbinom(n, 1, p_treat),
+  Y_a0 = rbinom(n, 1, case_when(L == 0 ~ 0.20, L == 1 ~ 0.45, L == 2 ~ 0.80)),
+  Y_a1 = rbinom(n, 1, case_when(L == 0 ~ 0.10, L == 1 ~ 0.25, L == 2 ~ 0.35)),
+  Y = if_else(A == 1, Y_a1, Y_a0)
+)
+
+pos_df |>
+  mutate(p_hat = mean(A), .by = L) |>
+  summarize(
+    true_pop_rd = mean(Y_a1 - Y_a0),
+    true_L01_rd = mean((Y_a1 - Y_a0)[L < 2]),
+    naive_std_L01 = sum(
+      (c(mean(L == 0), mean(L == 1)) / mean(L < 2)) *
+        c(
+          mean(Y[L == 0 & A == 1]) - mean(Y[L == 0 & A == 0]),
+          mean(Y[L == 1 & A == 1]) - mean(Y[L == 1 & A == 0])
+        )
+    ),
+    naive_ht_ipw = mean(if_else(A == 1, Y / p_hat, 0)) -
+      mean(if_else(A == 0, Y / (1 - p_hat), 0))
+  )
+```
+
+###
+
+Standard causal graphs look identical whether `p_treat` in `L = 2` is `0.05` or `0.00`, yet the deterministic zero makes `true_pop_rd = -0.206` unidentifiable without extrapolation. Restricting standardization to `L < 2` recovers only the healthier subpopulation contrast (`-0.155` vs `true_L01_rd = -0.147`), while `naive_ht_ipw` silently drops `L = 2` from the treated pseudo-population (`0` treated cases) but keeps `L = 2`'s `80%` untreated mortality in the control arm, distorting the estimate to `-0.288`.
+
+### Exercise 5
+
+Update the chunk to illustrate why ambiguous state nodes violate consistency when multiple upstream interventions reach `A` (`set.seed(1)`, `n = 10000`): simulate independent caloric restriction `Z` (`0.30`) and vigorous exercise `E` (`0.30`), weight-loss indicator `A` with probability `pmin(0.05 + 0.55 * Z + 0.35 * E, 0.95)`, and mortality `Y` with probability `pmax(0.30 - 0.08 * A - 0.12 * E, 0.02)` where `E` also lowers `Y` directly outside `A`. Report `obs_rd_A`, `diet_only_rd` (`Z = 1` vs `0` when `E = 0`), `exercise_only_rd` (`E = 1` vs `0` when `Z = 0`), `rd_A_given_no_exercise`, and `rd_A_given_exercise`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-5
+#| echo: false
+learnr2::question(
+  "Update the chunk to illustrate why ambiguous state nodes violate consistency when multiple upstream interventions reach A (set.seed(1), n = 10000): simulate independent caloric restriction Z (0.30) and vigorous exercise E (0.30), weight-loss indicator A with probability pmin(0.05 + 0.55 * Z + 0.35 * E, 0.95), and mortality Y with probability pmax(0.30 - 0.08 * A - 0.12 * E, 0.02) where E also lowers Y directly outside A. Report obs_rd_A, diet_only_rd (Z = 1 vs 0 when E = 0), exercise_only_rd (E = 1 vs 0 when Z = 0), rd_A_given_no_exercise, and rd_A_given_exercise. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-5-answer
+#| echo: true
+set.seed(1)
+n <- 10000
+tibble(
+  Z = rbinom(n, 1, 0.30),
+  E = rbinom(n, 1, 0.30),
+  A = rbinom(n, 1, pmin(0.05 + 0.55 * Z + 0.35 * E, 0.95)),
+  Y = rbinom(n, 1, pmax(0.30 - 0.08 * A - 0.12 * E, 0.02))
+) |>
+  summarize(
+    obs_rd_A = mean(Y[A == 1]) - mean(Y[A == 0]),
+    diet_only_rd = mean(Y[Z == 1 & E == 0]) - mean(Y[Z == 0 & E == 0]),
+    exercise_only_rd = mean(Y[Z == 0 & E == 1]) - mean(Y[Z == 0 & E == 0]),
+    rd_A_given_no_exercise = mean(Y[A == 1 & E == 0]) - mean(Y[A == 0 & E == 0]),
+    rd_A_given_exercise = mean(Y[A == 1 & E == 1]) - mean(Y[A == 0 & E == 1])
+  )
+```
+
+###
+
+Intervening via caloric restriction reduces mortality by `-0.0614`, whereas intervening via exercise reduces mortality by `-0.166` because `E` also acts along a direct non-weight pathway $E \rightarrow Y$. Drawing `"weight loss"` `A` as a treatment node without specifying `Z` versus `E` yields an uninterpretable observational blend (`obs_rd_A = -0.123`) until `E`'s backdoor fork ($A \leftarrow E \rightarrow Y$) is conditioned on (`-0.0905` and `-0.0676` vs `-0.08` structural truth).
+
+### Exercise 6
+
+Replace the chunk code to audit the longitudinal variables and deterministic relationships in `nhefs_complete` from **causaldata**, summarizing sample size `n`, `1971`–`1982` quitting proportion `prop_quit` (`qsmk`), mean weight change `mean_wt82_71`, deterministic cigarette-drop proportion `exact_quit_cigs_det` checking `smkintensity82_71 == -smokeintensity` among quitters, maximum identity discrepancy `max_wt_identity_err` for `abs((wt71 + wt82_71) - wt82)`, missing `1982` systolic blood pressure count `missing_sbp82` (`sbp`), and `1992` mortality rate `prop_death92` (`death`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-6
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to audit the longitudinal variables and deterministic relationships in nhefs_complete from causaldata, summarizing sample size n, 1971-1982 quitting proportion prop_quit (qsmk), mean weight change mean_wt82_71, deterministic cigarette-drop proportion exact_quit_cigs_det checking smkintensity82_71 == -smokeintensity among quitters, maximum identity discrepancy max_wt_identity_err for abs((wt71 + wt82_71) - wt82), missing 1982 systolic blood pressure count missing_sbp82 (sbp), and 1992 mortality rate prop_death92 (death). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-6-answer
+#| echo: true
+nhefs_complete |>
+  summarize(
+    n = n(),
+    prop_quit = mean(qsmk),
+    mean_wt82_71 = mean(wt82_71),
+    exact_quit_cigs_det = mean(smkintensity82_71[qsmk == 1] == -smokeintensity[qsmk == 1]),
+    max_wt_identity_err = max(abs((wt71 + wt82_71) - wt82)),
+    missing_sbp82 = sum(is.na(sbp)),
+    prop_death92 = mean(death)
+  )
+```
+
+###
+
+Across the `1,566` adult smokers (`prop_quit = 0.257`, `mean_wt82_71 = 2.64` kg), two deterministic relationships hold exactly: `100%` of quitters satisfy `smkintensity82_71 == -smokeintensity` (`exact_quit_cigs_det = 1`), and `1982` weight `wt82` equals `wt71 + wt82_71` with `max_wt_identity_err = 0`. Meanwhile, `sbp` (`1982` systolic blood pressure, `29` missing) and `death` (`18.6%` deceased by `1992`) occur chronologically on or after `1982`, placing them downstream of `qsmk` on the causal timeline.
+
+### Exercise 7
+
+Update the chunk to compare empirical positivity in `nhefs_complete` between a fine baseline confounder grid (`sex` crossed with five `10`-year `age` bands `24`–`74`, five `smokeintensity` bands `0, 10, 20, 30, 40, Inf`, and `active`) and a coarsened `sex`-by-`age`-band grid, reporting `grid`, `occupied_cells`, `zero_quit_cells`, `all_quit_cells`, and `violating_smokers`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-7
+#| echo: false
+learnr2::question(
+  "Update the chunk to compare empirical positivity in nhefs_complete between a fine baseline confounder grid (sex crossed with five 10-year age bands 24-74, five smokeintensity bands 0, 10, 20, 30, 40, Inf, and active) and a coarsened sex-by-age-band grid, reporting grid, occupied_cells, zero_quit_cells, all_quit_cells, and violating_smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-7-answer
+#| echo: true
+nhefs_pos <- nhefs_complete |>
+  mutate(
+    age_band = cut(age, breaks = c(24, 34, 44, 54, 64, 74)),
+    cigs_band = cut(smokeintensity, breaks = c(0, 10, 20, 30, 40, Inf))
+  )
+
+bind_rows(
+  nhefs_pos |>
+    summarize(n = n(), prop_quit = mean(qsmk), .by = c(sex, age_band, cigs_band, active)) |>
+    summarize(
+      grid = "Fine (sex x age x cigs x active)",
+      occupied_cells = n(),
+      zero_quit_cells = sum(prop_quit == 0),
+      all_quit_cells = sum(prop_quit == 1),
+      violating_smokers = sum(n[prop_quit %in% c(0, 1)])
+    ),
+  nhefs_pos |>
+    summarize(n = n(), prop_quit = mean(qsmk), .by = c(sex, age_band)) |>
+    summarize(
+      grid = "Coarsened (sex x age)",
+      occupied_cells = n(),
+      zero_quit_cells = sum(prop_quit == 0),
+      all_quit_cells = sum(prop_quit == 1),
+      violating_smokers = sum(n[prop_quit %in% c(0, 1)])
+    )
+)
+```
+
+###
+
+Even when no biological law forbids quitting, slicing `1,566` smokers across four baseline variables produces `35` finite-sample positivity violations (`30` cells with `0%` quitting and `5` cells with `100%` quitting across `97` participants) out of `128` occupied cells. Coarsening to `10` sex-by-age cells restores `0` violations, illustrating why rich multivariable DAG adjustment sets in Part II require parametric smoothing rather than cell-by-cell stratification.
+
+### Exercise 8
+
+Replace the chunk code to test baseline fork blocking versus post-treatment mediator blocking on `1982` systolic blood pressure (`sbp`) among the `1,537` `nhefs_complete` participants with observed `sbp`: compare tidy `qsmk` estimates (`model`, `n`, `estimate`, `std.error`, `conf.low`, `conf.high`) across `"1. Unadjusted (sbp ~ qsmk)"`, `"2. Baseline 1971 L adjusted"` (adjusting for `sex`, `age`, `age^2`, `race`, `education`, `smokeintensity`, `smokeintensity^2`, `smokeyrs`, `smokeyrs^2`, `exercise`, `active`, `wt71`, and `wt71^2`), and `"3. Baseline 1971 L + post-treatment wt82_71"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-8
+#| echo: false
+learnr2::question(
+  "Replace the chunk code to test baseline fork blocking versus post-treatment mediator blocking on 1982 systolic blood pressure (sbp) among the 1,537 nhefs_complete participants with observed sbp: compare tidy qsmk estimates (model, n, estimate, std.error, conf.low, conf.high) across \"1. Unadjusted (sbp ~ qsmk)\", \"2. Baseline 1971 L adjusted\" (adjusting for sex, age, age^2, race, education, smokeintensity, smokeintensity^2, smokeyrs, smokeyrs^2, exercise, active, wt71, and wt71^2), and \"3. Baseline 1971 L + post-treatment wt82_71\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-8-answer
+#| echo: true
+sbp_df <- filter(nhefs_complete, !is.na(sbp))
+
+list(
+  "1. Unadjusted (sbp ~ qsmk)" = lm(sbp ~ qsmk, data = sbp_df),
+  "2. Baseline 1971 L adjusted" = lm(
+    sbp ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = sbp_df
+  ),
+  "3. Baseline 1971 L + post-treatment wt82_71" = lm(
+    sbp ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2) + wt82_71,
+    data = sbp_df
+  )
+) |>
+  imap(\(m, nm) {
+    tidy(m, conf.int = TRUE) |>
+      filter(term == "qsmk") |>
+      mutate(model = nm, n = nobs(m), .before = 1) |>
+      select(model, n, estimate, std.error, conf.low, conf.high)
+  }) |>
+  list_rbind()
+```
+
+###
+
+Blocking `1971` baseline forks cuts the crude `+3.82` mmHg blood-pressure gap (`[1.64, 6.01]`) by more than half to `+1.83` mmHg (`[-0.211, 3.87]`) because older smokers both quit more often and carry higher systolic pressure. Adding `1971`–`1982` weight gain `wt82_71` shrinks the `qsmk` coefficient almost in half again to `+0.989` mmHg (`[-1.08, 3.06]`) because `wt82_71` sits on the causal chain $\text{qsmk} \rightarrow \text{wt82\_71} \rightarrow \text{sbp}$ and can also collide with unmeasured metabolic drivers of both weight gain and hypertension.
+
+### Exercise 9
+
+Update the chunk to compare `5` DAG-classified models for `1971`–`1982` weight change (`wt82_71`) on `qsmk` in `nhefs_complete`: `"Unadjusted (open 1971 fork)"`, `"Baseline 1971 L (valid DAG set)"` (using the same `1971` baseline adjustment set), `"Post-treatment 1982 weight (wt82 replaces wt71)"`, `"Post-outcome 1992 survivors (death = 0)"`, and `"Post-outcome 1992 decedents (death = 1 collider)"`. Print `specification`, `n`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-9
+#| echo: false
+learnr2::question(
+  "Update the chunk to compare 5 DAG-classified models for 1971-1982 weight change (wt82_71) on qsmk in nhefs_complete: \"Unadjusted (open 1971 fork)\", \"Baseline 1971 L (valid DAG set)\" (using the same 1971 baseline adjustment set), \"Post-treatment 1982 weight (wt82 replaces wt71)\", \"Post-outcome 1992 survivors (death = 0)\", and \"Post-outcome 1992 decedents (death = 1 collider)\". Print specification, n, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-9-answer
+#| echo: true
+wt_specs <- list(
+  "Unadjusted (open 1971 fork)" = lm(wt82_71 ~ qsmk, data = nhefs_complete),
+  "Baseline 1971 L (valid DAG set)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = nhefs_complete
+  ),
+  "Post-treatment 1982 weight (wt82 replaces wt71)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt82 + I(wt82^2),
+    data = nhefs_complete
+  ),
+  "Post-outcome 1992 survivors (death = 0)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 0)
+  ),
+  "Post-outcome 1992 decedents (death = 1 collider)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 1)
+  )
+)
+
+imap(wt_specs, \(m, nm) {
+  tidy(m, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(specification = nm, n = nobs(m), .before = 1) |>
+    select(specification, n, estimate, std.error, conf.low, conf.high)
+}) |>
+  list_rbind()
+```
+
+###
+
+Adjusting for pre-treatment `1971` common causes raises the crude `+2.54` kg gap to `+3.46` kg (`[2.60, 4.32]`), whereas mistakenly substituting `1982` follow-up weight `wt82` (a deterministic collider of `wt71` and `wt82_71`) drags the estimate back down to `+2.55` kg (`[1.71, 3.38]`). Conditioning on post-outcome `1992` mortality splits the estimate between `+3.85` kg in survivors (`n = 1,275`) and `+1.89` kg (`[-0.219, 4.01]`, `n = 291`) among decedents because smoking and occult wasting illness collide at `death = 1` ($\text{qsmk} \rightarrow \text{death} \leftarrow U \rightarrow \text{wt82\_71}$).
+
+### Exercise 10
+
+Update the chunk to contrast direct physiological versus geographic surrogate effect modification in `nhefs_complete`: within `"Baseline 25+ cigs/day"` versus `"Baseline <25 cigs/day"` (`smokeintensity >= 25`) and within `"Lower tobacco-tax state"` versus `"High tobacco-tax state"` (`hightax82` `0` vs `1` among non-missing state records), fit `wt82_71 ~ qsmk + sex + age + age^2 + race + wt71 + wt71^2` and print `modifier_type`, `stratum`, `n`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-10
+#| echo: false
+learnr2::question(
+  "Update the chunk to contrast direct physiological versus geographic surrogate effect modification in nhefs_complete: within \"Baseline 25+ cigs/day\" versus \"Baseline <25 cigs/day\" (smokeintensity >= 25) and within \"Lower tobacco-tax state\" versus \"High tobacco-tax state\" (hightax82 0 vs 1 among non-missing state records), fit wt82_71 ~ qsmk + sex + age + age^2 + race + wt71 + wt71^2 and print modifier_type, stratum, n, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-10-answer
+#| echo: true
+bind_rows(
+  nhefs_complete |>
+    mutate(
+      stratum = if_else(smokeintensity >= 25, "Baseline 25+ cigs/day", "Baseline <25 cigs/day")
+    ) |>
+    nest(.by = stratum) |>
+    mutate(
+      modifier_type = "Direct physiological (1971 intensity)",
+      fit = map(data, \(d) {
+        m <- lm(wt82_71 ~ qsmk + sex + age + I(age^2) + race + wt71 + I(wt71^2), data = d)
+        tidy(m, conf.int = TRUE) |> filter(term == "qsmk") |> mutate(n = nrow(d))
+      })
+    ) |>
+    select(modifier_type, stratum, fit) |>
+    unnest(fit),
+  nhefs_complete |>
+    filter(!is.na(hightax82)) |>
+    mutate(
+      stratum = if_else(hightax82 == 1, "High tobacco-tax state", "Lower tobacco-tax state")
+    ) |>
+    nest(.by = stratum) |>
+    mutate(
+      modifier_type = "Geographic surrogate (state tax)",
+      fit = map(data, \(d) {
+        m <- lm(wt82_71 ~ qsmk + sex + age + I(age^2) + race + wt71 + I(wt71^2), data = d)
+        tidy(m, conf.int = TRUE) |> filter(term == "qsmk") |> mutate(n = nrow(d))
+      })
+    ) |>
+    select(modifier_type, stratum, fit) |>
+    unnest(fit)
+) |>
+  select(modifier_type, stratum, n, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Heavy `1971` smokers (`25+` cigarettes/day) gain `+4.02` kg upon quitting versus `+2.96` kg among lighter smokers through stronger nicotine-metabolic rebound, whereas state tax status (`+3.73` kg vs `+1.30` kg) acts as a surrogate effect modifier associated with regional diet, smoking intensity, and demographics rather than directly altering human metabolism. Because standard DAGs do not distinguish surrogate from causal effect modifiers, changing a surrogate variable like state tax rates need not alter any individual's biological response to quitting.
+
+### Exercise 11
+
+Return to the `5` `nhefs_complete` `wt82_71` specifications from Exercise 9 and build a rough horizontal point-and-interval plot of `estimate` (`conf.low` to `conf.high`) across the `5` specifications, adding a dashed vertical reference line at the valid `1971` baseline-adjusted estimate (`3.46` kg). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-11
+#| echo: false
+learnr2::question(
+  "Return to the 5 nhefs_complete wt82_71 specifications from Exercise 9 and build a rough horizontal point-and-interval plot of estimate (conf.low to conf.high) across the 5 specifications, adding a dashed vertical reference line at the valid 1971 baseline-adjusted estimate (3.46 kg). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-11-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval plot of estimated smoking-cessation weight change across five NHEFS regression specifications, showing a dashed vertical line at 3.46 kg for the valid 1971 baseline confounder model and lower estimates near 2.54 kg (unadjusted), 2.55 kg (1982 weight adjusted), and 1.89 kg (1992 decedents)."
+wt_specs <- list(
+  "Unadjusted (open 1971 fork)" = lm(wt82_71 ~ qsmk, data = nhefs_complete),
+  "Baseline 1971 L (valid DAG set)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = nhefs_complete
+  ),
+  "Post-treatment 1982 weight (wt82 replaces wt71)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt82 + I(wt82^2),
+    data = nhefs_complete
+  ),
+  "Post-outcome 1992 survivors (death = 0)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 0)
+  ),
+  "Post-outcome 1992 decedents (death = 1 collider)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 1)
+  )
+)
+
+imap(wt_specs, \(m, nm) {
+  tidy(m, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(specification = nm)
+}) |>
+  list_rbind() |>
+  ggplot(aes(x = estimate, y = specification, xmin = conf.low, xmax = conf.high)) +
+  geom_vline(xintercept = 3.46, linetype = "dashed") +
+  geom_errorbar(width = 0.2) +
+  geom_point()
+```
+
+###
+
+Placing all five specifications on one kilogram scale reveals how conditioning on `1982` follow-up weight (`+2.55` kg) mimics leaving `1971` baseline forks completely unadjusted (`+2.54` kg), while restricting to `1992` decedents (`+1.89` kg) pulls the interval across zero (`-0.22` to `+4.01` kg).
+
+### Exercise 12
+
+Polish that `5`-specification `nhefs_complete` comparison into a publication-ready horizontal forest plot: order specifications top-to-bottom from unadjusted through `1992` decedents, color-code `"Valid Pre-Treatment Fork Set"`, `"Unblocked Baseline Fork"`, and `"Post-Treatment Descendant / Collider"`, format horizontal tick labels in signed kilograms (`+0 kg`), add dashed (`+3.46` kg) and dotted (`0` kg) reference lines under a minimal theme with the legend on top, and supply a declarative title, a takeaway subtitle citing `+3.46` kg versus `+2.54` kg, `+2.55` kg, and `+1.89` kg, clear labels, and an NHEFS `1971`–`1992` source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-12
+#| echo: false
+learnr2::question(
+  "Polish that 5-specification nhefs_complete comparison into a publication-ready horizontal forest plot: order specifications top-to-bottom from unadjusted through 1992 decedents, color-code \"Valid Pre-Treatment Fork Set\", \"Unblocked Baseline Fork\", and \"Post-Treatment Descendant / Collider\", format horizontal tick labels in signed kilograms (+0 kg), add dashed (+3.46 kg) and dotted (0 kg) reference lines under a minimal theme with the legend on top, and supply a declarative title, a takeaway subtitle citing +3.46 kg versus +2.54 kg, +2.55 kg, and +1.89 kg, clear labels, and an NHEFS 1971-1992 source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: faithfulness-positivity-and-post-treatment-conditioning-12-answer
+#| echo: true
+#| fig-alt: "Horizontal forest plot of estimated 1971-1982 weight change from quitting smoking in NHEFS across five specifications, contrasting the blue Valid Pre-Treatment Fork Set (+3.46 kg, 95% CI +2.60 to +4.32 kg) against the amber Unblocked Baseline Fork (+2.54 kg) and three red Post-Treatment Descendant / Collider specifications (+2.55 kg adjusting for 1982 weight, +3.85 kg in 1992 survivors, and +1.89 kg in 1992 decedents)."
+wt_specs <- list(
+  "Unadjusted (open 1971 fork)" = lm(wt82_71 ~ qsmk, data = nhefs_complete),
+  "Baseline 1971 L (valid DAG set)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = nhefs_complete
+  ),
+  "Post-treatment 1982 weight (wt82 replaces wt71)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt82 + I(wt82^2),
+    data = nhefs_complete
+  ),
+  "Post-outcome 1992 survivors (death = 0)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 0)
+  ),
+  "Post-outcome 1992 decedents (death = 1 collider)" = lm(
+    wt82_71 ~ qsmk + sex + age + I(age^2) + race + factor(education) +
+      smokeintensity + I(smokeintensity^2) + smokeyrs + I(smokeyrs^2) +
+      factor(exercise) + factor(active) + wt71 + I(wt71^2),
+    data = filter(nhefs_complete, death == 1)
+  )
+)
+
+imap(wt_specs, \(m, nm) {
+  tidy(m, conf.int = TRUE) |>
+    filter(term == "qsmk") |>
+    mutate(specification = nm)
+}) |>
+  list_rbind() |>
+  mutate(
+    dag_role = case_when(
+      str_detect(specification, "Baseline 1971") ~ "Valid Pre-Treatment Fork Set",
+      str_detect(specification, "Unadjusted") ~ "Unblocked Baseline Fork",
+      TRUE ~ "Post-Treatment Descendant / Collider"
+    ),
+    specification = fct_rev(fct_inorder(specification))
+  ) |>
+  ggplot(aes(x = estimate, y = specification, xmin = conf.low, xmax = conf.high, color = dag_role)) +
+  geom_vline(xintercept = 3.462, linetype = "dashed", color = "#2b6cb0") +
+  geom_vline(xintercept = 0, linetype = "dotted", color = "#718096") +
+  geom_errorbar(width = 0.2, linewidth = 0.8) +
+  geom_point(size = 2.7) +
+  scale_x_continuous(labels = label_number(suffix = " kg", style_positive = "plus")) +
+  scale_color_manual(
+    values = c(
+      "Valid Pre-Treatment Fork Set" = "#2b6cb0",
+      "Unblocked Baseline Fork" = "#d69e2e",
+      "Post-Treatment Descendant / Collider" = "#c53030"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Estimated Smoking Cessation Weight Gain Under Valid vs. Biased Conditioning",
+    subtitle = "Pre-treatment 1971 adjustment yields +3.46 kg vs. +2.54 kg crude,\nwhereas 1982 weight (+2.55 kg) and 1992 decedent collider restriction (+1.89 kg) distort the effect",
+    x = "Estimated 1971-1982 Weight Change From Quitting Smoking",
+    y = NULL,
+    color = NULL,
+    caption = "Source: NHANES I Epidemiologic Follow-Up Study (NHEFS), 1971-1992 (n = 1,566 overall; bars show 95% CIs)"
+  )
+```
+
+###
+
+Ordering variables chronologically along a causal DAG separates valid baseline adjustment (`1971` confounders, `+3.46` kg) from the post-treatment traps that routinely corrupt observational reports (`1982` follow-up weight at `+2.55` kg and `1992` mortality restriction at `+1.89` kg). Chapters 7 and 8 build directly on this graphical classification to formalize backdoor confounding criteria, Single World Intervention Graphs, and IP-weighted correction for selection bias.
+
+## Summary
+
+This tutorial covered Chapter 6: Graphical Representation of Causal Effects from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how causal directed acyclic graphs encode qualitative causal assumptions and conditional independencies through d-separation, why adjusting for mediators or colliders distorts causal contrasts, and how faithfulness, positivity, and post-treatment conditioning govern empirical analyses in the NHANES I Epidemiologic Follow-Up Study.
+
+For foundational methodological treatments of d-separation and graphical bias classification, see Judea Pearl's `1995` *Biometrika* paper [*Causal Diagrams for Empirical Research*](https://doi.org/10.1093/biomet/82.4.669) and Miguel A. Hernán, Sonia Hernández-Díaz, and James M. Robins's `2004` *Epidemiology* paper [*A Structural Approach to Selection Bias*](https://doi.org/10.1097/01.ede.0000135174.63482.43).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/graphical-representation/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto report pairs `10,000`-person structural simulations of forks (`+23.4` pp crude vs `-0.8` pp adjusted), chains (`-20.5` pp total vs `+0.6` pp mediator-blocked), colliders (`-35.9` pp restricted to `C = 1` and `-16.8` pp restricted to descendant `D = 1`), and unfaithful cancellations with empirical NHEFS contrasts separating valid `1971` pre-treatment adjustment (`+3.46` kg) from post-treatment `1982` and `1992` conditioning (`+2.55` kg and `+1.89` kg).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/graphical-representation/`.
+
+###
+
+Chapter 7 ("Confounding") introduces backdoor paths and Single World Intervention Graphs (SWIGs) to unify graphical d-separation with explicit counterfactual exchangeability.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "graphical-representation")
+```

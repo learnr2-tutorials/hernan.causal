@@ -31,7 +31,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 1: A Definition of Causal Effect from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how counterfactual potential outcomes define individual and population causal effects, how additive and multiplicative effect measures summarize risk contrasts, and why observed associations diverge from causal effects when baseline prognosis differs across treatment groups.
+This tutorial covers Chapter 1: A Definition of Causal Effect from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how potential outcomes define a causal effect, and why an association in observed data can differ from it. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -69,7 +69,7 @@ analysis_files
 
 ###
 
-Everyday decision-making already relies on comparing what happens when an action $A$ is taken versus withheld, such as giving medicine to a sick child rather than avoiding treatment because treated children stayed home the next day. Formal notation turns that intuition into precise counterfactual definitions using uppercase letters for random variables ($A$ for treatment, $Y$ for outcome) and lowercase letters ($a = 1$, $a = 0$) for specific values.
+The chapter writes $A$ for the treatment and $Y$ for the outcome, with lowercase letters such as $a = 1$ for particular values. $Y^{a=1}$ is the outcome a person would have if treated.
 
 ### Exercise 2
 
@@ -99,11 +99,11 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for summarizing potential-outcome tables, tidying sample estimates, and formatting percentage axes. Pairing these tools with **causaldata** supplies the `20`-member Greek pantheon heart-transplant dataset `greek_data`.
+**causaldata** holds `greek_data`, the chapter's family of Zeus. **broom** turns model output into tibbles, and **scales** formats percentages on plot axes.
 
 ### Exercise 3
 
-Read the documentation for `greek_data` from **causaldata** so you know what each variable records before building any tables.
+Read the help page for `greek_data`, so that you know what each variable records.
 
 In the R Terminal, run `?greek_data`. CP/CR.
 
@@ -111,7 +111,7 @@ In the R Terminal, run `?greek_data`. CP/CR.
 #| label: introduction-3
 #| echo: false
 learnr2::question(
-  "Read the documentation for greek_data from causaldata so you know what each variable records before building any tables. In the R Terminal, run ?greek_data. CP/CR.",
+  "Read the help page for greek_data, so that you know what each variable records. In the R Terminal, run ?greek_data. CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -142,15 +142,15 @@ Format:
 
 ###
 
-Each of the `20` rows in `greek_data` represents one relative in Zeus's extended family with baseline critical-illness indicator `l` (`1` if critical, `0` otherwise), heart-transplant indicator `a` (`1` if transplanted, `0` if untreated), and five-day mortality `y` (`1` if dead, `0` if alive). Row `16` appears as `"Cyclope"` in **causaldata** (`"Polyphemus"` in the `2026` revised edition of the book) with the exact same indicator values.
+Each row is one relative of Zeus, with `l` for critical illness, `a` for a heart transplant, and `y` for death within five days, each coded 1 for yes. Row 16 is Cyclope in **causaldata** but Polyphemus in the 2026 edition of the book.
 
 ## Counterfactual outcomes and causal effect measures
 
-Defining a causal effect begins with a thought experiment in which both potential five-day outcomes—$Y^{a=0}$ without a heart transplant and $Y^{a=1}$ with a heart transplant—are known for every member of a well-defined population. This section constructs Zeus's `20`-person counterfactual roster, contrasts individual effects with the population average causal effect, distinguishes the sharp and average causal null hypotheses, and evaluates risk differences, risk ratios, odds ratios, and the number needed to treat.
+A causal effect is defined by imagining that we know both outcomes for every person: death with a heart transplant and death without one. This section builds that table for Zeus's family and measures the effect in several ways.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that takes the `20` Greek god names in `greek_data` (`name`) and builds the chapter's counterfactual potential-outcomes table with two binary (`0`/`1`) five-day mortality columns: `y0` equal to `1` for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus (`0` for the other `10` relatives), and `y1` equal to `1` for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone (`0` for the other `10` relatives), printing all `20` rows. Render.
+Start a new chunk that builds the chapter's table of potential outcomes from the `name` column of `greek_data`. Add `y0`, death without a transplant, equal to 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. Add `y1`, death with a transplant, equal to 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -158,7 +158,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that takes the 20 Greek god names in greek_data (name) and builds the chapter's counterfactual potential-outcomes table with two binary (0/1) five-day mortality columns: y0 equal to 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus (0 for the other 10 relatives), and y1 equal to 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone (0 for the other 10 relatives), printing all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that builds the chapter's table of potential outcomes from the name column of greek_data. Add y0, death without a transplant, equal to 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. Add y1, death with a transplant, equal to 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -178,13 +178,15 @@ greek_data |>
   print(n = 20)
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Columns `y0` ($Y^{a=0}$) and `y1` ($Y^{a=1}$) record five-day death (`1`) or survival (`0`) under both treatment possibilities for all `20` family members. Calling $Y^{a=0}$ and $Y^{a=1}$ *potential outcomes* highlights that either could potentially materialize before treatment is assigned, whereas calling them *counterfactual outcomes* highlights worlds contrary to fact after treatment occurs.
+`y0` is death without a transplant and `y1` is death with one, for each relative. They are *potential outcomes* before treatment, and *counterfactual outcomes* afterward, when one of them is contrary to fact.
 
 ### Exercise 2
 
-Compare individual causal effects and check *consistency* ($Y = Y^A$) for Kronos, Poseidon, Hera, and Zeus. Replace the code in that chunk to keep `name`, `a`, and `y` from `greek_data`, attach the same `y0` and `y1` columns, compute `individual_effect` as `y1 - y0` alongside a logical column `consistent` testing whether factual outcome `y` matches `y1` when `a == 1` and `y0` when `a == 0`, and display only Kronos, Poseidon, Hera, and Zeus. Render.
+Change the code to keep `a` and `y` as well, add each relative's individual causal effect, and check whether each observed outcome `y` matches the potential outcome for the treatment that relative got. Show only Kronos, Poseidon, Hera, and Zeus. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -192,7 +194,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-2
 #| echo: false
 learnr2::question(
-  "Compare individual causal effects and check consistency (Y = Y^A) for Kronos, Poseidon, Hera, and Zeus. Replace the code in that chunk to keep name, a, and y from greek_data, attach the same y0 and y1 columns, compute individual_effect as y1 - y0 alongside a logical column consistent testing whether factual outcome y matches y1 when a == 1 and y0 when a == 0, and display only Kronos, Poseidon, Hera, and Zeus. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to keep a and y as well, add each relative's individual causal effect, and check whether each observed outcome y matches the potential outcome for the treatment that relative got. Show only Kronos, Poseidon, Hera, and Zeus. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -216,11 +218,11 @@ greek_data |>
 
 ###
 
-Transplantation killed Zeus (`y1 = 1` vs `y0 = 0`, `individual_effect = 1`), would have saved Poseidon and Kronos (`individual_effect = -1`), and had no causal effect on Hera (`y1 = 0` and `y0 = 0`, `individual_effect = 0`). Every row satisfies consistency (`consistent = TRUE`), meaning each person's observed outcome $Y$ equals the potential outcome $Y^a$ under the treatment $A = a$ actually received, while the unexperienced potential outcome remains missing in real data.
+A transplant would kill Zeus, save Kronos and Poseidon, and do nothing for Hera. Each observed outcome `y` equals the potential outcome under the treatment actually received, a condition called *consistency*.
 
 ### Exercise 3
 
-Classify all `20` relatives by their individual causal response and verify consistency across the entire family. Replace the code in that chunk to label each person's `y1 - y0` value as `"Harmed (+1)"`, `"Helped (-1)"`, or `"Unaffected (0)"` in `response_type`, then summarize `individuals`, `prop` (share of the `20` gods), and `all_consistent` grouped by `response_type` and sorted alphabetically. Render.
+Change the code to count how many of the 20 relatives a transplant would help, harm, or leave unaffected, with each group's share. Also check whether every relative in each group satisfies consistency. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -228,7 +230,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-3
 #| echo: false
 learnr2::question(
-  "Classify all 20 relatives by their individual causal response and verify consistency across the entire family. Replace the code in that chunk to label each person's y1 - y0 value as \"Harmed (+1)\", \"Helped (-1)\", or \"Unaffected (0)\" in response_type, then summarize individuals, prop (share of the 20 gods), and all_consistent grouped by response_type and sorted alphabetically. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to count how many of the 20 relatives a transplant would help, harm, or leave unaffected, with each group's share. Also check whether every relative in each group satisfies consistency. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -262,11 +264,11 @@ greek_data |>
 
 ###
 
-Writing a single pair $(Y_i^{a=0}, Y_i^{a=1})$ per person assumes *no interference* (part of Donald Rubin's `1980` stable-unit-treatment-value assumption, SUTVA), meaning Zeus's survival under surgery does not change if Hera also receives a heart. Because `12` of the `20` relatives (`6` harmed and `6` helped, `60.0%` total) have $Y^{a=1} \neq Y^{a=0}$, the *sharp causal null hypothesis* ($Y^{a=1} = Y^{a=0}$ for every individual) is false.
+A transplant harms 6 relatives and helps 6 others. So the *sharp causal null hypothesis*, that the treatment has no effect on anyone, is false here.
 
 ### Exercise 4
 
-Evaluate the population *average causal effect* across all `20` relatives and verify that subtracting untreated from treated population expectations matches averaging person-level differences (`E[Y^1] - E[Y^0] = E[Y^1 - Y^0]`, writing $Y^1$ and $Y^0$ as shorthand for $Y^{a=1}$ and $Y^{a=0}$). Replace the code in that chunk to summarize `deaths_y0`, `deaths_y1`, `risk_y0`, `risk_y1`, `diff_of_means` (`risk_y1 - risk_y0`), and `mean_of_diffs` (the mean of `y1 - y0`). Render.
+Change the code to compute the risk of death if every relative got a transplant, the risk if none did, and the difference between them. Also compute the average of the individual causal effects. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -274,7 +276,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-4
 #| echo: false
 learnr2::question(
-  "Evaluate the population average causal effect across all 20 relatives and verify that the difference of population expectations equals the expectation of individual differences (E[Y^(a=1)] - E[Y^(a=0)] = E[Y^(a=1) - Y^(a=0)]). Replace the code in that chunk to summarize deaths_y0, deaths_y1, risk_y0, risk_y1, diff_of_means (risk_y1 - risk_y0), and mean_of_diffs (the mean of y1 - y0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute the risk of death if every relative got a transplant, the risk if none did, and the difference between them. Also compute the average of the individual causal effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -302,11 +304,11 @@ greek_data |>
 
 ###
 
-Exactly `10` of `20` gods (`0.50`) die if everyone receives a transplant and `10` of `20` (`0.50`) die if nobody does, so the *causal null hypothesis* of zero average causal effect holds (`diff_of_means = 0` and `mean_of_diffs = 0`) despite `6` deaths caused and `6` prevented. Defining any average causal effect requires three ingredients: the outcome $Y$, a well-specified pair of interventions $a = 1$ versus $a = 0$ (such as `150` mg daily oral aspirin for `5` years versus no aspirin), and the target population.
+Half the family would die if everyone got a transplant, and half if no one did, so the two ways of computing the average causal effect both give 0. The *causal null hypothesis*, no average causal effect, holds even though individual outcomes change.
 
 ### Exercise 5
 
-Check whether linearity of expectations extends from means to variances (Technical Point 1.1). Replace the code in that chunk to compute the variance of `y0` (`var_y0`), the variance of `y1` (`var_y1`), their difference `diff_of_vars` (`var_y1 - var_y0`), the variance of individual causal effects `var_of_diffs` (variance of `y1 - y0`), and the covariance `cov_y0_y1` between `y0` and `y1`. Render.
+Change the code to compute the variances of `y0`, `y1`, and the individual causal effects, the difference between the first two variances, and the covariance of `y0` and `y1`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -314,7 +316,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-5
 #| echo: false
 learnr2::question(
-  "Check whether linearity of expectations extends from means to variances (Technical Point 1.1). Replace the code in that chunk to compute the variance of y0 (var_y0), the variance of y1 (var_y1), their difference diff_of_vars (var_y1 - var_y0), the variance of individual causal effects var_of_diffs (variance of y1 - y0), and the covariance cov_y0_y1 between y0 and y1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute the variances of y0, y1, and the individual causal effects, the difference between the first two variances, and the covariance of y0 and y1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -341,11 +343,11 @@ greek_data |>
 
 ###
 
-Although the population causal effect on outcome variance is zero (`diff_of_vars = 0`, with `var_y1 = 0.263` and `var_y0 = 0.263`), the variance of individual causal effects is strictly positive (`var_of_diffs = 0.632`). Because both $Y^0$ and $Y^1$ cannot be jointly observed in any real person, their negative covariance (`cov_y0_y1 = -0.0526`)—and hence $\text{Var}(Y^1 - Y^0) = 0.263 + 0.263 - 2(-0.0526) = 0.632$—cannot be identified even in a randomized experiment.
+The variances of `y0` and `y1` are both 0.263, yet the variance of the individual effects is 0.632. That variance depends on both potential outcomes of the same person, so no study can measure it, not even a randomized one.
 
 ### Exercise 6
 
-Compute the three standard population effect measures—causal risk difference (`causal_rd`), causal risk ratio (`causal_rr`), and causal odds ratio (`causal_or`)—from `y0` and `y1` in Zeus's `20`-member family. Render.
+Change the code to compute the causal risk difference, risk ratio, and odds ratio for Zeus's family. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -353,7 +355,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-6
 #| echo: false
 learnr2::question(
-  "Compute the three standard population effect measures—causal risk difference (causal_rd), causal risk ratio (causal_rr), and causal odds ratio (causal_or)—from y0 and y1 in Zeus's 20-member family. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute the causal risk difference, risk ratio, and odds ratio for Zeus's family. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -380,11 +382,11 @@ greek_data |>
 
 ###
 
-Under the causal null ($\Pr[Y^1 = 1] = \Pr[Y^0 = 1] = 0.50$), the additive contrast `causal_rd` equals `0` (`0.5 - 0.5`) while the multiplicative contrasts `causal_rr` and `causal_or` both equal `1`. Unlike `causal_rd`, which averages person-level differences $Y^1 - Y^0$, `causal_rr` compares population risks directly and is not an average of individual ratios $Y^1 / Y^0$ (which are undefined whenever $Y^0 = 0$).
+With no average effect, the risk difference is 0, and the risk ratio and odds ratio are both 1. The risk difference is the average of the individual differences, but the risk ratio is not an average of individual ratios.
 
 ### Exercise 7
 
-Compare how additive and multiplicative causal effect measures behave when the causal null is false across rare versus common outcomes. Replace the code in that chunk to build a three-row table (`scenario`, `risk_y0`, `risk_y1`) for `"Rare side effect"` (`0.000001` vs `0.000003`), `"Five-year therapy"` (`0.30` vs `0.20`), and `"Aspirin mortality"` (`0.12` vs `0.06`), computing `causal_rd`, `causal_rr`, and `causal_or` for each row. Render.
+Replace the code with a table of three made-up scenarios, each with a risk of death without and with treatment: a rare side effect (0.000001 and 0.000003), a five-year therapy (0.30 and 0.20), and aspirin (0.12 and 0.06). Compute the causal risk difference, risk ratio, and odds ratio for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -392,7 +394,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-7
 #| echo: false
 learnr2::question(
-  "Compare how additive and multiplicative causal effect measures behave when the causal null is false across rare versus common outcomes. Replace the code in that chunk to build a three-row table (scenario, risk_y0, risk_y1) for \"Rare side effect\" (0.000001 vs 0.000003), \"Five-year therapy\" (0.30 vs 0.20), and \"Aspirin mortality\" (0.12 vs 0.06), computing causal_rd, causal_rr, and causal_or for each row. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table of three made-up scenarios, each with a risk of death without and with treatment: a rare side effect (0.000001 and 0.000003), a five-year therapy (0.30 and 0.20), and aspirin (0.12 and 0.06). Compute the causal risk difference, risk ratio, and odds ratio for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -417,11 +419,11 @@ tibble(
 
 ###
 
-In `"Rare side effect"`, exposure triples disease incidence on the multiplicative scale (`causal_rr = 3` and `causal_or = 3.00`) while adding only `2` cases per million people on the additive scale (`causal_rd = 0.000002`). In `"Five-year therapy"`, where mortality is common (`0.30` vs `0.20`), the causal odds ratio (`0.583`) sits noticeably further below `1` than the causal risk ratio (`0.667`).
+The rare side effect triples the risk, a risk ratio of 3, but adds only 2 cases per million people. A multiplicative measure can make a tiny absolute effect look large.
 
 ### Exercise 8
 
-Translate protective causal risk differences into the *number needed to treat* ($\text{NNT} = -1 / \text{RD}$) and lives saved per `100` million treated patients (Fine Point 1.2). Replace the code in that chunk with a three-row table (`scenario`, `risk_0`, `risk_1`) for `"Five-year therapy"` (`0.30` vs `0.20`), `"Aspirin mortality"` (`0.12` vs `0.06`), and `"Low-risk therapy"` (`0.03` vs `0.02`), computing `rd`, `rr`, `nnt = -1 / rd`, and `saved_100m = -rd * 1e8`. Render.
+Replace the code with a table of three protective treatments, with risks of death without and with treatment of 0.30 and 0.20, 0.12 and 0.06, and 0.03 and 0.02. For each, compute the risk difference, the risk ratio, the number needed to treat, and the lives saved per 100 million people treated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -429,7 +431,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-8
 #| echo: false
 learnr2::question(
-  "Translate protective causal risk differences into the number needed to treat (NNT = -1 / RD) and lives saved per 100 million treated patients (Fine Point 1.2). Replace the code in that chunk with a three-row table (scenario, risk_0, risk_1) for \"Five-year therapy\" (0.30 vs 0.20), \"Aspirin mortality\" (0.12 vs 0.06), and \"Low-risk therapy\" (0.03 vs 0.02), computing rd, rr, nnt = -1 / rd, and saved_100m = -rd * 1e8. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table of three protective treatments, with risks of death without and with treatment of 0.30 and 0.20, 0.12 and 0.06, and 0.03 and 0.02. For each, compute the risk difference, the risk ratio, the number needed to treat, and the lives saved per 100 million people treated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -455,11 +457,11 @@ tibble(
 
 ###
 
-Introduced by Laupacis, Sackett, and Roberts (`1988`), `nnt` measures how many patients must receive treatment over the stated five-year interval to prevent one death (`10` patients in `"Five-year therapy"`, saving `10,000,000` lives per `100` million treated). Even though `"Low-risk therapy"` shares the exact `0.667` causal risk ratio of `"Five-year therapy"`, its `10`-fold lower baseline risk raises `nnt` from `10` to `100` (`1,000,000` lives saved per `100` million).
+The *number needed to treat* is how many people must be treated to prevent one death: 10 for the five-year therapy, but 100 for the low-risk therapy. The two share a risk ratio of 0.667, so the baseline risk makes the difference.
 
 ### Exercise 9
 
-Return to Zeus's `20`-person family and check whether heart transplantation has an average causal effect inside either baseline prognostic group `l` (`0` = non-critical, `1` = critical condition) of `greek_data`. Replace the code in that chunk to attach `y0` and `y1` to `greek_data` and summarize `n`, `risk_y0`, `risk_y1`, `causal_rd`, and `prop_affected` (the fraction with `y1 != y0`) grouped and sorted by `l`. Render.
+Go back to `greek_data` with its `y0` and `y1` columns. Change the code to compute, within each level of `l`, the number of relatives, both counterfactual risks, the causal risk difference, and the share of relatives whose two potential outcomes differ. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -467,7 +469,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-9
 #| echo: false
 learnr2::question(
-  "Return to Zeus's 20-person family and check whether heart transplantation has an average causal effect inside either baseline prognostic group l (0 = non-critical, 1 = critical condition) of greek_data. Replace the code in that chunk to attach y0 and y1 to greek_data and summarize n, risk_y0, risk_y1, causal_rd, and prop_affected (the fraction with y1 != y0) grouped and sorted by l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Go back to greek_data with its y0 and y1 columns. Change the code to compute, within each level of l, the number of relatives, both counterfactual risks, the causal risk difference, and the share of relatives whose two potential outcomes differ. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -496,11 +498,11 @@ greek_data |>
 
 ###
 
-Critically ill relatives (`l = 1`, `12` gods) face a `0.667` counterfactual mortality risk compared with `0.250` among non-critical relatives (`l = 0`, `8` gods). Within both strata, however, positive and negative individual effects (`50.0%` affected in `l = 0` and `66.7%` affected in `l = 1`) balance exactly so `causal_rd = 0`.
+Critically ill relatives face a higher risk of death, 0.667 against 0.250 for the others. But within each group the people helped and the people harmed balance, so the causal risk difference is 0 in both.
 
 ### Exercise 10
 
-Illustrate how *sampling variability* separates sample proportions $\widehat{\Pr}[Y^a = 1]$ from super-population probabilities $\Pr[Y^a = 1]$ and vanishes as sample size grows. Replace the code in that chunk to set `set.seed(1)` and simulate independent binary draws for sample sizes `n` equal to `20`, `100`, `1000`, and `10000` from a super-population with true $\Pr[Y^{a=0} = 1] = 0.57$ and true $\Pr[Y^{a=1} = 1] = 0.50$, reporting `n`, `hat_risk_y0`, `hat_risk_y1`, `hat_rd` (`hat_risk_y1 - hat_risk_y0`), and `abs_err_rd` (absolute distance from `-0.07`). Render.
+Replace the code with a simulation, using `set.seed(1)`. For samples of 20, 100, 1000, and 10000 people, draw outcomes from a population whose true risk of death is 0.57 without treatment and 0.50 with it. Report each sample's two estimated risks, their difference, and how far that difference is from the true -0.07. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -508,7 +510,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-10
 #| echo: false
 learnr2::question(
-  "Illustrate how sampling variability separates sample proportions from super-population probabilities and vanishes as sample size grows. Replace the code in that chunk to set set.seed(1) and simulate independent binary draws for sample sizes n equal to 20, 100, 1000, and 10000 from a super-population with true Pr[Y^(a=0) = 1] = 0.57 and true Pr[Y^(a=1) = 1] = 0.50, reporting n, hat_risk_y0, hat_risk_y1, hat_rd (hat_risk_y1 - hat_risk_y0), and abs_err_rd (absolute distance from -0.07). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a simulation, using set.seed(1). For samples of 20, 100, 1000, and 10000 people, draw outcomes from a population whose true risk of death is 0.57 without treatment and 0.50 with it. Report each sample's two estimated risks, their difference, and how far that difference is from the true -0.07. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -531,11 +533,11 @@ tibble(n = c(20, 100, 1000, 10000)) |>
 
 ###
 
-At `n = 20`, random sampling noise masks the true `-0.07` effect completely (`hat_rd = 0`, `abs_err_rd = 0.070`), whereas by `n = 10000` the law of large numbers pulls `hat_rd` to `-0.0728` (`abs_err_rd = 0.00280`). That convergence defines a *statistically consistent* estimator—a statistical property distinct from counterfactual *consistency* ($Y = Y^A$)—and holds whether individual potential outcomes are fixed (`0` or `1`) or stochastic mortality probabilities $Q_{Y^a}(1)$ (Technical Point 1.2).
+With 20 people, chance hides the true difference of -0.07 completely. With 10000 people the estimate lands close to it, which is what makes an estimator *statistically consistent*, a different idea from counterfactual consistency.
 
 ### Exercise 11
 
-Build a rough lollipop plot of individual causal effects (`y1 - y0`) across all `20` members of Zeus's family, ordering `name` on the vertical axis by individual effect, drawing horizontal segments from `0` to each person's effect with points colored by response direction (`"Helped (-1)"`, `"Unaffected (0)"`, `"Harmed (+1)"`), and adding a dashed vertical reference line at `0`. Render.
+Go back to Zeus's family and replace the code with a rough plot of each relative's individual causal effect: a horizontal line from 0 to the effect for each relative, sorted by effect and colored by whether the transplant helped, harmed, or did nothing. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -543,7 +545,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: counterfactual-outcomes-and-causal-effect-measures-11
 #| echo: false
 learnr2::question(
-  "Build a rough lollipop plot of individual causal effects (y1 - y0) across all 20 members of Zeus's family, ordering name on the vertical axis by individual effect, drawing horizontal segments from 0 to each person's effect with points colored by response direction (\"Helped (-1)\", \"Unaffected (0)\", \"Harmed (+1)\"), and adding a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Go back to Zeus's family and replace the code with a rough plot of each relative's individual causal effect: a horizontal line from 0 to the effect for each relative, sorted by effect and colored by whether the transplant helped, harmed, or did nothing. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -577,11 +579,11 @@ greek_data |>
 
 ###
 
-Plotting all `20` relatives makes the distinction between the sharp and average causal null hypotheses visual: `6` leftward stems at `-1` (including Poseidon and Kronos) mirror `6` rightward stems at `+1` (including Zeus and Rheia) around `8` unaffected relatives on the dashed `0` line.
+The plot shows both null hypotheses at once. Many relatives have an individual effect other than zero, so the sharp null fails, but the stems to the left and right balance, so the average effect is zero.
 
 ### Exercise 12
 
-Polish that individual causal-effects graphic into a publication-ready plot. Split the `20` relatives into vertical panels by baseline condition (`"Non-Critical (L = 0)"` and `"Critical Condition (L = 1)"`) sized proportionally to group counts, label the horizontal ticks `"-1 (Saved)"`, `"0 (Null)"`, and `"+1 (Killed)"`, color points and stems clearly for `"Saved by Transplant (-1)"`, `"No Individual Effect (0)"`, and `"Killed by Transplant (+1)"`, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `6` saved and `6` killed gods balancing to a `0.00` average effect in both strata, a readable horizontal axis label, and a source caption. Render.
+Improve the plot. Split the relatives into panels by `l`, label the three effect values as saved, null, and killed, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -589,7 +591,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: counterfactual-outcomes-and-causal-effect-measures-12
 #| echo: false
 learnr2::question(
-  "Polish that individual causal-effects graphic into a publication-ready plot. Split the 20 relatives into vertical panels by baseline condition (\"Non-Critical (L = 0)\" and \"Critical Condition (L = 1)\") sized proportionally to group counts, label the horizontal ticks \"-1 (Saved)\", \"0 (Null)\", and \"+1 (Killed)\", color points and stems clearly for \"Saved by Transplant (-1)\", \"No Individual Effect (0)\", and \"Killed by Transplant (+1)\", apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 6 saved and 6 killed gods balancing to a 0.00 average effect in both strata, a readable horizontal axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Split the relatives into panels by l, label the three effect values as saved, null, and killed, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -647,9 +649,34 @@ greek_data |>
 
 ###
 
-Splitting by baseline prognosis confirms that `2` saved and `2` killed gods cancel in `Non-Critical (L = 0)` while `4` saved and `4` killed gods cancel in `Critical Condition (L = 1)`. A zero population causal risk difference never implies that surgery left individual patients untouched.
+Within each panel, the relatives saved and the relatives killed balance exactly. A zero average causal effect does not mean that the treatment touched no one.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: counterfactual-outcomes-and-causal-effect-measures-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the individual causal effect of a heart transplant for each of Zeus's 20 relatives, split by critical illness. Six relatives are saved and six are killed, so the average effect is 0 in both groups.
+
+###
+
+Defining an average causal effect takes three things: an outcome, two well-defined interventions to compare, and a population. Here they are death within five days, transplant against no transplant, and Zeus's family.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -660,7 +687,7 @@ Analyze counterfactual outcomes and causal effect measures
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: counterfactual-outcomes-and-causal-effect-measures-13
+#| label: counterfactual-outcomes-and-causal-effect-measures-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze counterfactual outcomes and causal effect measures In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -679,15 +706,15 @@ a4c91e2 (HEAD -> main, origin/main) Analyze counterfactual outcomes and causal e
 
 ###
 
-Counterfactual rosters like Zeus's two-column mortality table exist only by hypothetical omniscience because nobody observes both $Y^{a=0}$ and $Y^{a=1}$ on the same patient. Real clinical registries record only actual treatment $A$ and factual survival $Y$, requiring strict care to separate association from causation.
+Nobody observes both potential outcomes of the same person. Real data record only the treatment each person received and the outcome that followed.
 
 ## Causation versus association in observed heart transplants
 
-Real-world studies never observe counterfactual worlds directly. Using the factual clinical variables (`l`, `a`, `y`) in `greek_data` from **causaldata**, this section computes conditional mortality risks among transplant recipients and non-recipients, contrasts associational measures with marginal causal effects, and demonstrates how preferential treatment of critically ill patients (`l = 1`) creates an apparent mortality penalty where the true causal effect is zero.
+Real studies see only the outcome under the treatment each person actually got. This section uses the observed data in `greek_data` to show how an association can appear where the causal effect is zero.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that prints all `20` rows of `greek_data` from **causaldata**. Render.
+Start a new chunk that prints all 20 rows of `greek_data`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -695,7 +722,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: causation-versus-association-in-observed-heart-transplants-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that prints all 20 rows of greek_data from causaldata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that prints all 20 rows of greek_data. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -712,11 +739,11 @@ greek_data |>
 
 ###
 
-Unlike the two-column potential-outcomes table, `greek_data` contains only baseline critical condition `l`, actual transplant indicator `a`, and observed five-day mortality `y`. For Zeus (`a = 1`, `y = 1`), the clinical record reveals $Y^{a=1} = 1$ while hiding the counterfactual survival $Y^{a=0} = 0$ that would have occurred without surgery.
+`greek_data` holds only what a real study could record: `l`, `a`, and `y`. For Zeus, who got a transplant and died, it shows `y1` but hides `y0`.
 
 ### Exercise 2
 
-Quantify how much potential-outcome information factual observation leaves missing. Replace the code in that chunk to create `y0_obs` (observed `y` when `a == 0` and missing `NA` when `a == 1`) and `y1_obs` (observed `y` when `a == 1` and missing `NA` when `a == 0`), summarizing `n_persons`, `missing_y0`, `missing_y1`, `observed_cells` (non-missing potential outcomes across both columns), and `missing_share` (share of all `40` potential outcomes that are `NA`). Render.
+Change the code to count how many potential outcomes the observed data leave missing, treating each relative's outcome as known only under the treatment that relative got. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -724,7 +751,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: causation-versus-association-in-observed-heart-transplants-2
 #| echo: false
 learnr2::question(
-  "Quantify how much potential-outcome information factual observation leaves missing. Replace the code in that chunk to create y0_obs (observed y when a == 0 and missing NA when a == 1) and y1_obs (observed y when a == 1 and missing NA when a == 0), summarizing n_persons, missing_y0, missing_y1, observed_cells (non-missing potential outcomes across both columns), and missing_share (share of all 40 potential outcomes that are NA). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to count how many potential outcomes the observed data leave missing, treating each relative's outcome as known only under the treatment that relative got. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -751,11 +778,11 @@ greek_data |>
 
 ###
 
-Exactly `20` of the `40` potential outcomes (`missing_share = 0.5`) are missing: the `13` transplant recipients have missing `y0_obs` entries, and the `7` untreated relatives have missing `y1_obs` entries. Every causal analysis of real data must grapple with that `50.0%` structural missingness.
+Half of the 40 potential outcomes are missing: `y0` for the 13 treated relatives and `y1` for the 7 untreated. Every causal analysis of real data faces this missing half.
 
 ### Exercise 3
 
-Compute the conditional mortality risks $\Pr[Y = 1 \mid A = 0]$ and $\Pr[Y = 1 \mid A = 1]$ in the observed registry. Replace the code in that chunk to summarize `patients`, `deaths`, and `observed_risk` in `greek_data` grouped and ordered by `a`. Render.
+Change the code to compute, for the treated and for the untreated, the number of relatives, the number of deaths, and the risk of death. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -763,7 +790,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: causation-versus-association-in-observed-heart-transplants-3
 #| echo: false
 learnr2::question(
-  "Compute the conditional mortality risks Pr[Y = 1 | A = 0] and Pr[Y = 1 | A = 1] in the observed registry. Replace the code in that chunk to summarize patients, deaths, and observed_risk in greek_data grouped and ordered by a. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, for the treated and for the untreated, the number of relatives, the number of deaths, and the risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -786,11 +813,11 @@ greek_data |>
 
 ###
 
-Among the `13` transplant recipients (`a = 1`), `7` died (`observed_risk = 0.538`, or `7/13`), whereas among the `7` untreated relatives (`a = 0`), `3` died (`observed_risk = 0.429`, or `3/7`). Because $\Pr[Y = 1 \mid A = 1] \neq \Pr[Y = 1 \mid A = 0]$, treatment $A$ and outcome $Y$ are statistically *associated* rather than independent ($Y \perp\!\!\!\perp A$, notation introduced by A. Philip Dawid in `1979`).
+The treated died more often, 0.538 against 0.429 among the untreated. Because the two risks differ, treatment and death are *associated* in these data.
 
 ### Exercise 4
 
-Quantify the strength of that observed dependence on additive, multiplicative, and correlation scales. Replace the code in that chunk to summarize `greek_data` into `risk_a0`, `risk_a1`, `assoc_rd` (associational risk difference), `assoc_rr` (associational risk ratio), `assoc_or` (associational odds ratio), and `cor_a_y` (Pearson correlation between `a` and `y`). Render.
+Change the code to measure the association between transplant `a` and death `y` as a risk difference, a risk ratio, an odds ratio, and a correlation. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -798,7 +825,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: causation-versus-association-in-observed-heart-transplants-4
 #| echo: false
 learnr2::question(
-  "Quantify the strength of that observed dependence on additive, multiplicative, and correlation scales. Replace the code in that chunk to summarize greek_data into risk_a0, risk_a1, assoc_rd (associational risk difference), assoc_rr (associational risk ratio), assoc_or (associational odds ratio), and cor_a_y (Pearson correlation between a and y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to measure the association between transplant a and death y as a risk difference, a risk ratio, an odds ratio, and a correlation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -822,11 +849,11 @@ greek_data |>
 
 ###
 
-In `greek_data`, receiving a heart transplant is associated with an `+11.0` percentage-point higher mortality risk (`assoc_rd = 0.110`), a `1.26` associational risk ratio, a `1.56` associational odds ratio, and a positive correlation (`cor_a_y = 0.105`). For binary $A$ and $Y$, statistical independence ($Y \perp\!\!\!\perp A$), mean independence ($E[Y \mid A = 1] = E[Y \mid A = 0]$), and zero correlation are equivalent—and all three fail here despite zero causal effect.
+A transplant goes with a risk of death 0.110 higher, a risk ratio of 1.26, and a positive correlation. For a binary treatment and outcome, independence, equal means, and zero correlation are the same thing, and all three fail here.
 
 ### Exercise 5
 
-Place the marginal counterfactual causal contrast and the conditional observed associational contrast side by side in one comparison table. Replace the code in that chunk to attach `y0` and `y1` to `greek_data` and build a two-row summary (`contrast` equal to `"Causal (marginal)"` and `"Associational (observed)"`) with `risk_0`, `risk_1`, `rd`, `rr`, and `or`. Render.
+Add `y0` and `y1` back to `greek_data`. Change the code to build a two-row table that compares the causal contrast with the associational contrast, each as a risk difference, risk ratio, and odds ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -834,7 +861,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: causation-versus-association-in-observed-heart-transplants-5
 #| echo: false
 learnr2::question(
-  "Place the marginal counterfactual causal contrast and the conditional observed associational contrast side by side in one comparison table. Replace the code in that chunk to attach y0 and y1 to greek_data and build a two-row summary (contrast equal to \"Causal (marginal)\" and \"Associational (observed)\") with risk_0, risk_1, rd, rr, and or. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add y0 and y1 back to greek_data. Change the code to build a two-row table that compares the causal contrast with the associational contrast, each as a risk difference, risk ratio, and odds ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -864,19 +891,44 @@ greek_data |>
 
 ###
 
-Causation compares two *marginal* probabilities across the entire `20`-person population under universal treatment versus universal non-treatment (`0.500` vs `0.500`, `rd = 0`). Association compares *conditional* probabilities across two disjoint subsets of that population—the `13` relatives who actually received transplants (`0.538`) versus the `7` who did not (`0.429`, `rd = 0.110`).
+The causal contrast compares all 20 relatives under two treatments, so its risk difference is 0. The associational contrast compares two different groups, the treated and the untreated, and its risk difference is 0.110.
 
 ### Exercise 6
 
-Uncover why the `13` transplant recipients died more often by checking how baseline critical illness `l` (`0` = non-critical, `1` = critical) relates to both transplant receipt `a` and mortality `y` in `greek_data`. Replace the code in that chunk to summarize `total_gods`, `treated_gods`, `prop_treated`, and `mortality_risk` grouped and ordered by `l`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is the difference between causation and association?
 
 ```{r}
 #| label: causation-versus-association-in-observed-heart-transplants-6
 #| echo: false
 learnr2::question(
-  "Uncover why the 13 transplant recipients died more often by checking how baseline critical illness l (0 = non-critical, 1 = critical) relates to both transplant receipt a and mortality y in greek_data. Replace the code in that chunk to summarize total_gods, treated_gods, prop_treated, and mortality_risk grouped and ordered by l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is the difference between causation and association?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Causation compares the risk if everyone were treated with the risk if no one were treated, in the same whole population. Association compares the risk among the people who were treated with the risk among those who were not, two different groups.
+
+###
+
+Association and causation part ways when the treated and the untreated differ in ways that affect the outcome. A difference like that is called *confounding*.
+
+### Exercise 7
+
+Change the code to show, for each level of baseline critical illness `l`, the number of relatives, how many got a transplant, the share treated, and the risk of death. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: causation-versus-association-in-observed-heart-transplants-7
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each level of baseline critical illness l, the number of relatives, how many got a transplant, the share treated, and the risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -885,7 +937,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-6-answer
+#| label: causation-versus-association-in-observed-heart-transplants-7-answer
 #| echo: true
 greek_data |>
   summarize(
@@ -900,19 +952,19 @@ greek_data |>
 
 ###
 
-Critically ill relatives (`l = 1`) were both much more likely to receive donor hearts (`prop_treated = 0.75`, `9` of `12`, versus `0.50`, `4` of `8`, when `l = 0`) and much more likely to die (`mortality_risk = 0.667` versus `0.250`). Preferentially transplanting sicker patients stacks the treated subset with high-risk cases.
+Critically ill relatives were more likely to get a heart, 0.75 against 0.50, and also more likely to die. Treating the sickest first fills the treated group with high-risk patients.
 
-### Exercise 7
+### Exercise 8
 
-Compare the share of critically ill patients (`prop_critical`) inside the untreated subset (`a == 0`), inside the treated subset (`a == 1`), and across the full `20`-person population. Replace the code in that chunk to produce a three-row table (`group` equal to `"Untreated subset (A = 0)"`, `"Treated subset (A = 1)"`, and `"Entire population (All 20)"`) reporting `n`, `critical_count`, `prop_critical`, and `mortality_risk`. Render.
+Change the code to compare the share of critically ill relatives among the untreated, among the treated, and in the whole family, along with each group's size, count of critically ill, and risk of death. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-7
+#| label: causation-versus-association-in-observed-heart-transplants-8
 #| echo: false
 learnr2::question(
-  "Compare the share of critically ill patients (prop_critical) inside the untreated subset (a == 0), inside the treated subset (a == 1), and across the full 20-person population. Replace the code in that chunk to produce a three-row table (group equal to \"Untreated subset (A = 0)\", \"Treated subset (A = 1)\", and \"Entire population (All 20)\") reporting n, critical_count, prop_critical, and mortality_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare the share of critically ill relatives among the untreated, among the treated, and in the whole family, along with each group's size, count of critically ill, and risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -921,7 +973,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-7-answer
+#| label: causation-versus-association-in-observed-heart-transplants-8-answer
 #| echo: true
 bind_rows(
   greek_data |>
@@ -940,19 +992,19 @@ bind_rows(
 
 ###
 
-Critically ill relatives make up `69.2%` (`9` of `13`) of the treated subset compared with `42.9%` (`3` of `7`) of the untreated subset, flanking the full population's `60.0%` (`12` of `20`) baseline prevalence. That `26.4` percentage-point severity gap between `A = 1` and `A = 0`—an instance of *confounding*—drives the entire difference between `0.538` and `0.429`.
+Critically ill relatives make up 69.2% of the treated but only 42.9% of the untreated. That gap in severity, an example of *confounding*, explains the whole difference in observed risk.
 
-### Exercise 8
+### Exercise 9
 
-Check the observed association between transplant `a` and mortality `y` *within* each baseline prognostic stratum `l` of `greek_data`. Replace the code in that chunk to summarize `n_a0`, `n_a1`, `risk_a0` (observed mortality when `a == 0`), `risk_a1` (observed mortality when `a == 1`), and `stratum_assoc_rd` (`risk_a1 - risk_a0`) grouped and ordered by `l`. Render.
+Change the code to compare the risk of death between treated and untreated relatives within each level of `l`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-8
+#| label: causation-versus-association-in-observed-heart-transplants-9
 #| echo: false
 learnr2::question(
-  "Check the observed association between transplant a and mortality y within each baseline prognostic stratum l of greek_data. Replace the code in that chunk to summarize n_a0, n_a1, risk_a0 (observed mortality when a == 0), risk_a1 (observed mortality when a == 1), and stratum_assoc_rd (risk_a1 - risk_a0) grouped and ordered by l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare the risk of death between treated and untreated relatives within each level of l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -961,7 +1013,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-8-answer
+#| label: causation-versus-association-in-observed-heart-transplants-9-answer
 #| echo: true
 greek_data |>
   summarize(
@@ -977,19 +1029,19 @@ greek_data |>
 
 ###
 
-Once we compare patients with identical baseline severity `l`, the observed association disappears completely: mortality is `0.250` versus `0.250` among non-critical gods (`l = 0`, `stratum_assoc_rd = 0`) and `0.667` versus `0.667` among critical gods (`l = 1`, `stratum_assoc_rd = 0`). Weighting those two stratum risks by the full population's `8/20` (`0.40`) and `12/20` (`0.60`) shares recovers the exact `0.500` marginal counterfactual risk (`0.40 * 0.250 + 0.60 * 0.667 = 0.500`).
+Within each level of `l`, treated and untreated relatives die at the same rate, so the association disappears. Weighting the two stratum risks by their shares of the family, 0.40 and 0.60, gives back the causal risk of 0.500.
 
-### Exercise 9
+### Exercise 10
 
-Verify the chapter's clinical malpractice warning, where aspirin truly halves five-year cardiovascular mortality (`causal_rr = 0.50`) yet appears harmful (`assoc_rr = 1.50`) because physicians prescribe it preferentially to high-risk patients. Replace the code in that chunk to create a two-stratum `8,000`-patient cohort (`4,000` `"Low cardiovascular risk"` patients where `12.5%` receive aspirin and counterfactual risks are `risk_y0 = 0.08` and `risk_y1 = 0.04`, plus `4,000` `"High cardiovascular risk"` patients where `87.5%` receive aspirin and counterfactual risks are `risk_y0 = 0.40` and `risk_y1 = 0.20`), summarizing `causal_risk_0`, `causal_risk_1`, `causal_rr`, `obs_risk_0`, `obs_risk_1`, and `assoc_rr`. Render.
+Replace the code with a made-up cohort of 8,000 patients. Half have low cardiovascular risk: 12.5% of them take aspirin, and their risk of death is 0.08 without aspirin and 0.04 with it. The other half have high risk: 87.5% take aspirin, with risks of 0.40 and 0.20. Compute the causal and the associational risk ratios. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-9
+#| label: causation-versus-association-in-observed-heart-transplants-10
 #| echo: false
 learnr2::question(
-  "Verify the chapter's clinical malpractice warning, where aspirin truly halves five-year cardiovascular mortality (causal_rr = 0.50) yet appears harmful (assoc_rr = 1.50) because physicians prescribe it preferentially to high-risk patients. Replace the code in that chunk to create a two-stratum 8,000-patient cohort (4,000 \"Low cardiovascular risk\" patients where 12.5% receive aspirin and counterfactual risks are risk_y0 = 0.08 and risk_y1 = 0.04, plus 4,000 \"High cardiovascular risk\" patients where 87.5% receive aspirin and counterfactual risks are risk_y0 = 0.40 and risk_y1 = 0.20), summarizing causal_risk_0, causal_risk_1, causal_rr, obs_risk_0, obs_risk_1, and assoc_rr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a made-up cohort of 8,000 patients. Half have low cardiovascular risk: 12.5% of them take aspirin, and their risk of death is 0.08 without aspirin and 0.04 with it. The other half have high risk: 87.5% take aspirin, with risks of 0.40 and 0.20. Compute the causal and the associational risk ratios. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -998,7 +1050,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-9-answer
+#| label: causation-versus-association-in-observed-heart-transplants-10-answer
 #| echo: true
 tibble(
   stratum = c("Low cardiovascular risk", "High cardiovascular risk"),
@@ -1023,19 +1075,19 @@ tibble(
 
 ###
 
-Across all `8,000` patients, universal aspirin therapy cuts five-year mortality in half from `0.24` to `0.12` (`causal_rr = 0.5`), yet observed mortality is `50%` higher among the `4,000` aspirin users (`0.18`) than among the `4,000` non-users (`0.12`, `assoc_rr = 1.5`). A doctor who confuses `assoc_rr = 1.5` with causation and withholds aspirin doubles her patients' risk of dying.
+Aspirin halves the risk of death, a causal risk ratio of 0.5, yet users die 50% more often than non-users. A doctor who read that association as causal and withheld aspirin would double her patients' risk.
 
-### Exercise 10
+### Exercise 11
 
-Test why scaling sample size up to "Olympian certainty" removes random sampling error without fixing the gap between association and causation. Replace the code in that chunk to fit a linear probability regression of `y` on `a` on `greek_data` (`Sample (n = 20)`) and on a `1,000`-fold replicated dataset where each of the `20` gods represents `1,000` identical people (`Super-population copy (n = 20,000)`), displaying `population_scale`, `estimate`, `std.error`, `conf.low`, and `conf.high` for the `a` slope. Render.
+Replace the code with a linear regression of `y` on `a`, fit both to `greek_data` and to a copy in which each relative appears 1,000 times. For each fit, show the slope for `a` with its standard error and confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-10
+#| label: causation-versus-association-in-observed-heart-transplants-11
 #| echo: false
 learnr2::question(
-  "Test why scaling sample size up to \"Olympian certainty\" removes random sampling error without fixing the gap between association and causation. Replace the code in that chunk to fit a linear probability regression of y on a on greek_data (Sample (n = 20)) and on a 1,000-fold replicated dataset where each of the 20 gods represents 1,000 identical people (Super-population copy (n = 20,000)), displaying population_scale, estimate, std.error, conf.low, and conf.high for the a slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a linear regression of y on a, fit both to greek_data and to a copy in which each relative appears 1,000 times. For each fit, show the slope for a with its standard error and confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1044,7 +1096,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-10-answer
+#| label: causation-versus-association-in-observed-heart-transplants-11-answer
 #| echo: true
 bind_rows(
   `Sample (n = 20)` = tidy(lm(y ~ a, data = greek_data), conf.int = TRUE),
@@ -1060,19 +1112,19 @@ bind_rows(
 
 ###
 
-Moving from `20` patients (`std.error = 0.246`, `95%` CI `[-0.406, 0.626]`) to `20,000` identical copies shrinks standard error to `0.00737` (`95%` CI `[0.0954, 0.124]`), mimicking the book's convention of setting random error aside by treating the `20` gods as vast cohorts of identical individuals. Even with near-zero sampling noise, however, the unadjusted associational estimate stays pinned at `+0.110` rather than the `0.000` causal risk difference.
+The copied data shrink the standard error from 0.246 to 0.00737, but the estimate stays at 0.110. A bigger sample removes random error, not the gap between association and causation.
 
-### Exercise 11
+### Exercise 12
 
-Build a rough grouped bar chart comparing `"Untreated (A = 0)"` and `"Heart Transplant (A = 1)"` five-day mortality risks across four views of `greek_data`: `"1. Counterfactual\n(All 20)"`, `"2. Observed Marginal\n(13 vs. 7)"`, `"3. Observed Non-Critical\n(L = 0)"`, and `"4. Observed Critical\n(L = 1)"`. Render.
+Replace the code with a rough grouped bar chart of the risk of death, untreated and treated, in four views: the counterfactual risks for all 20 relatives, the observed risks, and the observed risks within each level of `l`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-11
+#| label: causation-versus-association-in-observed-heart-transplants-12
 #| echo: false
 learnr2::question(
-  "Build a rough grouped bar chart comparing \"Untreated (A = 0)\" and \"Heart Transplant (A = 1)\" five-day mortality risks across four views of greek_data: \"1. Counterfactual\\n(All 20)\", \"2. Observed Marginal\\n(13 vs. 7)\", \"3. Observed Non-Critical\\n(L = 0)\", and \"4. Observed Critical\\n(L = 1)\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough grouped bar chart of the risk of death, untreated and treated, in four views: the counterfactual risks for all 20 relatives, the observed risks, and the observed risks within each level of l. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1083,7 +1135,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-11-answer
+#| label: causation-versus-association-in-observed-heart-transplants-12-answer
 #| echo: true
 #| fig-alt: "Grouped bar chart of five-day mortality risk (0.00 to 0.67) for Heart Transplant (A = 1) and Untreated (A = 0) across four views of Zeus's 20-person family. Bars are equal at 0.50 in Counterfactual (All 20), 0.25 in Observed Non-Critical (L = 0), and 0.67 in Observed Critical (L = 1), and differ only in Observed Marginal (13 vs. 7) where treated risk is 0.54 versus 0.43 untreated."
 bind_rows(
@@ -1118,19 +1170,19 @@ bind_rows(
 
 ###
 
-Placing all four comparisons on one axis isolates the discrepancy: `"2. Observed Marginal (13 vs. 7)"` is the sole pair with unequal bar heights (`0.538` vs `0.429`), whereas counterfactual and `L`-stratified bars tie cleanly at `0.500`, `0.250`, and `0.667`.
+Only the observed marginal view has bars of different heights. The counterfactual bars, and the bars within each level of `l`, are equal.
 
-### Exercise 12
+### Exercise 13
 
-Polish that four-view comparison into a publication-ready graphic. Order the legend `"Untreated (A = 0)"` before `"Heart Transplant (A = 1)"`, display percentage labels on the vertical axis (`0%` to `78%`) and directly above each bar to one decimal place (`50.0%`, `42.9%`, `53.8%`, `25.0%`, `66.7%`), apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `53.8%` vs `42.9%` observed split against the `50.0%` counterfactual and `L`-stratum ties, a readable vertical axis label, and a source caption. Render.
+Improve the plot. Show the risks as percentages on the axis and above each bar, list untreated before treated in the legend, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-12
+#| label: causation-versus-association-in-observed-heart-transplants-13
 #| echo: false
 learnr2::question(
-  "Polish that four-view comparison into a publication-ready graphic. Order the legend \"Untreated (A = 0)\" before \"Heart Transplant (A = 1)\", display percentage labels on the vertical axis (0% to 78%) and directly above each bar to one decimal place (50.0%, 42.9%, 53.8%, 25.0%, 66.7%), apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 53.8% vs 42.9% observed split against the 50.0% counterfactual and L-stratum ties, a readable vertical axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the risks as percentages on the axis and above each bar, list untreated before treated in the legend, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1141,7 +1193,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: causation-versus-association-in-observed-heart-transplants-12-answer
+#| label: causation-versus-association-in-observed-heart-transplants-13-answer
 #| echo: true
 #| fig-alt: "Grouped bar chart of five-day mortality risk formatted as percentages across four views of Zeus's 20-person family, comparing Untreated (A = 0, slate grey) and Heart Transplant (A = 1, red). Direct labels show 50.0% vs 50.0% in Counterfactual (All 20), 42.9% vs 53.8% in Observed Marginal (13 vs. 7), 25.0% vs 25.0% in Observed Non-Critical (L = 0), and 66.7% vs 66.7% in Observed Critical (L = 1)."
 bind_rows(
@@ -1200,13 +1252,38 @@ bind_rows(
 
 ###
 
-Whenever high-risk patients (`66.7%` mortality when `L = 1`) are channeled into surgery at higher rates (`75.0%` vs `50.0%` when `L = 0`), conditional subset comparisons (`53.8%` vs `42.9%`) depart from marginal potential-outcome contrasts (`50.0%` vs `50.0%`). Keeping marginal counterfactual probabilities distinct from conditional observed probabilities is the starting point for every causal identification strategy.
+A comparison between the people who happened to get treatment and those who did not can differ from a contrast of potential outcomes in the whole population. Keeping those two kinds of risk apart is the starting point of causal inference.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: causation-versus-association-in-observed-heart-transplants-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares the five-day risk of death with and without a transplant in four views of Zeus's family. The two bars are equal for the counterfactual risks and within each level of L. Only the observed comparison differs, 53.8% for the treated against 42.9% for the untreated.
+
+###
+
+Comparing relatives with the same value of `l` removed the whole gap here. That works only when `l` captures every difference between the treated and the untreated that affects the outcome.
 
 ## Summary
 
-This tutorial covered Chapter 1: A Definition of Causal Effect from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how counterfactual potential outcomes define individual and population causal effects, how additive and multiplicative effect measures summarize risk contrasts, and why observed associations diverge from causal effects when baseline prognosis differs across treatment groups.
+This tutorial covered Chapter 1: A Definition of Causal Effect from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how potential outcomes define a causal effect, and why an association in observed data can differ from it.
 
-For foundational papers cited in this chapter on interference and potential outcomes, statistical independence, and clinical effect measures, see Donald B. Rubin's `1980` *Journal of the American Statistical Association* discussion [*Randomization Analysis of Experimental Data: The Fisher Randomization Test Comment*](https://doi.org/10.2307/2287653), A. Philip Dawid's `1979` *Journal of the Royal Statistical Society* article [*Conditional Independence in Statistical Theory*](https://doi.org/10.1111/j.2517-6161.1979.tb01052.x), and Andreas Laupacis, David L. Sackett, and Robin S. Roberts's `1988` *New England Journal of Medicine* paper [*An Assessment of Clinically Useful Measures of the Consequences of Treatment*](https://doi.org/10.1056/NEJM198806303182605).
+The chapter draws on work by Rubin on [potential outcomes](https://doi.org/10.2307/2287653), by Dawid on [conditional independence](https://doi.org/10.1111/j.2517-6161.1979.tb01052.x), and by Laupacis, Sackett, and Roberts on the [number needed to treat](https://doi.org/10.1056/NEJM198806303182605).
 
 ### Exercise 1
 
@@ -1230,7 +1307,7 @@ Your answer should look like `https://github.com/your-github-username/definition
 
 ###
 
-Your completed Quarto report pairs Zeus's `20`-member counterfactual roster (`6` gods saved and `6` killed canceling to `causal_rd = 0.000` at `50.0%` mortality) with `greek_data`'s observed transplant registry (`53.8%` vs `42.9%`, `assoc_rd = 0.110` driven by critical status `l`).
+Your report sets a causal risk difference of 0 beside an associational risk difference of 0.110, in the same 20 relatives. Telling those two apart is the first step in every causal analysis.
 
 ### Exercise 2
 
@@ -1258,7 +1335,7 @@ Your answer should look like `https://your-github-username.github.io/definition-
 
 ###
 
-Publishing your finished page puts both graphics on the web: the stratum-faceted lollipop plot of person-level causal contrasts ($Y^1 - Y^0 \in \{-1, 0, +1\}$) and the four-view comparison resolving why `53.8%` versus `42.9%` observed mortality coexists with `50.0%` versus `50.0%` counterfactual mortality.
+Individual causal effects can rarely be measured, because each person shows only one potential outcome. Average causal effects in a population are what studies can hope to estimate.
 
 ## Your Answers
 

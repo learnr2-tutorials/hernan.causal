@@ -42,7 +42,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 19: Time-Varying Treatments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to define static and dynamic treatment regimes across longitudinal follow-up, diagnose sequential exchangeability and positivity using single-world intervention graphs, and estimate regime-specific counterfactual cumulative risks with time-varying inverse probability weights.
+This tutorial covers Chapter 19: Time-Varying Treatments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will define static and dynamic treatment strategies over two visits, check sequential exchangeability and positivity, and estimate each strategy's risk with time-varying inverse probability weights. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -80,7 +80,7 @@ analysis_files
 
 ###
 
-Clinical therapies, workplace exposures, and health behaviors rarely happen once at baseline and stay frozen forever. When exposure can start, stop, or adapt at each visit $k = 0, 1, \dots, K$, no single causal effect exists until we specify the complete multi-period treatment strategies being contrasted.
+Treatments such as drugs and behaviors can start, stop, or change at every visit. There is no single causal effect of such a treatment until we name the full strategies being compared.
 
 ### Exercise 2
 
@@ -111,15 +111,23 @@ library(scales)
 
 ###
 
-Attaching **tidyverse** loads **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for longitudinal cohort manipulation and visualization alongside **broom** and **scales**. Pairing **geepack** with **boot** lets us compute both Huber-White sandwich standard errors and propensity-re-estimated bootstrap intervals for weighted static and dynamic regimes.
+**geepack** gives robust standard errors for weighted models, and **boot** gives bootstrap intervals that refit the treatment models in every resample. **[WeightIt](https://ngreifer.github.io/WeightIt/)** can build the weights when treatment spans many visits.
 
 ## Static and dynamic regimes under sequential exchangeability
 
-In longitudinal HIV care, clinicians monitor CD4 cell counts $L_k$ (in cells/$\mu\text{L}$) at baseline ($k = 0$) and follow-up ($k = 1$) to decide when to initiate or continue antiretroviral therapy $A_k \in \{0, 1\}$ before evaluating 24-month clinical progression $Y \in \{0, 1\}$. Using a reproducible `8,000`-patient two-interval cohort, this section contrasts static histories $\bar{a} = (a_0, a_1)$ with biomarker-triggered dynamic strategies $g$, checks sequential positivity and sequential exchangeability, and tests when unmeasured common causes break dynamic identification while leaving static identification intact.
+In HIV care, doctors measure CD4 counts at baseline and at month 12 and decide each time whether to give therapy. This section simulates 8,000 such patients and compares static strategies, which fix treatment at both visits, with dynamic ones, which depend on CD4.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates an `8,000`-patient longitudinal HIV cohort `hiv_cohort` (`id = 1:8000`) generated from latent immune severity `U = rnorm(8000, mean = 0, sd = 1)` via `L0 = round(pmax(60, 420 - 95 * U + rnorm(8000, mean = 0, sd = 45)))`, `A0 = rbinom(8000, 1, plogis((380 - L0) / 120))`, `L1 = round(pmax(60, 0.65 * L0 + 125 + 90 * A0 - 65 * U + rnorm(8000, mean = 0, sd = 45)))`, `A1 = rbinom(8000, 1, plogis(0.80 * A0 + (380 - L1) / 120))`, and `Y = rbinom(8000, 1, plogis(-1.25 + 1.05 * U - 0.55 * A0 - 0.75 * A1))`, storing only the observed columns `id, L0, A0, L1, A1, Y` in `hiv_cohort` and printing it. Render.
+Start a new chunk that uses `set.seed(1)` to simulate `hiv_cohort`, 8,000 patients with an unmeasured immune severity `U` drawn from a standard normal:
+
+- `L0`: 420 - 95 `U` plus normal noise with standard deviation 45, rounded and at least 60
+- `A0`: 1 with probability equal to the inverse logit of (380 - `L0`) / 120
+- `L1`: 0.65 `L0` + 125 + 90 `A0` - 65 `U` plus normal noise with standard deviation 45, rounded and at least 60
+- `A1`: 1 with probability equal to the inverse logit of 0.80 `A0` + (380 - `L1`) / 120
+- `Y`: 1 with probability equal to the inverse logit of -1.25 + 1.05 `U` - 0.55 `A0` - 0.75 `A1`
+
+Keep `id`, `L0`, `A0`, `L1`, `A1`, and `Y`, and print `hiv_cohort`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -127,7 +135,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: static-and-dynamic-regimes-under-sequential-exchangeability-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates an 8,000-patient longitudinal HIV cohort hiv_cohort (id = 1:8000) generated from latent immune severity U = rnorm(8000, mean = 0, sd = 1) via L0 = round(pmax(60, 420 - 95 * U + rnorm(8000, mean = 0, sd = 45))), A0 = rbinom(8000, 1, plogis((380 - L0) / 120)), L1 = round(pmax(60, 0.65 * L0 + 125 + 90 * A0 - 65 * U + rnorm(8000, mean = 0, sd = 45))), A1 = rbinom(8000, 1, plogis(0.80 * A0 + (380 - L1) / 120)), and Y = rbinom(8000, 1, plogis(-1.25 + 1.05 * U - 0.55 * A0 - 0.75 * A1)), storing only the observed columns id, L0, A0, L1, A1, Y in hiv_cohort and printing it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate hiv_cohort, 8,000 patients with an unmeasured immune severity U drawn from a standard normal: L0: 420 - 95 U plus normal noise with standard deviation 45, rounded and at least 60 A0: 1 with probability equal to the inverse logit of (380 - L0) / 120 L1: 0.65 L0 + 125 + 90 A0 - 65 U plus normal noise with standard deviation 45, rounded and at least 60 A1: 1 with probability equal to the inverse logit of 0.80 A0 + (380 - L1) / 120 Y: 1 with probability equal to the inverse logit of -1.25 + 1.05 U - 0.55 A0 - 0.75 A1 Keep id, L0, A0, L1, A1, and Y, and print hiv_cohort. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -150,13 +158,15 @@ hiv_cohort <- tibble(id = 1:n, L0, A0, L1, A1, Y)
 hiv_cohort
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Zero-based indexing sets the initial treatment decision at $k = 0$ (assuming nobody was treated before baseline, $A_{-1} = 0$) and the follow-up decision at $k = 1$, writing treatment history as $\bar{A}_1 = (A_0, A_1)$. Latent immune damage `U` lowers CD4 counts (`L0` and `L1`) and raises 24-month progression `Y` without directly entering `A0` or `A1`, matching a sequentially exchangeable study where `U` itself stays unobserved.
+`U` lowers both CD4 counts and raises the risk of progression `Y`, but it does not affect treatment directly. So treatment depends only on measured history, which is sequential exchangeability, even though `U` is never observed.
 
 ### Exercise 2
 
-Remove the final print line from the `hiv_cohort` simulation chunk so it silently defines `hiv_cohort`, and start a new chunk below it that classifies each patient's `(A0, A1)` history into `"Never treat (0, 0)"`, `"Delayed (0, 1)"`, `"Discontinue (1, 0)"`, and `"Always treat (1, 1)"`, summarizing `patients`, `share`, `mean_L0`, `mean_L1`, and observed progression proportion `raw_risk` ordered from highest to lowest `raw_risk`. Render.
+Remove the line that prints `hiv_cohort`. Start a new chunk below it that groups patients by their treatment history, `A0` and `A1`, and shows each group's size, share, mean `L0` and `L1`, and observed risk of `Y`, from highest to lowest risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -164,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: static-and-dynamic-regimes-under-sequential-exchangeability-2
 #| echo: false
 learnr2::question(
-  "Remove the final print line from the hiv_cohort simulation chunk so it silently defines hiv_cohort, and start a new chunk below it that classifies each patient's (A0, A1) history into \"Never treat (0, 0)\", \"Delayed (0, 1)\", \"Discontinue (1, 0)\", and \"Always treat (1, 1)\", summarizing patients, share, mean_L0, mean_L1, and observed progression proportion raw_risk ordered from highest to lowest raw_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the line that prints hiv_cohort. Start a new chunk below it that groups patients by their treatment history, A0 and A1, and shows each group's size, share, mean L0 and L1, and observed risk of Y, from highest to lowest risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -197,11 +207,11 @@ hiv_cohort |>
 
 ###
 
-Even though antiretroviral therapy reduces progression at both visits in our generating equations, `"Always treat (1, 1)"` exhibits the highest unadjusted progression rate (`18.3%` across `1,935` patients) whereas `"Never treat (0, 0)"` looks much safer (`16.6%` across `2,783` patients). Confounding by indication drives that reversal because continuously treated patients entered the study far sicker (`mean_L0 = 341` cells/$\mu\text{L}$) than never-treated patients (`mean_L0 = 485` cells/$\mu\text{L}$).
+Patients treated at both visits have the highest observed risk, 18.3%, against 16.6% for the never treated, though therapy lowers risk in our simulation. That is confounding by indication, because the always-treated started far sicker.
 
 ### Exercise 3
 
-Show why a single-time comparison at $k = 0$ fails to isolate a clean treatment strategy when exposure varies over follow-up. Replace the code in the working chunk to group `hiv_cohort` by baseline treatment `A0` (`0` vs. `1`) and summarize `patients`, `mean_L0`, the proportion treated at month 12 (`prop_A1`), `mean_L1`, and `raw_risk`. Render.
+Replace the code so that it groups patients by baseline treatment `A0` and shows their number, mean `L0`, share treated at month 12, mean `L1`, and observed risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -209,7 +219,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: static-and-dynamic-regimes-under-sequential-exchangeability-3
 #| echo: false
 learnr2::question(
-  "Show why a single-time comparison at k = 0 fails to isolate a clean treatment strategy when exposure varies over follow-up. Replace the code in the working chunk to group hiv_cohort by baseline treatment A0 (0 vs. 1) and summarize patients, mean_L0, the proportion treated at month 12 (prop_A1), mean_L1, and raw_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it groups patients by baseline treatment A0 and shows their number, mean L0, share treated at month 12, mean L1, and observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -234,11 +244,11 @@ hiv_cohort |>
 
 ###
 
-Comparing $A_0 = 1$ (`raw_risk = 0.172`) against $A_0 = 0$ (`raw_risk = 0.165`) mixes `57.6%` of baseline initiators who stayed on therapy with `42.4%` who stopped at month 12, while `40.0%` of baseline non-initiators started therapy later. A causal contrast for $\bar{A}$ is only well-defined once we specify how treatment is assigned at every follow-up time $k = 0, \dots, K$.
+Of the baseline initiators, 42.4% stopped at month 12, while 40.0% of baseline non-initiators started later. Comparing by `A0` alone mixes many strategies, so the effect is not defined until treatment is specified at every visit.
 
 ### Exercise 4
 
-In clinical practice, physicians rarely prescribe a static history $\bar{a}$ regardless of immune status, preferring *dynamic treatment regimes* that start therapy once CD4 drops below a threshold and maintain it thereafter. Replace the code in the working chunk to find which patients in `hiv_cohort` have observed `(A0, A1)` histories compatible with `"Dynamic: start if CD4 < 350"` ($A_0 = \mathbb{I}(L_0 < 350)$ and $A_1 = \max(A_0, \mathbb{I}(L_1 < 350))$) and with `"Dynamic: start if CD4 < 450"`, summarizing `compatible_n`, `compatible_share`, `mean_treated_visits` (average of `A0 + A1`), `mean_L0`, and `raw_risk` for each rule. Render.
+Replace the code so that it finds the patients whose history follows each of two dynamic rules: start therapy once CD4 falls below 350, or once it falls below 450, and then stay on it. For each rule, show the number and share compatible, mean treated visits, mean `L0`, and observed risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -246,7 +256,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: static-and-dynamic-regimes-under-sequential-exchangeability-4
 #| echo: false
 learnr2::question(
-  "In clinical practice, physicians rarely prescribe a static history a-bar regardless of immune status, preferring dynamic treatment regimes that start therapy once CD4 drops below a threshold and maintain it thereafter. Replace the code in the working chunk to find which patients in hiv_cohort have observed (A0, A1) histories compatible with \"Dynamic: start if CD4 < 350\" (A0 = I(L0 < 350) and A1 = max(A0, I(L1 < 350))) and with \"Dynamic: start if CD4 < 450\", summarizing compatible_n, compatible_share, mean_treated_visits (average of A0 + A1), mean_L0, and raw_risk for each rule. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it finds the patients whose history follows each of two dynamic rules: start therapy once CD4 falls below 350, or once it falls below 450, and then stay on it. For each rule, show the number and share compatible, mean treated visits, mean L0, and observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -277,19 +287,44 @@ bind_rows(
 
 ###
 
-Nearly half of the cohort follows each sustained-initiation rule by chance (`3,757` patients or `47.0%` for `< 350`, and `3,484` patients or `43.6%` for `< 450`), with a single individual often compatible with multiple static and dynamic strategies simultaneously. By consistency, any patient who satisfies $A_0 = g_0(L_0)$ also satisfies $g_1(A_0, L_1) = \mathbb{I}(L_0 < c \text{ or } L_1 < c)$, making the treatment-history and covariate-only definitions of $g$ identical on compatible observations.
+About 47.0% of patients happen to follow the 350 rule and 43.6% the 450 rule. A dynamic rule assigns treatment from the patient's own measured history, here her CD4 count.
 
 ### Exercise 5
 
-Check *sequential positivity* across joint baseline and follow-up history strata. Replace the code in the working chunk to group `hiv_cohort` by `A0`, `low_L0` (`L0 < 350`), and `low_L1` (`L1 < 350`), reporting `patients`, the proportion treated at month 12 (`prop_A1`), and `raw_risk` ordered by `A0`, `low_L0`, and `low_L1`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is a dynamic treatment strategy?
 
 ```{r}
 #| label: static-and-dynamic-regimes-under-sequential-exchangeability-5
 #| echo: false
 learnr2::question(
-  "Check sequential positivity across joint baseline and follow-up history strata. Replace the code in the working chunk to group hiv_cohort by A0, low_L0 (L0 < 350), and low_L1 (L1 < 350), reporting patients, the proportion treated at month 12 (prop_A1), and raw_risk ordered by A0, low_L0, and low_L1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is a dynamic treatment strategy?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A dynamic strategy decides treatment at each visit from the patient's measured history, such as starting therapy once CD4 falls below 350. A static strategy fixes treatment at every visit, whatever the patient's covariates.
+
+###
+
+One patient's observed history can follow several strategies at once. A patient with CD4 below 350 who was treated at both visits fits always treat and both dynamic rules.
+
+### Exercise 6
+
+Replace the code so that it groups patients by `A0`, by whether `L0` is below 350, and by whether `L1` is below 350, and shows each group's size, share treated at month 12, and observed risk. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-6
+#| echo: false
+learnr2::question(
+  "Replace the code so that it groups patients by A0, by whether L0 is below 350, and by whether L1 is below 350, and shows each group's size, share treated at month 12, and observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -298,7 +333,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-5-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-6-answer
 #| echo: true
 hiv_cohort |>
   mutate(
@@ -316,19 +351,19 @@ hiv_cohort |>
 
 ###
 
-Every joint history cell contains at least `53` patients and keeps `prop_A1` bounded between `0.305` (untreated patients staying above `350` cells/$\mu\text{L}$) and `0.835` (treated patients remaining below `350` cells/$\mu\text{L}$). Sequential positivity requires $0 < \Pr(A_k = a_k \mid \bar{A}_{k-1} = \bar{a}_{k-1}, \bar{L}_k = \bar{l}_k) < 1$ across all histories compatible with a target regime $g$, ensuring every branch of $g$ is observed in the data.
+Every group has at least 53 patients, and the share treated at month 12 stays between 0.305 and 0.835. Sequential positivity requires that, at every visit, each treatment the strategy calls for has some chance in every history it can reach.
 
-### Exercise 6
+### Exercise 7
 
-Because we built the structural equations, we can compute the exact counterfactual progression risk $E[Y^g]$ that all `8,000` patients would experience under each static and dynamic regime. Replace the code in the working chunk to set `set.seed(1)`, regenerate the exact `8,000` exogenous draws (`U`, `L0`, and month-12 CD4 noise after advancing past `A0`), and evaluate `treated_visits`, counterfactual `mean_L1`, and `true_risk` across `"Never treat (0, 0)"`, `"Discontinue (1, 0)"`, `"Dynamic: start if CD4 < 350"`, `"Delayed (0, 1)"`, `"Dynamic: start if CD4 < 450"`, and `"Always treat (1, 1)"`. Render.
+Replace the code so that it computes the true risk under six strategies, the four static histories and the two dynamic rules. Regenerate the same 8,000 patients with `set.seed(1)`, using the same draws of `U` and CD4 noise, and set their treatment by each strategy. Show treated visits, mean `L1`, and true risk for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-6
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-7
 #| echo: false
 learnr2::question(
-  "Because we built the structural equations, we can compute the exact counterfactual progression risk E[Y^g] that all 8,000 patients would experience under each static and dynamic regime. Replace the code in the working chunk to set set.seed(1), regenerate the exact 8,000 exogenous draws (U, L0, and month-12 CD4 noise after advancing past A0), and evaluate treated_visits, counterfactual mean_L1, and true_risk across \"Never treat (0, 0)\", \"Discontinue (1, 0)\", \"Dynamic: start if CD4 < 350\", \"Delayed (0, 1)\", \"Dynamic: start if CD4 < 450\", and \"Always treat (1, 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it computes the true risk under six strategies, the four static histories and the two dynamic rules. Regenerate the same 8,000 patients with set.seed(1), using the same draws of U and CD4 noise, and set their treatment by each strategy. Show treated visits, mean L1, and true risk for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -337,7 +372,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-6-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-7-answer
 #| echo: true
 set.seed(1)
 u_sim <- rnorm(8000, mean = 0, sd = 1)
@@ -370,19 +405,19 @@ bind_rows(
 
 ###
 
-The true causal hierarchy reverses Exercise 2's raw ordering: `"Always treat (1, 1)"` lowers 24-month progression risk to `10.5%` compared with `26.4%` under `"Never treat (0, 0)"`, a `15.9` percentage-point causal reduction. Meanwhile, `"Dynamic: start if CD4 < 450"` lowers risk to `12.9%` while using only `1.30` treated intervals per patient (`35%` fewer drug-intervals than universal treatment), and would become strictly optimal if unnecessary treatment at high CD4 caused drug toxicity.
+Always treating lowers the true risk to 10.5%, against 26.4% when never treating, the reverse of the raw ordering. The 450 rule reaches 12.9% with fewer treated visits.
 
-### Exercise 7
+### Exercise 8
 
-Even in an *unconditionally* sequentially randomized trial where `A0` and `A1` are assigned by pure coin flips independent of `L0` and `L1`, taking the unweighted sample mean among dynamic-compatible patients fails unless the treatment coin lands heads with probability `0.50`! Verify this surprising result by replacing the code in the working chunk to set `set.seed(1)` on the same `8,000` patients and simulate three unconditionally randomized trials with `assign_prob` equal to `0.20`, `0.50`, and `0.80` at both visits, reporting `static_11_mean` (mean `Y` among `A0 == 1 & A1 == 1`), `dynamic_350_naive` (unweighted mean `Y` among patients compatible with `"Dynamic: start if CD4 < 350"`), and `compat_mean_L0`. Render.
+Replace the code so that it uses `set.seed(1)` and the same 8,000 patients to simulate three trials in which both treatments are assigned by coin flips with probability 0.20, 0.50, and 0.80. In each, show the mean `Y` among those treated at both visits, the unweighted mean `Y` among patients who follow the 350 rule, and their mean `L0`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-7
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-8
 #| echo: false
 learnr2::question(
-  "Even in an unconditionally sequentially randomized trial where A0 and A1 are assigned by pure coin flips independent of L0 and L1, taking the unweighted sample mean among dynamic-compatible patients fails unless the treatment coin lands heads with probability 0.50! Verify this surprising result by replacing the code in the working chunk to set set.seed(1) on the same 8,000 patients and simulate three unconditionally randomized trials with assign_prob equal to 0.20, 0.50, and 0.80 at both visits, reporting static_11_mean (mean Y among A0 == 1 & A1 == 1), dynamic_350_naive (unweighted mean Y among patients compatible with \"Dynamic: start if CD4 < 350\"), and compat_mean_L0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it uses set.seed(1) and the same 8,000 patients to simulate three trials in which both treatments are assigned by coin flips with probability 0.20, 0.50, and 0.80. In each, show the mean Y among those treated at both visits, the unweighted mean Y among patients who follow the 350 rule, and their mean L0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -391,7 +426,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-7-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-8-answer
 #| echo: true
 set.seed(1)
 u_r <- rnorm(8000)
@@ -416,19 +451,19 @@ map_dfr(c(0.20, 0.50, 0.80), \(p_assign) {
 
 ###
 
-Under unconditional randomization, `static_11_mean` stays anchored near the `0.105` truth across all three trials (`0.111`, `0.103`, `0.109`), whereas `dynamic_350_naive` drifts from `0.168` (`assign_prob = 0.20`, `compat_mean_L0 = 470`) to `0.227` (`assign_prob = 0.80`, `compat_mean_L0 = 318`). When `assign_prob = 0.80`, low-CD4 patients follow the dynamic rule `64%` of the time ($0.80^2$) while high-CD4 patients follow it only `4%` of the time ($0.20^2$), proving that dynamic evaluation requires g-methods whenever assignment probabilities depart from `0.50`.
+The always-treated mean stays near the true 0.105 in every trial, but the unweighted dynamic estimate drifts from 0.168 to 0.227. Even in a randomized trial, a dynamic rule needs weighting unless the coin is fair, because sicker and healthier patients follow it at different rates.
 
-### Exercise 8
+### Exercise 9
 
-Return to `hiv_cohort` and test whether confounding is purely baseline (time-fixed) or genuinely *time-varying* by standardizing the four static regimes across `10` deciles of baseline `L0` alone. Replace the code in the working chunk to compute `raw_risk`, `l0_standardized_risk` (marginalizing stratum risks across `L0` deciles without using `L1`), and Exercise 6's `true_risk` for each static regime ordered from highest to lowest `true_risk`. Render.
+Replace the code so that it standardizes the risk of each static history over deciles of `L0`, ignoring `L1`. Compare the raw, `L0`-standardized, and true risks. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-8
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-9
 #| echo: false
 learnr2::question(
-  "Return to hiv_cohort and test whether confounding is purely baseline (time-fixed) or genuinely time-varying by standardizing the four static regimes across 10 deciles of baseline L0 alone. Replace the code in the working chunk to compute raw_risk, l0_standardized_risk (marginalizing stratum risks across L0 deciles without using L1), and Exercise 6's true_risk for each static regime ordered from highest to lowest true_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it standardizes the risk of each static history over deciles of L0, ignoring L1. Compare the raw, L0-standardized, and true risks. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -437,7 +472,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-8-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-9-answer
 #| echo: true
 set.seed(1)
 u_sim <- rnorm(8000, mean = 0, sd = 1)
@@ -480,19 +515,27 @@ l0_std |>
 
 ###
 
-Adjusting for baseline `L0` moves `"Always treat (1, 1)"` close to truth (`0.109` vs. `0.105`), yet `"Never treat (0, 0)"` (`0.233` vs. `0.264`) and `"Discontinue (1, 0)"` (`0.159` vs. `0.184`) remain substantially understated because patients whose CD4 stayed high at month 12 were selectively left untreated at `k = 1`. Whenever $E[Y^{\bar{a}} \mid L_0] \neq E[Y \mid \bar{A} = \bar{a}, L_0]$ despite sequential exchangeability holding overall, time-varying confounding is present and post-baseline `L1` must be adjusted for.
+Adjusting for `L0` alone gets always-treat close to the truth, but never-treat stays too low, 0.233 against 0.264. The confounding is time-varying, so `L1` must be adjusted for as well.
 
-### Exercise 9
+### Exercise 10
 
-Single-world intervention graphs (SWIGs) reveal causal structures where static regimes are identified while dynamic regimes are not. Replace the code in the working chunk to set `set.seed(1)` and simulate `8,000` patients where an unmeasured baseline clinic-engagement factor `W0 = rnorm(8000)` drives both `A0 = rbinom(8000, 1, plogis(1.8 * W0))` and measured `L1 = round(pmax(60, 360 + 60 * A0 - 70 * U + 140 * W0 + rnorm(8000, 0, 35)))` (with `U = rnorm(8000)`, `A1 = rbinom(8000, 1, plogis(0.5 * A0 + (360 - L1) / 110))`, and `Y = rbinom(8000, 1, plogis(-0.4 + 0.9 * U - 0.5 * A0 - 1.8 * A1))` free of `W0` and `L1`), comparing `true_risk`, standard `(A0, L1)`-weighted `ipw_estimate`, and `bias` for `"Static: always treat (1, 1)"` versus `"Dynamic: wait at k = 0, treat if L1 < 350"`. Render.
+Replace the code so that it uses `set.seed(1)` to simulate 8,000 new patients in which an unmeasured factor `W0` drives both `A0` and `L1`:
+
+- `W0` and `U`: drawn from a standard normal
+- `A0`: 1 with probability equal to the inverse logit of 1.8 `W0`
+- `L1`: 360 + 60 `A0` - 70 `U` + 140 `W0` plus normal noise with standard deviation 35, rounded and at least 60
+- `A1`: 1 with probability equal to the inverse logit of 0.5 `A0` + (360 - `L1`) / 110
+- `Y`: 1 with probability equal to the inverse logit of -0.4 + 0.9 `U` - 0.5 `A0` - 1.8 `A1`
+
+Compare the true risk and the weighted estimate for always treating and for a dynamic rule that waits at month 0 and treats at month 12 if `L1` is below 350. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-9
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-10
 #| echo: false
 learnr2::question(
-  "Single-world intervention graphs (SWIGs) reveal causal structures where static regimes are identified while dynamic regimes are not. Replace the code in the working chunk to set set.seed(1) and simulate 8,000 patients where an unmeasured baseline clinic-engagement factor W0 = rnorm(8000) drives both A0 = rbinom(8000, 1, plogis(1.8 * W0)) and measured L1 = round(pmax(60, 360 + 60 * A0 - 70 * U + 140 * W0 + rnorm(8000, 0, 35))) (with U = rnorm(8000), A1 = rbinom(8000, 1, plogis(0.5 * A0 + (360 - L1) / 110)), and Y = rbinom(8000, 1, plogis(-0.4 + 0.9 * U - 0.5 * A0 - 1.8 * A1)) free of W0 and L1), comparing true_risk, standard (A0, L1)-weighted ipw_estimate, and bias for \"Static: always treat (1, 1)\" versus \"Dynamic: wait at k = 0, treat if L1 < 350\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it uses set.seed(1) to simulate 8,000 new patients in which an unmeasured factor W0 drives both A0 and L1: W0 and U: drawn from a standard normal A0: 1 with probability equal to the inverse logit of 1.8 W0 L1: 360 + 60 A0 - 70 U + 140 W0 plus normal noise with standard deviation 35, rounded and at least 60 A1: 1 with probability equal to the inverse logit of 0.5 A0 + (360 - L1) / 110 Y: 1 with probability equal to the inverse logit of -0.4 + 0.9 U - 0.5 A0 - 1.8 A1 Compare the true risk and the weighted estimate for always treating and for a dynamic rule that waits at month 0 and treats at month 12 if L1 is below 350. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -501,7 +544,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-9-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-10-answer
 #| echo: true
 set.seed(1)
 u_s <- rnorm(8000)
@@ -536,19 +579,19 @@ tibble(
 
 ###
 
-While the static `(1, 1)` estimate stays within `0.010` of its `0.085` truth (`0.075`), the dynamic regime estimate understates true progression risk by nearly five percentage points (`0.212` vs. `0.260`, `bias = -0.048`). On the dynamic SWIG, letting month-12 treatment depend on $L_1^g$ creates the arrow $L_1^g \rightarrow g_1(L_1^g) \rightarrow Y^g$, opening the unblocked path $A_0 \leftarrow W_0 \rightarrow L_1^g \rightarrow g_1(L_1^g) \rightarrow Y^g$ so $Y^g \perp\!\!\perp A_0$ fails.
+The static estimate is close to its truth, but the dynamic estimate is too low by nearly 5 percentage points. When a rule's later treatment depends on `L1`, and `L1` shares an unmeasured cause with `A0`, the dynamic strategy is not identified while the static one is.
 
-### Exercise 10
+### Exercise 11
 
-Return to `hiv_cohort` (where no unmeasured `W0` confounds `A0` and `L1`, so sequential exchangeability holds for all regimes) and inspect how Month-12 therapy `A1` varies across `10` deciles of `L1` within each baseline treatment arm `A0`. Replace the code in the working chunk to compute decile `patients`, `mean_L1`, and `prop_A1` within `A0 = 0` and `A0 = 1`, printing all `20` rows. Render.
+Back in `hiv_cohort`, replace the code so that it splits `L1` into deciles within each value of `A0`, and shows each decile's size, mean `L1`, and share treated at month 12. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-10
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-11
 #| echo: false
 learnr2::question(
-  "Return to hiv_cohort (where no unmeasured W0 confounds A0 and L1, so sequential exchangeability holds for all regimes) and inspect how Month-12 therapy A1 varies across 10 deciles of L1 within each baseline treatment arm A0. Replace the code in the working chunk to compute decile patients, mean_L1, and prop_A1 within A0 = 0 and A0 = 1, printing all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Back in hiv_cohort, replace the code so that it splits L1 into deciles within each value of A0, and shows each decile's size, mean L1, and share treated at month 12. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -557,7 +600,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-10-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-11-answer
 #| echo: true
 hiv_cohort |>
   mutate(l1_decile = ntile(L1, 10), .by = A0) |>
@@ -573,19 +616,19 @@ hiv_cohort |>
 
 ###
 
-As `mean_L1` climbs from roughly `210` to `670` cells/$\mu\text{L}$, Month-12 treatment falls smoothly from `79.7%` to `10.1%` among previously untreated patients (`A0 = 0`) and from `88.4%` to `19.0%` among baseline initiators (`A0 = 1`). Every decile stays well away from `0%` and `100%`, providing clean overlap across both dynamic cutoffs (`350` and `450` cells/$\mu\text{L}$).
+As mean `L1` rises, the share treated at month 12 falls from 79.7% to 10.1% among patients untreated at baseline. No decile is near 0% or 100%, so there are treated and untreated patients at both cutoffs.
 
-### Exercise 11
+### Exercise 12
 
-Build a rough plot from `hiv_cohort` showing the observed Month-12 treatment proportion (`prop_A1`) against decile-mean Month-12 CD4 count (`mean_L1`) colored by baseline treatment status (`A0 = 0` vs. `A0 = 1`), connecting decile points with lines and adding vertical dashed lines at `350` and `450` cells/$\mu\text{L}$. Render.
+Replace the code with a rough plot of the share treated at month 12 against decile mean `L1`, with a line for each value of `A0` and dashed vertical lines at 350 and 450. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-11
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-12
 #| echo: false
 learnr2::question(
-  "Build a rough plot from hiv_cohort showing the observed Month-12 treatment proportion (prop_A1) against decile-mean Month-12 CD4 count (mean_L1) colored by baseline treatment status (A0 = 0 vs. A0 = 1), connecting decile points with lines and adding vertical dashed lines at 350 and 450 cells/uL. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the share treated at month 12 against decile mean L1, with a line for each value of A0 and dashed vertical lines at 350 and 450. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -596,7 +639,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-11-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-12-answer
 #| echo: true
 #| fig-alt: "Line and point chart of Month-12 treatment proportion (0.10 to 0.88) across 10 deciles of Month-12 CD4 count (203 to 674 cells/uL), colored by A0 = 0 and A0 = 1 with dashed vertical lines at 350 and 450. Both curves slope downward as CD4 increases, with A0 = 1 consistently roughly 15 to 20 percentage points above A0 = 0."
 hiv_cohort |>
@@ -614,19 +657,19 @@ hiv_cohort |>
 
 ###
 
-Visualizing the two assignment curves together displays sequential confounding and positivity at a glance: lower `L1` and prior `A0 = 1` both push clinicians toward Month-12 therapy, yet substantial proportions of treated and untreated patients remain on both sides of the `350` and `450` cells/$\mu\text{L}$ cutoffs.
+Lower `L1` and treatment at baseline both push doctors toward therapy at month 12. Yet both curves have plenty of treated and untreated patients on each side of the cutoffs.
 
-### Exercise 12
+### Exercise 13
 
-Polish that Month-12 treatment assignment figure into a publication-ready graphic. Overlay observed `10`-decile points on smooth binomial logistic fits of `A1` against `L1` colored by `"Treated at Baseline (A0 = 1)"` and `"Untreated at Baseline (A0 = 0)"`, keep dashed vertical reference lines at `350` and `450` cells/$\mu\text{L}$, format the horizontal axis with `" cells/uL"` and the vertical axis (`0%` to `100%`) as percentages, apply a minimal theme with the legend on top, and add a clear title, a takeaway subtitle, readable axis titles, and a source caption. Render.
+Finish the plot. Add logistic curves through the decile points, label the two baseline groups clearly, show the x-axis in cells per microliter and the y-axis from 0% to 100%, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-12
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-13
 #| echo: false
 learnr2::question(
-  "Polish that Month-12 treatment assignment figure into a publication-ready graphic. Overlay observed 10-decile points on smooth binomial logistic fits of A1 against L1 colored by \"Treated at Baseline (A0 = 1)\" and \"Untreated at Baseline (A0 = 0)\", keep dashed vertical reference lines at 350 and 450 cells/uL, format the horizontal axis with \" cells/uL\" and the vertical axis (0% to 100%) as percentages, apply a minimal theme with the legend on top, and add a clear title, a takeaway subtitle, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Add logistic curves through the decile points, label the two baseline groups clearly, show the x-axis in cells per microliter and the y-axis from 0% to 100%, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -637,7 +680,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-12-answer
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-13-answer
 #| echo: true
 #| fig-alt: "Line and point chart of Month-12 antiretroviral treatment percentage (0% to 100%) against Month-12 CD4 count (60 to 800 cells/uL) across 8,000 simulated HIV patients, showing decile dots tracking smooth downward-sloping logistic curves for Treated at Baseline (A0 = 1) above Untreated at Baseline (A0 = 0) with dashed vertical cutoffs at 350 and 450 cells/uL. Across all deciles, treatment probabilities stay strictly interior between 10% and 89%."
 decile_pts <- hiv_cohort |>
@@ -684,9 +727,34 @@ hiv_cohort |>
 
 ###
 
-Because treatment assignment at each visit depends only on measured history $(\bar{A}_{k-1}, \bar{L}_k)$ and stays bounded inside `(10%, 88%)` across observed deciles, inverting those estimated conditional probabilities will let us evaluate any static or dynamic strategy from `hiv_cohort` alone.
+Treatment at each visit depends only on measured history and stays between 10% and 88% across deciles. That is what lets us weight patients to evaluate any static or dynamic strategy from `hiv_cohort` alone.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the share of patients treated at month 12 against their month-12 CD4 count, separately for those treated and untreated at baseline. Treatment falls as CD4 rises, and patients treated at baseline are more likely to be treated at every CD4 level.
+
+###
+
+These curves are the month-12 treatment model, the probability of `A1` given `A0` and `L1`. A patient's month-12 weight is one over the estimated probability of the treatment she actually got.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -697,7 +765,7 @@ Analyze static and dynamic regimes and sequential exchangeability
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: static-and-dynamic-regimes-under-sequential-exchangeability-13
+#| label: static-and-dynamic-regimes-under-sequential-exchangeability-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze static and dynamic regimes and sequential exchangeability In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -716,15 +784,15 @@ time-varying-treatments $ git log --oneline -3
 
 ###
 
-In real observational cohorts, investigators never observe the latent immune factor `U` that allowed our oracle benchmark in Exercise 6. Whenever sequential exchangeability and positivity hold given $(\bar{A}_{k-1}, \bar{L}_k)$, weighting each compatible patient by the inverse product of interval treatment probabilities reconstructs counterfactual risks without observing `U`.
+Real cohorts never record a variable like `U`. When sequential exchangeability and positivity hold given measured history, weighting by the inverse of each visit's treatment probability recovers the strategy risks without it.
 
 ## Evaluating time-varying regimes with inverse probability weights
 
-Under sequential exchangeability $Y^g \perp\!\!\perp A_k \mid \bar{A}_{k-1} = g(\bar{A}_{k-2}, \bar{L}_{k-1}), \bar{L}_k$ and sequential positivity, every deterministic regime $g$ — static or dynamic — can be evaluated from observed longitudinal data by weighting regime-compatible individuals with the cumulative product of interval inverse probability weights $W = W_0 \times W_1$. Working solely from `hiv_cohort` (`id, L0, A0, L1, A1, Y`), this section estimates interval propensities, checks pseudo-population balance, contrasts IP weighting against naive conditioning on post-treatment `L1`, quantifies uncertainty with sandwich and bootstrap intervals, and plots counterfactual cumulative risks across static and dynamic HIV strategies.
+Under sequential exchangeability and positivity, any strategy, static or dynamic, can be evaluated by weighting compatible patients with the product of their inverse treatment probabilities at each visit. This section builds those weights from `hiv_cohort` alone.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that fits two binomial logistic treatment-assignment models on `hiv_cohort` — `"Interval 0 (A0)"` predicting `A0` from `L0`, and `"Interval 1 (A1)"` predicting `A1` from `A0`, `L1`, and `L0` — and displays `model`, `term`, `estimate`, `std.error`, and `p.value`. Render.
+Start a new chunk that fits two logistic models on `hiv_cohort`, `A0` on `L0`, and `A1` on `A0`, `L1`, and `L0`, and shows the coefficients of both. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -732,7 +800,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that fits two binomial logistic treatment-assignment models on hiv_cohort — \"Interval 0 (A0)\" predicting A0 from L0, and \"Interval 1 (A1)\" predicting A1 from A0, L1, and L0 — and displays model, term, estimate, std.error, and p.value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that fits two logistic models on hiv_cohort, A0 on L0, and A1 on A0, L1, and L0, and shows the coefficients of both. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -753,11 +821,11 @@ bind_rows(
 
 ###
 
-Lower CD4 counts strongly raise treatment log-odds at both visits (`-0.00864` per cell/$\mu\text{L}$ at baseline and `-0.00796` at month 12), while prior therapy `A0` boosts month-12 continuation by `+0.794` log-odds and `L0` carries essentially zero direct slope (`-0.00001`, `p.value = 0.988`) once `A0` and `L1` are conditioned on. Conditioning the month-12 model on `A0` alongside `L1` blocks the collider path $A_1 \leftarrow A_0 \rightarrow L_1 \leftarrow U \rightarrow Y$ opened by adjusting for `L1`.
+Lower CD4 raises the odds of treatment at both visits, and baseline therapy raises the log-odds of month-12 therapy by 0.794. Once `A0` and `L1` are in the model, `L0` has essentially no slope.
 
 ### Exercise 2
 
-Replace the code in the working chunk to compute each patient's fitted treatment probabilities `p0` and `p1`, interval inverse probability weights $W_0 = 1 / f(A_0 \mid L_0)$ and $W_1 = 1 / f(A_1 \mid A_0, L_0, L_1)$, and cumulative product weight `w = w0 * w1`, summarizing `mean`, `sd`, `min`, `median`, 99th percentile `p99`, and `max` across `w0`, `w1`, and `w`. Render.
+Replace the code so that it computes each patient's weight at each visit, one over the fitted probability of the treatment she received, and their product `w`. Summarize the two visit weights and `w`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -765,7 +833,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-2
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to compute each patient's fitted treatment probabilities p0 and p1, interval inverse probability weights W0 = 1 / f(A0 | L0) and W1 = 1 / f(A1 | A0, L0, L1), and cumulative product weight w = w0 * w1, summarizing mean, sd, min, median, 99th percentile p99, and max across w0, w1, and w. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it computes each patient's weight at each visit, one over the fitted probability of the treatment she received, and their product w. Summarize the two visit weights and w. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -799,11 +867,11 @@ hiv_cohort |>
 
 ###
 
-Each unstabilized interval weight averages `2.00` (`w0` mean `2.00`, `w1` mean `2.01`) because reweighting creates one full untreated copy and one full treated copy of the cohort at each visit, so their product `w` averages `4.02` (`2^2 = 4` static histories) with `99%` of weights below `17.2`. Dedicated longitudinal weighting packages such as **[WeightIt](https://ngreifer.github.io/WeightIt/)** automate multi-period propensity estimation when treatment histories span many intervals.
+Each visit's weight averages about 2, because weighting makes one full treated and one full untreated copy of the cohort. Their product averages 4.02, one copy for each of the four static histories.
 
 ### Exercise 3
 
-Verify how the product weight `w = w0 * w1` reconstructs four balanced pseudo-populations across the static regimes. Replace the code in the working chunk to compute `observed_n`, weighted pseudo-sample size `pseudo_n` (`sum(w)`), `unweighted_L0`, `weighted_L0`, and `weighted_L1` for `"Never treat (0, 0)"`, `"Discontinue (1, 0)"`, `"Delayed (0, 1)"`, and `"Always treat (1, 1)"`. Render.
+Replace the code so that, for each static history, it shows the observed number of patients, the weighted number, the unweighted and weighted mean `L0`, and the weighted mean `L1`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -811,7 +879,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-3
 #| echo: false
 learnr2::question(
-  "Verify how the product weight w = w0 * w1 reconstructs four balanced pseudo-populations across the static regimes. Replace the code in the working chunk to compute observed_n, weighted pseudo-sample size pseudo_n (sum(w)), unweighted_L0, weighted_L0, and weighted_L1 for \"Never treat (0, 0)\", \"Discontinue (1, 0)\", \"Delayed (0, 1)\", and \"Always treat (1, 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that, for each static history, it shows the observed number of patients, the weighted number, the unweighted and weighted mean L0, and the weighted mean L1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -846,11 +914,11 @@ hiv_cohort |>
 
 ###
 
-Weighting collapses the `144`-cell/$\mu\text{L}$ baseline imbalance in `unweighted_L0` (`341` vs. `485`) into virtual ties around the cohort average (`weighted_L0` from `418` to `423`) while expanding each regime to roughly `8,000` pseudo-patients (`7,958` to `8,134`). Notice that `weighted_L1` stays `~90` cells/$\mu\text{L}$ higher when `A0 = 1` (`493` and `487`) than when `A0 = 0` (`400` and `401`), preserving baseline therapy's genuine causal boost on month-12 immunity while removing `L1`'s selection into `A1`.
+Weighting closes the baseline gap in mean `L0`, 341 against 485, and makes each history about 8,000 pseudo-patients. Weighted `L1` stays higher when `A0` is 1, because baseline therapy really does raise later CD4.
 
 ### Exercise 4
 
-Estimate the counterfactual 24-month cumulative progression risk $\widehat{E}[Y^{\bar{a}}]$ and robust Huber-White `95%` confidence intervals across the four static regimes using **geepack** clustered by `id`. Replace the code in the working chunk to fit a no-intercept `w`-weighted linear-risk GEE model of `Y` on the four ordered static regimes (`"Never treat (0, 0)"`, `"Discontinue (1, 0)"`, `"Delayed (0, 1)"`, `"Always treat (1, 1)"`) and display `regime`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Replace the code so that it estimates the risk under each static history with a `w`-weighted model and robust standard errors clustered by `id`, and shows each estimate with its 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -858,7 +926,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-4
 #| echo: false
 learnr2::question(
-  "Estimate the counterfactual 24-month cumulative progression risk E[Y^{a-bar}] and robust Huber-White 95% confidence intervals across the four static regimes using geepack clustered by id. Replace the code in the working chunk to fit a no-intercept w-weighted linear-risk GEE model of Y on the four ordered static regimes (\"Never treat (0, 0)\", \"Discontinue (1, 0)\", \"Delayed (0, 1)\", \"Always treat (1, 1)\") and display regime, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it estimates the risk under each static history with a w-weighted model and robust standard errors clustered by id, and shows each estimate with its 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -892,11 +960,11 @@ hiv_cohort |>
 
 ###
 
-Without ever touching unmeasured `U`, time-varying IP weighting recovers the true counterfactual risks within sampling error: `"Never treat (0, 0)"` rises from `16.6%` raw to `25.1%` (`95%` CI `[21.8%, 28.4%]`), while `"Always treat (1, 1)"` drops from `18.3%` raw to `10.3%` (`95%` CI `[8.9%, 11.7%]`). Both single-interval strategies sit in the middle at `16.1%` for `"Discontinue (1, 0)"` and `15.4%` for `"Delayed (0, 1)"`.
+Weighting raises never-treat from 16.6% to 25.1% and lowers always-treat to 10.3%, close to the true values. It does this without ever using `U`.
 
 ### Exercise 5
 
-Refit that weighted marginal model as a saturated factorial regression of `Y` on `A0`, `A1`, and their interaction `A0:A1` (clustered by `id` in **geepack**) to decompose single-interval effects and two-interval synergy on the additive risk scale. Display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Replace the code so that the weighted model regresses `Y` on `A0`, `A1`, and their interaction, with the same robust standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -904,7 +972,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-5
 #| echo: false
 learnr2::question(
-  "Refit that weighted marginal model as a saturated factorial regression of Y on A0, A1, and their interaction A0:A1 (clustered by id in geepack) to decompose single-interval effects and two-interval synergy on the additive risk scale. Display term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that the weighted model regresses Y on A0, A1, and their interaction, with the same robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -928,11 +996,11 @@ hiv_cohort |>
 
 ###
 
-Relative to the `0.251` untreated baseline `(Intercept)`, baseline therapy alone reduces 24-month risk by `-0.090` (`95%` CI `[-0.129, -0.051]`) and month-12 therapy alone reduces risk by `-0.098` (`[-0.135, -0.061]`). The modest positive `A0:A1` term (`+0.039`, `95%` CI `[-0.006, +0.084]`) reflects sub-additivity on the probability scale because a logistic risk curve compresses gains as risk approaches `10%`.
+Baseline therapy alone lowers risk by 0.090, and month-12 therapy alone by 0.098. Their small positive interaction means the two together lower risk by a little less than the sum.
 
 ### Exercise 6
 
-Now apply the exact same product weights `w = w0 * w1` to evaluate both *dynamic* threshold regimes alongside the four static regimes. Replace the code in the working chunk to filter `hiv_cohort` (with `w` attached) to compatible patients for each of the six strategies — `"Never treat (0, 0)"`, `"Discontinue (1, 0)"`, `"Dynamic: start if CD4 < 350"`, `"Delayed (0, 1)"`, `"Dynamic: start if CD4 < 450"`, and `"Always treat (1, 1)"` — reporting `compatible_n`, `pseudo_n` (`sum(w)`), weighted `treated_visits`, `raw_risk`, and `ipw_risk`. Render.
+Replace the code so that it applies the same weights `w` to the patients compatible with each of the six strategies, the four static histories and the two dynamic rules. Show the compatible and weighted numbers, weighted treated visits, raw risk, and weighted risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -940,7 +1008,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-6
 #| echo: false
 learnr2::question(
-  "Now apply the exact same product weights w = w0 * w1 to evaluate both dynamic threshold regimes alongside the four static regimes. Replace the code in the working chunk to filter hiv_cohort (with w attached) to compatible patients for each of the six strategies — \"Never treat (0, 0)\", \"Discontinue (1, 0)\", \"Dynamic: start if CD4 < 350\", \"Delayed (0, 1)\", \"Dynamic: start if CD4 < 450\", and \"Always treat (1, 1)\" — reporting compatible_n, pseudo_n (sum(w)), weighted treated_visits, raw_risk, and ipw_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it applies the same weights w to the patients compatible with each of the six strategies, the four static histories and the two dynamic rules. Show the compatible and weighted numbers, weighted treated visits, raw risk, and weighted risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -982,11 +1050,11 @@ bind_rows(
 
 ###
 
-Weighting compatible individuals by `w = w0 * w1` reconstructs a full `~8,000`-patient pseudo-cohort for both dynamic rules (`pseudo_n = 7,910` and `8,066`), matching Topic 1's oracle risks closely (`0.186` vs. `0.179` for `< 350` and `0.141` vs. `0.129` for `< 450`). Starting therapy once CD4 drops below `450` cells/$\mu\text{L}$ cuts risk by `11.0` percentage points relative to `"Never treat (0, 0)"` while averaging only `1.29` treated visits per person.
+The same weights rebuild a full pseudo-cohort for each dynamic rule and estimate 0.141 for the 450 rule, near its true 0.129. One set of weights serves every strategy, static or dynamic.
 
 ### Exercise 7
 
-Trace the clinical trade-off between treatment intensity and progression risk across a grid of dynamic CD4 initiation thresholds. Replace the code in the working chunk to evaluate sustained dynamic initiation rules for `cd4_cutoff` from `250` to `600` cells/$\mu\text{L}$ in steps of `50`, reporting `compatible_n`, weighted `treated_visits`, counterfactual Month-12 CD4 mean `ipw_mean_L1`, and `ipw_risk`. Render.
+Replace the code so that it evaluates dynamic rules that start therapy once CD4 falls below a cutoff, for cutoffs from 250 to 600 in steps of 50. Show the compatible number, weighted treated visits, weighted mean `L1`, and weighted risk for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -994,7 +1062,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-7
 #| echo: false
 learnr2::question(
-  "Trace the clinical trade-off between treatment intensity and progression risk across a grid of dynamic CD4 initiation thresholds. Replace the code in the working chunk to evaluate sustained dynamic initiation rules for cd4_cutoff from 250 to 600 cells/uL in steps of 50, reporting compatible_n, weighted treated_visits, counterfactual Month-12 CD4 mean ipw_mean_L1, and ipw_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it evaluates dynamic rules that start therapy once CD4 falls below a cutoff, for cutoffs from 250 to 600 in steps of 50. Show the compatible number, weighted treated visits, weighted mean L1, and weighted risk for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1027,11 +1095,11 @@ map_dfr(seq(250, 600, by = 50), \(cutoff) {
 
 ###
 
-Raising `cd4_cutoff` from `250` to `550` cells/$\mu\text{L}$ boosts counterfactual Month-12 CD4 (`ipw_mean_L1`) from `404` to `486` cells/$\mu\text{L}$ and cuts 24-month progression (`ipw_risk`) in half from `22.2%` to `10.9%`. Above `550` cells/$\mu\text{L}$, raising the threshold to `600` adds `0.11` more treated visits per patient (`1.81` to `1.92`) for only a `0.4` percentage-point further drop (`10.9%` to `10.5%`), converging smoothly toward `"Always treat (1, 1)"`.
+Raising the cutoff to 550 halves the risk, to 10.9%. Beyond 550, more treatment buys very little, as the rule approaches always treating.
 
 ### Exercise 8
 
-Demonstrate why conventional regression adjustment for time-varying confounders (`L0` and `L1`) fails even when every confounder is measured without error. Replace the code in the working chunk to compare the `A0` and `A1` slopes (`estimate`, `std.error`, `conf.low`, `conf.high`) from Exercise 5's `"IPW marginal model"` (`Y ~ A0 * A1` weighted by `w` in **geepack**) against a `"Naive regression adjusting for L0 and L1"` (`Y ~ A0 * A1 + L0 + L1` unweighted). Render.
+Replace the code so that it compares the `A0` and `A1` coefficients from the weighted model with those from an unweighted regression of `Y` on `A0`, `A1`, their interaction, `L0`, and `L1`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1039,7 +1107,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-8
 #| echo: false
 learnr2::question(
-  "Demonstrate why conventional regression adjustment for time-varying confounders (L0 and L1) fails even when every confounder is measured without error. Replace the code in the working chunk to compare the A0 and A1 slopes (estimate, std.error, conf.low, conf.high) from Exercise 5's \"IPW marginal model\" (Y ~ A0 * A1 weighted by w in geepack) against a \"Naive regression adjusting for L0 and L1\" (Y ~ A0 * A1 + L0 + L1 unweighted). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it compares the A0 and A1 coefficients from the weighted model with those from an unweighted regression of Y on A0, A1, their interaction, L0, and L1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1068,11 +1136,11 @@ bind_rows(
 
 ###
 
-While both models estimate a similar `A1` effect (`-0.098` vs. `-0.095`), conditioning on post-treatment `L1` cuts baseline therapy's estimated risk reduction more than in half from `-0.090` (`95%` CI `[-0.129, -0.051]`) to `-0.042` (`[-0.070, -0.015]`). Because `L1` is a collider on $A_0 \rightarrow L_1 \leftarrow U \rightarrow Y$, holding `L1` fixed compares treated patients who needed `+90` cells/$\mu\text{L}$ of drug boost against untreated patients who reached the same `L1` through healthier latent immunity `U`.
+Both models give a similar `A1` effect, but adjusting for `L1` cuts the `A0` effect from -0.090 to -0.042. `L1` is affected by `A0` and shares the cause `U` with `Y`, so conditioning on it creates collider bias.
 
 ### Exercise 9
 
-Compute Huber-White sandwich standard errors and `95%` confidence intervals across all six static and dynamic strategies in one unified table. Replace the code in the working chunk to fit intercept-only `w`-weighted GEE models (`Y ~ 1`, clustered by `id` in **geepack**) on the compatible subset for each of the six strategies, displaying `strategy`, `regime_type` (`"Static"` vs. `"Dynamic"`), `raw_risk`, `ipw_risk`, `sandwich_se`, `conf_low`, and `conf_high`. Render.
+Replace the code so that it fits an intercept-only `w`-weighted model, with robust standard errors, to the compatible patients of each of the six strategies. Show each strategy's type, raw risk, weighted risk, standard error, and 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1080,7 +1148,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-9
 #| echo: false
 learnr2::question(
-  "Compute Huber-White sandwich standard errors and 95% confidence intervals across all six static and dynamic strategies in one unified table. Replace the code in the working chunk to fit intercept-only w-weighted GEE models (Y ~ 1, clustered by id in geepack) on the compatible subset for each of the six strategies, displaying strategy, regime_type (\"Static\" vs. \"Dynamic\"), raw_risk, ipw_risk, sandwich_se, conf_low, and conf_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it fits an intercept-only w-weighted model, with robust standard errors, to the compatible patients of each of the six strategies. Show each strategy's type, raw risk, weighted risk, standard error, and 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1124,11 +1192,11 @@ bind_rows(
 
 ###
 
-Notice that both dynamic strategies carry tighter standard errors (`0.0068` and `0.0064`) than `"Never treat (0, 0)"` (`0.0169`) or `"Discontinue (1, 0)"` (`0.0105`). Because clinicians naturally tended to initiate therapy when CD4 fell low and withhold it when CD4 stayed high, dynamic rules align with observed practice (`3,757` and `3,484` compatible patients) and avoid extreme inverse weights.
+The two dynamic rules have smaller standard errors, 0.0068 and 0.0064, than never treating, 0.0169. Doctors already tended to treat low CD4, so many patients follow these rules and their weights stay moderate.
 
 ### Exercise 10
 
-Because individual patients can be compatible with two regimes simultaneously (for example, a low-CD4 patient with `(1, 1)` contributes to both `"Always treat (1, 1)"` and `"Dynamic: start if CD4 < 450"`), regime contrasts share correlated weights that a nonparametric bootstrap captures automatically. Replace the code in the working chunk to set `set.seed(1)` and run `100` bootstrap resamples in **boot** (re-estimating both logistic propensity models inside each resample) to report `risk_diff`, `boot_se`, `conf_low`, and `conf_high` for `"Always treat (1, 1) vs. Never treat (0, 0)"`, `"Dynamic (< 450) vs. Never treat (0, 0)"`, `"Dynamic (< 350) vs. Never treat (0, 0)"`, and `"Dynamic (< 450) vs. Always treat (1, 1)"`. Render.
+Replace the code so that it bootstraps four risk differences, with `set.seed(1)` and 100 resamples, refitting both treatment models each time: always against never, each dynamic rule against never, and the 450 rule against always. Show each difference with its bootstrap standard error and 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1136,7 +1204,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-10
 #| echo: false
 learnr2::question(
-  "Because individual patients can be compatible with two regimes simultaneously (for example, a low-CD4 patient with (1, 1) contributes to both \"Always treat (1, 1)\" and \"Dynamic: start if CD4 < 450\"), regime contrasts share correlated weights that a nonparametric bootstrap captures automatically. Replace the code in the working chunk to set set.seed(1) and run 100 bootstrap resamples in boot (re-estimating both logistic propensity models inside each resample) to report risk_diff, boot_se, conf_low, and conf_high for \"Always treat (1, 1) vs. Never treat (0, 0)\", \"Dynamic (< 450) vs. Never treat (0, 0)\", \"Dynamic (< 350) vs. Never treat (0, 0)\", and \"Dynamic (< 450) vs. Always treat (1, 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it bootstraps four risk differences, with set.seed(1) and 100 resamples, refitting both treatment models each time: always against never, each dynamic rule against never, and the 450 rule against always. Show each difference with its bootstrap standard error and 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1181,11 +1249,11 @@ tibble(
 
 ###
 
-Universal `"Always treat (1, 1)"` reduces 24-month clinical progression by `-14.8` percentage points (`95%` CI `[-18.6, -11.1]`) and `"Dynamic (< 450)"` reduces progression by `-11.0` percentage points (`[-14.8, -7.3]`) relative to `"Never treat (0, 0)"`. Accounting for shared patients between `"Dynamic (< 450)"` and `"Always treat (1, 1)"` yields a remarkably small `boot_se = 0.00527`, pinpointing the `3.8` percentage-point risk gap (`95%` CI `[2.8%, 4.9%]`) traded for sparing healthy intervals from therapy.
+Always treating lowers risk by 14.8 percentage points against never treating, and the 450 rule by 11.0. Because many patients fit both the 450 rule and always treating, their 3.8-point gap is estimated very precisely.
 
 ### Exercise 11
 
-Build a rough horizontal point-range plot from Exercise 9's six-strategy summary comparing each strategy's IP-weighted 24-month cumulative progression risk and `95%` sandwich confidence interval alongside an `"x"` marker for its unadjusted `raw_risk`, ordering strategies from lowest to highest `ipw_risk`. Render.
+Replace the code with a rough plot of each strategy's weighted risk and 95% interval, with an x marking its raw risk, ordered by weighted risk. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1193,7 +1261,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-11
 #| echo: false
 learnr2::question(
-  "Build a rough horizontal point-range plot from Exercise 9's six-strategy summary comparing each strategy's IP-weighted 24-month cumulative progression risk and 95% sandwich confidence interval alongside an \"x\" marker for its unadjusted raw_risk, ordering strategies from lowest to highest ipw_risk. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of each strategy's weighted risk and 95% interval, with an x marking its raw risk, ordered by weighted risk. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1242,11 +1310,11 @@ bind_rows(
 
 ###
 
-Plotting naive `"x"` markers directly over the weighted intervals exposes how severely time-varying confounding compresses and inverts raw comparisons: all six unadjusted risks bunch inside a `3.0` percentage-point band (`15.3%` to `18.3%`), hiding a `14.8` percentage-point causal spread (`10.3%` to `25.1%`).
+The six raw risks fall within 3.0 percentage points of each other, while the weighted risks span 14.8 points. Time-varying confounding hides most of the real differences among strategies.
 
 ### Exercise 12
 
-Polish that six-regime comparison into a publication-ready graphic. Map color to contrast `"IP-Weighted Counterfactual Risk (95% CI)"` (blue point-ranges) against `"Unadjusted Observed Risk"` (red triangles) across the six ordered strategies, format the horizontal axis as percentages (using **scales** percentage labels), apply a minimal theme with the legend on top, and add a clear title, a takeaway subtitle citing the `25.1%` to `10.3%` static drop and `14.1%` dynamic `< 450` risk, readable labels, and a source caption. Render.
+Finish the plot. Color the weighted estimates and the raw risks differently, show the x-axis as percentages, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1254,7 +1322,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: evaluating-time-varying-regimes-with-inverse-probability-weights-12
 #| echo: false
 learnr2::question(
-  "Polish that six-regime comparison into a publication-ready graphic. Map color to contrast \"IP-Weighted Counterfactual Risk (95% CI)\" (blue point-ranges) against \"Unadjusted Observed Risk\" (red triangles) across the six ordered strategies, format the horizontal axis as percentages (scales percentage labels), apply a minimal theme with the legend on top, and add a clear title, a takeaway subtitle citing the 25.1% to 10.3% static drop and 14.1% dynamic < 450 risk, readable labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Color the weighted estimates and the raw risks differently, show the x-axis as percentages, and put the legend on top. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1332,13 +1400,38 @@ bind_rows(
 
 ###
 
-Framing longitudinal causal inference around explicit static and dynamic strategies turns ambiguous "treated versus untreated" questions into actionable clinical comparisons. Whenever time-varying biomarkers both respond to prior therapy and guide future prescriptions, inverse probability weighting adjusts for evolving confounding without conditioning away or distorting prior treatment effects through post-treatment colliders.
+Naming explicit strategies turns a vague treated-versus-untreated question into a clinical comparison. When a biomarker responds to past therapy and guides future therapy, weighting adjusts for it without the collider bias of conditioning on it.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: evaluating-time-varying-regimes-with-inverse-probability-weights-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the weighted risk of progression under six strategies, with 95% intervals, next to each one's raw risk. Weighted risk runs from 25.1% for never treating to 10.3% for always treating, with the 450 rule at 14.1%, while the raw risks bunch together.
+
+###
+
+The 450 rule gets most of the benefit of always treating while sparing patients whose CD4 stays high. If therapy had side effects at high CD4, a rule like this could be the best strategy.
 
 ## Summary
 
-This tutorial covered Chapter 19: Time-Varying Treatments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to define static and dynamic treatment regimes across longitudinal follow-up, diagnose sequential exchangeability and positivity using single-world intervention graphs, and estimate regime-specific counterfactual cumulative risks with time-varying inverse probability weights.
+This tutorial covered Chapter 19: Time-Varying Treatments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You defined static and dynamic strategies, checked sequential exchangeability and positivity, and estimated each strategy's risk with time-varying inverse probability weights.
 
-For foundational methodological work on longitudinal treatment regimes and dynamic interventions, see James M. Robins's `1986` *Mathematical Modelling* paper [*A new approach to causal inference in mortality studies with a sustained exposure period*](https://doi.org/10.1016/0270-0255(86)90088-6) and Jessica G. Young, Lauren E. Cain, James M. Robins, Eilis J. O'Reilly, and Miguel A. Hernán's `2011` *Statistics in Biosciences* study [*Comparative effectiveness of dynamic treatment regimes: an application of the parametric g-formula*](https://doi.org/10.1007/s12561-011-9040-7).
+For more, read James M. Robins's [*A new approach to causal inference in mortality studies with a sustained exposure period*](https://doi.org/10.1016/0270-0255(86)90088-6) and Jessica G. Young and colleagues' [*Comparative effectiveness of dynamic treatment regimes: an application of the parametric g-formula*](https://doi.org/10.1007/s12561-011-9040-7).
 
 ### Exercise 1
 
@@ -1362,7 +1455,7 @@ Your answer should look like `https://github.com/your-github-username/time-varyi
 
 ###
 
-Your completed Quarto report pairs Month-12 treatment-positivity curves across CD4 deciles (`10.1%` to `88.4%`) with cumulative `W0 * W1` inverse-probability-weighted progression estimates showing `"Always treat (1, 1)"` (`10.3%`) and `"Dynamic: start if CD4 < 450"` (`14.1%`) reversing the confounded `18.3%` versus `16.6%` raw comparison against `"Never treat (0, 0)"` (`25.1%`).
+Your report shows that weighting reversed the raw comparison, with always treating lowering the risk to 10.3%, against 25.1% for never treating.
 
 ### Exercise 2
 
@@ -1390,7 +1483,7 @@ Your answer should look like `https://your-github-username.github.io/time-varyin
 
 ###
 
-The next tutorial, "Treatment-Confounder Feedback," examines why standard regression, stratification, and propensity-score matching systematically fail whenever past treatment affects future confounders, motivating the full g-methods family.
+Regression adjustment for a time-varying confounder fails when past treatment affects it, as `L1` showed. Inverse probability weighting is one of the g-methods that handle this treatment-confounder feedback.
 
 ## Your Answers
 

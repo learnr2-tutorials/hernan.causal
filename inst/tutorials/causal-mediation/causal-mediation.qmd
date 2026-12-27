@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 23: Causal Mediation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why classical mediator-adjusted regression and cross-world natural effect decompositions fail under unmeasured mediator-outcome confounding or cross-world dependence, and how decomposing a treatment into separable intervenable components yields empirically falsifiable mediation targets.
+This tutorial covers Chapter 23: Causal Mediation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why standard mediation methods fail when the mediator and the outcome share a cause or when cross-world assumptions break, and how separable effects pose mediation questions that a trial could test. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Mediation analysis asks *how* an exposure alters an outcome by splitting a total effect into pathways passing through an intermediate post-treatment variable $M$ and direct pathways bypassing $M$. Treating $(A, M)$ as a two-step longitudinal sequence immediately exposes mediation to time-varying confounding and collider-stratification traps.
+Mediation analysis asks how a treatment affects an outcome, splitting its effect into a part that runs through an intermediate variable $M$ and a part that does not. Because $M$ comes after the treatment, it can be confounded just like a second treatment.
 
 ### Exercise 2
 
@@ -103,15 +103,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for counterfactual simulations and visualizations, while **causaldata** provides the longitudinal `nhefs_complete` smoking cohort and **WeightIt** and **boot** support weighted pathway estimation and resampling intervals.
+**causaldata** holds `nhefs_complete`, the smoking cohort of the second section. **WeightIt** builds inverse probability weights, and **boot** runs the bootstrap.
 
 ## Cross-world mediation and collider bias
 
-In a randomized smoking cessation trial where baseline continuation of smoking ($A = 1$) versus quitting ($A = 0$) precedes 6-month hypertension ($M$) and 1-year myocardial infarction ($Y$), randomizing $A$ does not randomize $M$. Using reproducible `10,000`-smoker counterfactual trials (`set.seed(1)`), this section demonstrates why conditioning on collider $M$ fabricates direct effects when an unmeasured mediator-outcome confounder $U$ exists, contrasts controlled direct effects against cross-world pure direct and total indirect effects, and tests how cross-world dependence breaks the mediation formula even when all single-world independencies hold.
+In a simulated trial, smokers are assigned at random to keep smoking or to quit, and we follow their blood pressure and then their heart attacks. This section shows when standard mediation methods recover the direct effect of smoking, and when they fail.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates a `10,000`-smoker randomized trial (`id = 1:10000`) with unmeasured vascular frailty `u` (`40%` prevalence), randomized continuation of smoking `a` (`50%` prevalence), counterfactual 6-month hypertension `m0` (probability `0.15 + 0.35 * u`) and `m1` (probability `0.45 + 0.35 * u`), and counterfactual 1-year myocardial infarction `y_m0` (probability `0.05 + 0.30 * u`) and `y_m1` (probability `0.30 + 0.30 * u`) that depend *only* on hypertension and frailty—giving smoking zero direct effect—plus factual `m` and `y`. Print the tibble. Render.
+Start a new chunk that uses `set.seed(1)` to simulate a trial of 10,000 smokers. Give each an unmeasured frailty `u` (probability 0.40) and a random assignment `a` to keep smoking (0.50). Hypertension is `m0` after quitting and `m1` after smoking, with probabilities `0.15 + 0.35 * u` and `0.45 + 0.35 * u`. A heart attack depends only on hypertension and frailty: `y_m0` has probability `0.05 + 0.30 * u` and `y_m1` has `0.30 + 0.30 * u`. Add the observed `m` and `y`, and print the result. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -119,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates a 10,000-smoker randomized trial (id = 1:10000) with unmeasured vascular frailty u (40% prevalence), randomized continuation of smoking a (50% prevalence), counterfactual 6-month hypertension m0 (probability 0.15 + 0.35 * u) and m1 (probability 0.45 + 0.35 * u), and counterfactual 1-year myocardial infarction y_m0 (probability 0.05 + 0.30 * u) and y_m1 (probability 0.30 + 0.30 * u) that depend only on hypertension and frailty—giving smoking zero direct effect—plus factual m and y. Print the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate a trial of 10,000 smokers. Give each an unmeasured frailty u (probability 0.40) and a random assignment a to keep smoking (0.50). Hypertension is m0 after quitting and m1 after smoking, with probabilities 0.15 + 0.35 u and 0.45 + 0.35 u. A heart attack depends only on hypertension and frailty: y_m0 has probability 0.05 + 0.30 u and y_m1 has 0.30 + 0.30 u. Add the observed m and y, and print the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -148,11 +148,11 @@ tibble(
 
 ###
 
-Because $Y^{a, m} = Y^m$ takes the identical value (`y_m0` when $m = 0$ and `y_m1` when $m = 1$) whether $a = 1$ or $a = 0$, every smoker's true individual direct effect of continuing to smoke is identically zero. Smoking raises 1-year heart-attack risk solely by shifting 6-month hypertension from `m0` to `m1`, while unmeasured vascular frailty `u` elevates both hypertension (`+35` percentage points) and infarction (`+30` percentage points) along the collider structure $A \rightarrow M \leftarrow U \rightarrow Y$.
+Smoking has no direct effect on heart attacks here, because `y_m0` and `y_m1` depend only on hypertension and frailty. Frailty `u` raises both hypertension and heart attacks, so it confounds the mediator and the outcome.
 
 ### Exercise 2
 
-Robins and Greenland (`1992`) defined the **pure direct effect** as $E[Y^{a=1, M^{a=0}}] - E[Y^{a=0, M^{a=0}}]$ and the **total indirect effect** as $E[Y^{a=1, M^{a=1}}] - E[Y^{a=1, M^{a=0}}]$, which Judea Pearl (`2001`) later termed the natural direct effect and natural indirect effect. Replace the code in that chunk (`set.seed(1)`) to compute the true controlled direct effects `cde_m0` ($E[Y^{1,0} - Y^{0,0}]$) and `cde_m1` ($E[Y^{1,1} - Y^{0,1}]$), the true pure direct effect `true_pde`, the true total indirect effect `true_tie`, and `true_total` across all `10,000` simulated smokers. Render.
+Change the code to compute the true controlled direct effects with hypertension held at 0 and at 1, the true pure direct effect, the true total indirect effect, and the true total effect. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -160,7 +160,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-2
 #| echo: false
 learnr2::question(
-  "Robins and Greenland (1992) defined the pure direct effect as E[Y^{a=1, M^{a=0}}] - E[Y^{a=0, M^{a=0}}] and the total indirect effect as E[Y^{a=1, M^{a=1}}] - E[Y^{a=1, M^{a=0}}], which Judea Pearl (2001) later termed the natural direct effect and natural indirect effect. Replace the code in that chunk (set.seed(1)) to compute the true controlled direct effects cde_m0 (E[Y^{1,0} - Y^{0,0}]) and cde_m1 (E[Y^{1,1} - Y^{0,1}]), the true pure direct effect true_pde, the true total indirect effect true_tie, and true_total across all 10,000 simulated smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute the true controlled direct effects with hypertension held at 0 and at 1, the true pure direct effect, the true total indirect effect, and the true total effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -196,11 +196,11 @@ tibble(
 
 ###
 
-All three direct contrasts—`cde_m0`, `cde_m1`, and `true_pde`—equal `0`, while the entire `+0.0806` (`+8.1` percentage-point) total myocardial infarction penalty of continuing to smoke passes through hypertension (`true_tie = 0.0806`, matching analytical $0.30 \times 0.25 = 0.075$ within finite-sample noise). By consistency ($Y^{a, M^a} = Y^a$), the pure direct effect and total indirect effect telescope algebraically into the marginal risk contrast $E[Y^1 - Y^0]$.
+The *pure direct effect* compares smoking with quitting while each person's hypertension stays at its value under quitting. Here every direct effect is 0, and the whole total effect of 0.0806 is the *total indirect effect* through hypertension.
 
 ### Exercise 3
 
-Test how classical Baron-Kenny mediation (`1986`) behaves on the observed columns `(a, m, y)` when vascular frailty `u` is unmeasured. Replace the code in that chunk (`set.seed(1)`) to fit both the unadjusted total-effect linear model (`y ~ a`) and the mediator-adjusted regression (`y ~ a + m`), stacking their non-intercept estimates, standard errors, `95%` confidence bounds, and $p$-values with **broom**. Render.
+Change the code to fit two linear regressions on the observed data: `y` on `a`, and `y` on `a` and `m`. Show every coefficient except the intercepts, with confidence intervals and p-values. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -208,7 +208,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-3
 #| echo: false
 learnr2::question(
-  "Test how classical Baron-Kenny mediation (1986) behaves on the observed columns (a, m, y) when vascular frailty u is unmeasured. Replace the code in that chunk (set.seed(1)) to fit both the unadjusted total-effect linear model (y ~ a) and the mediator-adjusted regression (y ~ a + m), stacking their non-intercept estimates, standard errors, 95% confidence bounds, and p-values with broom. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit two linear regressions on the observed data: y on a, and y on a and m. Show every coefficient except the intercepts, with confidence intervals and p-values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -243,11 +243,11 @@ bind_rows(
 
 ###
 
-Randomization allows the total regression (`y ~ a`) to recover `+0.0823` (`95% CI [0.0647, 0.0999]`), yet adding `m` flips the coefficient on `a` to `-0.0311` (`95% CI [-0.0482, -0.0140]`, $p = 0.00037$). An analyst trusting Baron-Kenny adjustment would falsely claim that continuing to smoke directly *prevents* `3.1` percentage points of heart attacks once blood pressure is held constant.
+The first regression recovers a total effect of about 0.082, but adjusting for `m` flips the coefficient on `a` to -0.0311. This mediator-adjusted regression, the Baron-Kenny approach, would wrongly say that smoking directly prevents heart attacks.
 
 ### Exercise 4
 
-Diagnose why conditioning on hypertension `m` reverses the sign of smoking `a`. Replace the code in that chunk (`set.seed(1)`) to group the `10,000`-smoker trial by `(a, m)` and report cell count `n`, hidden vascular frailty prevalence `frailty_u_rate`, and observed infarction risk `mi_risk`, ordered by `m` and `a`. Render.
+Change the code to show, for each combination of `a` and `m`, the number of smokers, the share with frailty `u`, and the risk of a heart attack. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -255,7 +255,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-4
 #| echo: false
 learnr2::question(
-  "Diagnose why conditioning on hypertension m reverses the sign of smoking a. Replace the code in that chunk (set.seed(1)) to group the 10,000-smoker trial by (a, m) and report cell count n, hidden vascular frailty prevalence frailty_u_rate, and observed infarction risk mi_risk, ordered by m and a. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to show, for each combination of a and m, the number of smokers, the share with frailty u, and the risk of a heart attack. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -290,25 +290,44 @@ tibble(
 
 ###
 
-Hypertension $M$ is a collider on the path $A \rightarrow M \leftarrow U \rightarrow Y$: among hypertensive patients (`m == 1`), a quitter (`a == 0`) needed high underlying frailty to develop hypertension without smoking (`frailty_u_rate = 67.4%` vs `54.1%` in continuing smokers), driving higher infarction risk among quitters (`51.2%` vs `46.6%`). The exact same selection imbalance appears among normotensive patients (`28.1%` frailty in quitters vs `18.6%` in smokers, yielding `13.3%` vs `11.3%` infarction risk).
+Hypertension is a *collider*, caused by both smoking and frailty. Among people with hypertension, those who quit had to be frailer to get it, 67.4% against 54.1%, so they have more heart attacks.
 
 ### Exercise 5
 
-Check whether Technical Point 23.1's nonparametric **mediation formula**
-
-$$
-\sum_{m \in \{0, 1\}} E[Y \mid A = 1, M = m] \Pr(M = m \mid A = 0)
-$$
-
-escapes that unmeasured $M$–$Y$ confounder `u`. Replace the code in that chunk (`set.seed(1)`) to compute `risk_a0`, `risk_a1`, `med_formula_y1_m0`, `med_formula_pde` (`med_formula_y1_m0 - risk_a0`), `med_formula_tie` (`risk_a1 - med_formula_y1_m0`), and `total_effect` from the observed `(a, m, y)` columns of that `u`-confounded trial. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what happens when an analysis holds a collider fixed?
 
 ```{r}
 #| label: cross-world-mediation-and-collider-bias-5
 #| echo: false
 learnr2::question(
-  "Check whether Technical Point 23.1's nonparametric mediation formula sum_m E[Y | A = 1, M = m] Pr(M = m | A = 0) escapes that unmeasured M-Y confounder u. Replace the code in that chunk (set.seed(1)) to compute risk_a0, risk_a1, med_formula_y1_m0, med_formula_pde (med_formula_y1_m0 - risk_a0), med_formula_tie (risk_a1 - med_formula_y1_m0), and total_effect from the observed (a, m, y) columns of that u-confounded trial. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what happens when an analysis holds a collider fixed?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Holding a collider fixed creates an association between its causes. Here, among smokers with the same blood pressure, those who quit are frailer, so smoking looks protective.
+
+###
+
+A randomized treatment does not make the mediator randomized. Smokers were assigned `a` by chance, but nobody assigned their hypertension.
+
+### Exercise 6
+
+Change the code to compute the *mediation formula*: the heart attack risk among continuing smokers at each level of `m`, weighted by how common that level is among quitters. Use it to estimate the pure direct and total indirect effects, alongside both observed risks and the total effect. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: cross-world-mediation-and-collider-bias-6
+#| echo: false
+learnr2::question(
+  "Change the code to compute the mediation formula: the heart attack risk among continuing smokers at each level of m, weighted by how common that level is among quitters. Use it to estimate the pure direct and total indirect effects, alongside both observed risks and the total effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -317,7 +336,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-5-answer
+#| label: cross-world-mediation-and-collider-bias-6-answer
 #| echo: true
 set.seed(1)
 sim_u <- tibble(
@@ -349,19 +368,19 @@ tibble(
 
 ###
 
-Standardizing over $M$ cannot cure unmeasured mediator-outcome confounding: `med_formula_pde` still reports `-0.0273` (`-2.7` percentage points instead of `0`) and inflates `med_formula_tie` to `+0.1096` (`+11.0` percentage points instead of `+8.1`). Whenever an unrecorded shared determinant links the intermediate variable and the outcome, all direct and indirect pathway contrasts fail nonparametric identification.
+The mediation formula still finds a direct effect of -0.0273 where the truth is 0. No method can separate direct and indirect effects when an unmeasured variable such as `u` affects both the mediator and the outcome.
 
-### Exercise 6
+### Exercise 7
 
-Now remove unmeasured confounder $U$ altogether and simulate Section 23.1's Figure 23.1 under a nonparametric structural equation model with independent errors (NPSEM-IE), allowing treatment-mediator synergy. Replace the code in that chunk (`set.seed(1)`) to draw `10,000` smokers with independent counterfactuals `a` (`0.50`), `m0` (`0.20`), `m1` (`0.50`), `y_00` (`0.08`), `y_01` (`0.22`), `y_10` (`0.14`), and `y_11` (`0.44`), and summarize `cde_m0`, `cde_m1`, `true_pde`, `true_tie`, and `true_total`. Render.
+Replace the simulation with one that has no frailty, using `set.seed(1)` and 10,000 smokers. Draw each column independently with these probabilities: `a` 0.50, `m0` 0.20, `m1` 0.50, and heart attacks `y_00` 0.08, `y_01` 0.22, `y_10` 0.14, and `y_11` 0.44, where the first digit is smoking and the second is hypertension. Compute the same five true effects as before. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-6
+#| label: cross-world-mediation-and-collider-bias-7
 #| echo: false
 learnr2::question(
-  "Now remove unmeasured confounder U altogether and simulate Section 23.1's Figure 23.1 under a nonparametric structural equation model with independent errors (NPSEM-IE), allowing treatment-mediator synergy. Replace the code in that chunk (set.seed(1)) to draw 10,000 smokers with independent counterfactuals a (0.50), m0 (0.20), m1 (0.50), y_00 (0.08), y_01 (0.22), y_10 (0.14), and y_11 (0.44), and summarize cde_m0, cde_m1, true_pde, true_tie, and true_total. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with one that has no frailty, using set.seed(1) and 10,000 smokers. Draw each column independently with these probabilities: a 0.50, m0 0.20, m1 0.50, and heart attacks y_00 0.08, y_01 0.22, y_10 0.14, and y_11 0.44, where the first digit is smoking and the second is hypertension. Compute the same five true effects as before. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -370,7 +389,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-6-answer
+#| label: cross-world-mediation-and-collider-bias-7-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -398,19 +417,19 @@ tibble(
 
 ###
 
-Because smoking and hypertension interact synergistically ($0.44 - 0.14 - 0.22 + 0.08 = +0.16$ on the additive risk scale), the controlled direct effect depends on where hypertension is held fixed: `cde_m0 = 0.0687` (`+6.9` percentage points under normotension) versus `cde_m1 = 0.2181` (`+21.8` percentage points under hypertension). The pure direct effect (`0.0973`) averages those two controlled contrasts over each person's quit-smoking hypertension status $M^{a=0}$ ($0.80 \times 0.06 + 0.20 \times 0.22 = 0.092$ analytically) and adds to `true_tie = 0.0850` to equal `true_total = 0.1823`.
+Smoking and hypertension work together here, so the controlled direct effect is 0.0687 with hypertension held at 0 but 0.2181 with it held at 1. The pure direct effect, 0.0973, averages over the hypertension each person would have after quitting.
 
-### Exercise 7
+### Exercise 8
 
-Compare Technical Point 23.1's mediation formula against additive Baron-Kenny OLS (`y ~ a + m`) on that clean NPSEM-IE trial with $A \times M$ interaction. Replace the code in that chunk (`set.seed(1)`) to display `true_pde`, `true_tie`, `med_formula_pde`, `med_formula_tie`, and `baron_kenny_a` (the coefficient on `a` in `y ~ a + m`). Render.
+Change the code to add the observed `m` and `y`, and compare the true pure direct and total indirect effects with the mediation formula's estimates. Also report the coefficient on `a` from a linear regression of `y` on `a` and `m`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-7
+#| label: cross-world-mediation-and-collider-bias-8
 #| echo: false
 learnr2::question(
-  "Compare Technical Point 23.1's mediation formula against additive Baron-Kenny OLS (y ~ a + m) on that clean NPSEM-IE trial with A x M interaction. Replace the code in that chunk (set.seed(1)) to display true_pde, true_tie, med_formula_pde, med_formula_tie, and baron_kenny_a (the coefficient on a in y ~ a + m). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to add the observed m and y, and compare the true pure direct and total indirect effects with the mediation formula's estimates. Also report the coefficient on a from a linear regression of y on a and m. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -419,7 +438,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-7-answer
+#| label: cross-world-mediation-and-collider-bias-8-answer
 #| echo: true
 set.seed(1)
 sim_npsem <- tibble(
@@ -459,19 +478,19 @@ tibble(
 
 ###
 
-Under NPSEM-IE, cross-world independence $Y^{a=1, m} \perp\!\!\!\perp M^{a=0}$ holds by construction, so `med_formula_pde` (`0.0990`) and `med_formula_tie` (`0.0857`) match `true_pde` (`0.0973`) and `true_tie` (`0.0850`) within `0.2` percentage points. Additive Baron-Kenny OLS (`baron_kenny_a = 0.1173`) still misses `true_pde` by `+2.0` percentage points because omitting $A \times M$ weights the stratum-specific effects by pooled variance rather than $\Pr(M = m \mid A = 0)$—a gap that packages like **[mediation](https://cran.r-project.org/package=mediation)** and **[CMAverse](https://bs1125.github.io/CMAverse/)** correct by allowing exposure-mediator interaction.
+With independent errors, the mediation formula's 0.0990 is close to the true 0.0973, but the regression's 0.1173 is not, because it ignores the interaction of smoking and hypertension. Packages such as **[mediation](https://cran.r-project.org/package=mediation)** and **[CMAverse](https://bs1125.github.io/CMAverse/)** allow that interaction.
 
-### Exercise 8
+### Exercise 9
 
-Now test Section 23.1's deeper critique: under a finest fully randomized causally interpretable structured tree graph (FFRCISTG), all single-world independencies hold ($M^{a=1} \perp\!\!\!\perp (Y^{1,0}, Y^{1,1})$ and $M^{a=0} \perp\!\!\!\perp (Y^{0,0}, Y^{0,1})$) with the *exact same* single-world marginal risks (`0.20`, `0.50`, `0.08`, `0.22`, `0.14`, `0.44`), yet cross-world $M^{a=0}$ and $(Y^{1,0}, Y^{1,1})$ share individual susceptibility `z_lat = rnorm(10000)`. Replace the code in that chunk (`set.seed(1)`) to set `m0 = as.integer(z_lat > qnorm(0.80))`, `y_10 = as.integer(z_lat < qnorm(0.14))`, and `y_11 = as.integer(z_lat > qnorm(0.56))` (keeping `a`, `m1`, `y_00`, `y_01` independent Bernoulli draws as before), and compare `true_y1_m0` against `med_formula_y1_m0`, `true_pde` against `med_formula_pde`, and `true_tie` against `med_formula_tie`. Render.
+Change the simulation so that one shared score links potential outcomes across worlds. Right after `set.seed(1)`, draw a standard normal `z_lat` for each of the 10,000 smokers. Set `m0` to 1 when `z_lat` is above its 80th percentile, `y_10` to 1 when it is below its 14th percentile, and `y_11` to 1 when it is above its 56th percentile. Keep the other columns as before, name the result `sim_ffrcistg`, and compare the true values with the mediation formula's estimates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-8
+#| label: cross-world-mediation-and-collider-bias-9
 #| echo: false
 learnr2::question(
-  "Now test Section 23.1's deeper critique: under a finest fully randomized causally interpretable structured tree graph (FFRCISTG), all single-world independencies hold (M^{a=1} independent of (Y^{1,0}, Y^{1,1}) and M^{a=0} independent of (Y^{0,0}, Y^{0,1})) with the exact same single-world marginal risks (0.20, 0.50, 0.08, 0.22, 0.14, 0.44), yet cross-world M^{a=0} and (Y^{1,0}, Y^{1,1}) share individual susceptibility z_lat = rnorm(10000). Replace the code in that chunk (set.seed(1)) to set m0 = as.integer(z_lat > qnorm(0.80)), y_10 = as.integer(z_lat < qnorm(0.14)), and y_11 = as.integer(z_lat > qnorm(0.56)) (keeping a, m1, y_00, y_01 independent Bernoulli draws as before), and compare true_y1_m0 against med_formula_y1_m0, true_pde against med_formula_pde, and true_tie against med_formula_tie. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the simulation so that one shared score links potential outcomes across worlds. Right after set.seed(1), draw a standard normal z_lat for each of the 10,000 smokers. Set m0 to 1 when z_lat is above its 80th percentile, y_10 to 1 when it is below its 14th percentile, and y_11 to 1 when it is above its 56th percentile. Keep the other columns as before, name the result sim_ffrcistg, and compare the true values with the mediation formula's estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -480,7 +499,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-8-answer
+#| label: cross-world-mediation-and-collider-bias-9-answer
 #| echo: true
 set.seed(1)
 z_lat <- rnorm(10000)
@@ -521,11 +540,11 @@ sim_ffrcistg |>
 
 ###
 
-Every single-world experiment—whether randomizing $A$ alone or jointly randomizing $(A, M)$—observes the exact same marginal probabilities as the NPSEM-IE trial (`med_formula_y1_m0 = 0.193`, `med_formula_pde = 0.0844`), yet `true_y1_m0` is `0.350`, making `true_pde = 0.236` and `true_tie = -0.063`. Because $Y^{a=1, m}$ (under $a = 1$) and $M^{a=0}$ (under $a = 0$) inhabit mutually exclusive worlds for every person, no randomized experiment on $A$ and $M$ can ever detect that cross-world correlation.
+Every single-world risk is the same as before, yet the true pure direct effect is now 0.236 while the mediation formula still says 0.0844. No experiment can detect this, because a person's outcome under smoking and her hypertension under quitting are never both observed.
 
-### Exercise 9
+### Exercise 10
 
-Robins and Richardson (`2010`) proved that under an FFRCISTG model, $E[Y^{a=1, M^{a=0}}]$ is not point-identified, though sharp Fréchet bounds follow from the single-world marginals $p_{1m} = E[Y \mid A = 1, M = m]$ and $q_0 = \Pr(M = 1 \mid A = 0)$:
+Change the code to compute, from the observed data in `sim_ffrcistg`, the bounds below on the risk under smoking with each person's hypertension under quitting, and the matching bounds on the pure direct effect, beside the mediation formula's values. Here $p_{1m}$ is the observed risk among smokers with hypertension $m$, and $q_0$ is the share of quitters with hypertension.
 
 $$
 \begin{aligned}
@@ -534,15 +553,15 @@ $$
 \end{aligned}
 $$
 
-Replace the code in that chunk (`set.seed(1)`) to compute the empirical `bound_low_y1m0`, `med_formula_y1m0`, `bound_high_y1m0`, and corresponding pure direct effect bounds (`pde_bound_low`, `pde_med_formula`, `pde_bound_high`) on `sim_ffrcistg`. Render.
+Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-9
+#| label: cross-world-mediation-and-collider-bias-10
 #| echo: false
 learnr2::question(
-  "Robins and Richardson (2010) proved that under an FFRCISTG model, E[Y^{a=1, M^{a=0}}] is not point-identified, though sharp Frechet bounds follow from the single-world marginals p_{1m} = E[Y | A = 1, M = m] and q_0 = Pr(M = 1 | A = 0). Replace the code in that chunk (set.seed(1)) to compute the empirical bound_low_y1m0, med_formula_y1m0, bound_high_y1m0, and corresponding pure direct effect bounds (pde_bound_low, pde_med_formula, pde_bound_high) on sim_ffrcistg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, from the observed data in sim_ffrcistg, the bounds below on the risk under smoking with each person's hypertension under quitting, and the matching bounds on the pure direct effect, beside the mediation formula's values. Here p1m is the observed risk among smokers with hypertension m, and q0 is the share of quitters with hypertension. Lower bound = max(0, p10 - q0) + max(0, p11 + q0 - 1). Upper bound = min(p10, 1 - q0) + min(p11, q0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -551,7 +570,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-9-answer
+#| label: cross-world-mediation-and-collider-bias-10-answer
 #| echo: true
 set.seed(1)
 z_lat <- rnorm(10000)
@@ -593,19 +612,19 @@ tibble(
 
 ###
 
-Without unverifiable cross-world independence, single-world experimental data only constrain $E[Y^{a=1, M^{a=0}}]$ to `[0.000, 0.334]` (exact population bounds `[0.000, 0.340]`, since $\min(0.14, 0.80) + \min(0.44, 0.20) = 0.34$), leaving the pure direct effect anywhere between `-10.8` and `+22.5` percentage points! Our `z_lat` FFRCISTG construction attains that exact population upper bound (`0.340` analytically, `0.350` in finite sample), proving that the bounds cannot be narrowed by any experiment on $(A, M)$.
+Without the cross-world assumption, the data pin the pure direct effect only between -10.8 and +22.5 percentage points. Our simulation's true value sits near the top of that range, and no experiment on smoking and hypertension could narrow it.
 
-### Exercise 10
+### Exercise 11
 
-Assemble all three data-generating regimes—`"1. Unmeasured M-Y Confounder U"`, `"2. Clean NPSEM-IE (A x M Interaction)"`, and `"3. FFRCISTG (Cross-World Dependent)"`—into a three-row comparison table (`scenario`, `true_pde`, `med_formula_pde`, and `baron_kenny_ols`, each using `set.seed(1)`). Render.
+Replace the code with a three-row table, `t1_summary`, that compares the true pure direct effect, the mediation formula's estimate, and the regression coefficient on `a` in all three simulations: frailty, independent errors, and the shared score. Build each simulation with `set.seed(1)`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-10
+#| label: cross-world-mediation-and-collider-bias-11
 #| echo: false
 learnr2::question(
-  "Assemble all three data-generating regimes—\"1. Unmeasured M-Y Confounder U\", \"2. Clean NPSEM-IE (A x M Interaction)\", and \"3. FFRCISTG (Cross-World Dependent)\"—into a three-row comparison table (scenario, true_pde, med_formula_pde, and baron_kenny_ols, each using set.seed(1)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a three-row table, t1_summary, that compares the true pure direct effect, the mediation formula's estimate, and the regression coefficient on a in all three simulations: frailty, independent errors, and the shared score. Build each simulation with set.seed(1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -614,7 +633,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-10-answer
+#| label: cross-world-mediation-and-collider-bias-11-answer
 #| echo: true
 score_trial <- function(df, label) {
   mf_y1m0 <- sum(map_dbl(0:1, \(mv) mean(df$y[df$a == 1 & df$m == mv]) * mean(df$m[df$a == 0] == mv)))
@@ -685,21 +704,23 @@ t1_summary <- bind_rows(
 t1_summary
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Seeing all three regimes together isolates all three failure modes of classical and natural-effect mediation: additive Baron-Kenny OLS misses every single row (`-0.0311` vs `0`, `0.1173` vs `0.0973`, and `0.1021` vs `0.2364`), while the nonparametric mediation formula succeeds exclusively in row `2` (`0.0990` vs `0.0973`) where both $M$–$Y$ exchangeability and cross-world independence hold simultaneously.
+The regression misses the true effect in every row. The mediation formula succeeds only with independent errors, where there is no mediator-outcome confounder and no cross-world dependence.
 
-### Exercise 11
+### Exercise 12
 
-Reshape that three-scenario comparison table to long format and build a rough dot plot of `effect` on the horizontal axis against `scenario` on the vertical axis, colored by `quantity`, with a dashed vertical reference line at `0`. Render.
+Replace the code with a rough dot plot of the three quantities for each simulation, with a dashed line at 0. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-11
+#| label: cross-world-mediation-and-collider-bias-12
 #| echo: false
 learnr2::question(
-  "Reshape that three-scenario comparison table to long format and build a rough dot plot of effect on the horizontal axis against scenario on the vertical axis, colored by quantity, with a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough dot plot of the three quantities for each simulation, with a dashed line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -710,7 +731,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-11-answer
+#| label: cross-world-mediation-and-collider-bias-12-answer
 #| echo: true
 #| fig-alt: "Horizontal dot plot comparing true_pde, med_formula_pde, and baron_kenny_ols across three simulated mediation scenarios relative to a dashed zero line. The three dots align near +0.10 only in the Clean NPSEM-IE row, while estimates turn negative (-0.03) under unmeasured confounder U and fall far short (+0.08 and +0.10 vs. +0.24) under FFRCISTG cross-world dependence."
 t1_summary |>
@@ -726,19 +747,19 @@ t1_summary |>
 
 ###
 
-Visually separating the three points per row shows that agreement between Baron-Kenny regression and the mediation formula (both near `-0.03` in row `1` and near `+0.09` in row `3`) never validates an estimate—both estimators rely on single-world strata that are equally distorted by collider $M$ or blind to cross-world correlation.
+In the frailty row, the regression and the mediation formula agree, and both are wrong. Agreement between two estimators that share the same flaw validates nothing.
 
-### Exercise 12
+### Exercise 13
 
-Polish that three-scenario comparison into a publication-ready graphic. Label the three quantities `"True Pure Direct Effect (PDE)"`, `"Mediation Formula Estimate"`, and `"Baron-Kenny OLS (y ~ a + m)"` mapped to both color and point shape, order scenarios `1` to `3` from top to bottom using **[forcats](https://forcats.tidyverse.org/)**, format the horizontal axis as percentages, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the exact estimates across all three regimes, a clear horizontal axis label, and a source caption. Render.
+Improve the plot. Give the three quantities readable names, shown by both color and shape, list the simulations in order from top to bottom, show the effects as percentages, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-12
+#| label: cross-world-mediation-and-collider-bias-13
 #| echo: false
 learnr2::question(
-  "Polish that three-scenario comparison into a publication-ready graphic. Label the three quantities \"True Pure Direct Effect (PDE)\", \"Mediation Formula Estimate\", and \"Baron-Kenny OLS (y ~ a + m)\" mapped to both color and point shape, order scenarios 1 to 3 from top to bottom using forcats, format the horizontal axis as percentages, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the exact estimates across all three regimes, a clear horizontal axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Give the three quantities readable names, shown by both color and shape, list the simulations in order from top to bottom, show the effects as percentages, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -749,7 +770,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-12-answer
+#| label: cross-world-mediation-and-collider-bias-13-answer
 #| echo: true
 #| fig-alt: "Horizontal dot plot comparing True Pure Direct Effect (PDE), Mediation Formula Estimate, and Baron-Kenny OLS across three 10,000-smoker causal regimes. Under Unmeasured M-Y Confounder U, true PDE is 0% while estimates sit at -2.7% and -3.1%. Under Clean NPSEM-IE, Mediation Formula (+9.9%) matches True PDE (+9.7%) while OLS overestimates (+11.7%). Under FFRCISTG cross-world dependence, True PDE jumps to +23.6% while Mediation Formula (+8.4%) and OLS (+10.2%) miss by more than 13 percentage points."
 t1_summary |>
@@ -793,9 +814,34 @@ t1_summary |>
 
 ###
 
-Policy makers skeptical of cross-world counterfactuals raise a decisive objection to row `2` even when every NPSEM-IE assumption holds: no clinical intervention can simultaneously force a patient to smoke ($a = 1$) while assigning the blood pressure she would have had as a nonsmoker ($M^{a=0}$). Answering that objection requires replacing nested cross-world counterfactuals with physical, separately manipulable components of treatment.
+Even in the clean world, no one can make a person smoke while giving her the blood pressure she would have had after quitting. That objection leads to separable effects, which split the treatment into parts that can each be assigned.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: cross-world-mediation-and-collider-bias-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares the true pure direct effect of smoking with two estimates in three simulated worlds. The mediation formula matches the truth only in the clean world, +9.9% against +9.7%. With frailty, or with cross-world dependence, both estimates miss.
+
+###
+
+A *natural* effect, such as the pure direct effect, depends on cross-world counterfactuals. A *controlled* direct effect holds the mediator at one value for everyone and needs no such assumption.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -806,7 +852,7 @@ Evaluate collider bias and cross-world mediation bounds
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: cross-world-mediation-and-collider-bias-13
+#| label: cross-world-mediation-and-collider-bias-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Evaluate collider bias and cross-world mediation bounds In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -825,15 +871,15 @@ causal-mediation $ git log --oneline -3
 
 ###
 
-Reframing mediation around physical components of treatment—such as separating nicotine from combustible tobacco smoke—turns a cross-world thought experiment into a concrete prediction about a future multi-arm randomized trial that empirical data can confirm or refute.
+Splitting smoking into nicotine and the rest of the smoke turns a mediation question into a prediction about a future trial. That trial could confirm or refute it.
 
 ## Separable effects and interventionist mediation
 
-Rather than appealing to cross-world nested counterfactuals, Robins, Richardson, and Shpitser (`2022`) reframe causal mediation around physical, separately manipulable components of treatment: an intermediate-targeted component $A_M$ (such as cigarette nicotine affecting blood pressure $M$) and a direct-targeted component $A_Y$ (such as non-nicotine combustion toxins affecting heart disease $Y$). First testing when a two-arm trial predicts—or gets empirically refuted by—a future multi-arm trial (`set.seed(1)`), this section then applies parametric g-formula standardization and inverse probability plus mediator-ratio weighting to `nhefs_complete` from **causaldata** to quantify how post-cessation weight gain mediates `1982` hypertension and systolic blood pressure.
+Separable effects split a treatment into parts that a future trial could assign one at a time, such as the nicotine and the rest of the smoke in a cigarette. This section simulates such trials, then applies the idea to weight gain and blood pressure in `nhefs_complete`.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` (`set.seed(1)`) that simulates Section 23.2's two-arm smoking trial (`10,000` smokers with `a = rbinom(10000, 1, 0.50)` and deterministic `a_m = a`, `a_y = a`), where nicotine `a_m` raises 6-month hypertension (`m_am0` at `0.20` vs `m_am1` at `0.50`) without affecting infarction directly, and combustion toxins `a_y` raise 1-year infarction (`0.08` and `0.22` when `a_y = 0` vs `0.14` and `0.44` when `a_y = 1` across `m = 0, 1`) without affecting hypertension. Summarize `n_obs_nicfree` (`sum(a_m == 0 & a_y == 1)`), true nicotine-free cigarette risk `true_y_am0_ay1` ($E[Y^{a_M=0, a_Y=1}]$), Technical Point 23.2's two-arm g-formula estimate `gformula_am0_ay1`, `sep_direct_ay`, and `sep_mediated_am`. Render.
+Start a new chunk that uses `set.seed(1)` to simulate a two-arm trial of 10,000 smokers. Smoking `a` (probability 0.50) sets both nicotine `a_m` and the rest of the smoke `a_y`. Nicotine alone raises hypertension, from 0.20 to 0.50. The rest of the smoke alone raises heart attacks: 0.08 and 0.22 without it, and 0.14 and 0.44 with it, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -841,7 +887,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd (set.seed(1)) that simulates Section 23.2's two-arm smoking trial (10,000 smokers with a = rbinom(10000, 1, 0.50) and deterministic a_m = a, a_y = a), where nicotine a_m raises 6-month hypertension (m_am0 at 0.20 vs m_am1 at 0.50) without affecting infarction directly, and combustion toxins a_y raise 1-year infarction (0.08 and 0.22 when a_y = 0 vs 0.14 and 0.44 when a_y = 1 across m = 0, 1) without affecting hypertension. Summarize n_obs_nicfree (sum(a_m == 0 & a_y == 1)), true nicotine-free cigarette risk true_y_am0_ay1 (E[Y^{a_M=0, a_Y=1}]), Technical Point 23.2's two-arm g-formula estimate gformula_am0_ay1, sep_direct_ay, and sep_mediated_am. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate a two-arm trial of 10,000 smokers. Smoking a (probability 0.50) sets both nicotine a_m and the rest of the smoke a_y. Nicotine alone raises hypertension, from 0.20 to 0.50. The rest of the smoke alone raises heart attacks: 0.08 and 0.22 without it, and 0.14 and 0.44 with it, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -884,11 +930,11 @@ tibble(
 
 ###
 
-Even though `n_obs_nicfree = 0` violates joint positivity for $(A_M = 0, A_Y = 1)$, Technical Point 23.2 proves that the no-direct-arrow restrictions ($A_M \nrightarrow Y$ and $A_Y \nrightarrow M$) plus determinism ($A = A_M = A_Y$) let the observed two-arm g-formula (`0.206`) recover `true_y_am0_ay1` (`0.205`) under an FFRCISTG model without any cross-world assumption. The total risk difference decomposes into `sep_direct_ay = 0.0990` (non-nicotine toxins) and `sep_mediated_am = 0.0857` (removing nicotine while keeping combustion smoke).
+No one in the trial smoked nicotine-free cigarettes, yet the two-arm g-formula estimate of 0.206 matches the true 0.205. That works because nicotine has no direct path to heart attacks and the rest of the smoke has no path to hypertension.
 
 ### Exercise 2
 
-Simulate Section 23.4's future four-arm factorial trial (`12,000` smokers randomized across `"0_0"`, `"0_1"`, `"1_0"`, and `"1_1"`, `set.seed(1)`), extracting `a_m` and `a_y` with **[stringr](https://stringr.tidyverse.org/)** once nicotine-free cigarettes (`a_m = 0, a_y = 1`) and isolated nicotine delivery (`a_m = 1, a_y = 0`) exist, under valid separable assumptions (`m` with probability `0.20 + 0.30 * a_m` and `y` with probability `0.08 + 0.06 * a_y + 0.14 * m + 0.16 * a_y * m`). Report `n`, `htn_rate`, and `mi_risk` by `(a_m, a_y)`. Render.
+Replace the code with a four-arm trial of 12,000 smokers, using `set.seed(1)`, randomized to arms `0_0`, `0_1`, `1_0`, and `1_1`, nicotine `a_m` first and the rest of the smoke `a_y` second. Hypertension `m` has probability `0.20 + 0.30 * a_m`, and a heart attack `y` has probability `0.08 + 0.06 * a_y + 0.14 * m + 0.16 * a_y * m`. Show each arm's size, hypertension rate, and heart attack risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -896,7 +942,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-2
 #| echo: false
 learnr2::question(
-  "Simulate Section 23.4's future four-arm factorial trial (12,000 smokers randomized across \"0_0\", \"0_1\", \"1_0\", and \"1_1\", set.seed(1)), extracting a_m and a_y with stringr once nicotine-free cigarettes (a_m = 0, a_y = 1) and isolated nicotine delivery (a_m = 1, a_y = 0) exist, under valid separable assumptions (m with probability 0.20 + 0.30 * a_m and y with probability 0.08 + 0.06 * a_y + 0.14 * m + 0.16 * a_y * m). Report n, htn_rate, and mi_risk by (a_m, a_y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a four-arm trial of 12,000 smokers, using set.seed(1), randomized to arms 0_0, 0_1, 1_0, and 1_1, nicotine a_m first and the rest of the smoke a_y second. Hypertension m has probability 0.20 + 0.30 a_m, and a heart attack y has probability 0.08 + 0.06 a_y + 0.14 m + 0.16 a_y * m. Show each arm's size, hypertension rate, and heart attack risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -926,11 +972,11 @@ tibble(
 
 ###
 
-In the new factorial trial, the nicotine-free cigarette arm (`a_m = 0, a_y = 1`) posts `mi_risk = 0.210`, confirming the earlier two-arm trial's g-formula prediction (`0.206`) within sampling noise without ever intervening directly on blood pressure $M$. Hypertension stays flat when `a_y` toggles (`0.198` in `0_0` vs `0.204` in `0_1`, and `0.498` in `1_0` vs `0.504` in `1_1`), verifying empirically that non-nicotine smoke components do not affect $M$.
+The nicotine-free arm has a heart attack risk of 0.210, close to the 0.206 that the two-arm trial predicted. Its hypertension rate barely moves when only the rest of the smoke changes, as the separable story requires.
 
 ### Exercise 3
 
-Now test Section 23.3's empirical falsification workflow when the separable story is *wrong*: suppose non-nicotine carbon monoxide also elevates hypertension (`m` probability `0.20 + 0.18 * a_m + 0.12 * a_y`, violating assumption ii) and nicotine directly triggers coronary vasospasm (`y` probability `0.08 + 0.09 * a_m + 0.06 * a_y + 0.14 * m + 0.07 * a_y * m`, violating assumption i). Replace the code in that chunk (`set.seed(1)`, `12,000` smokers randomized across `"0_0"`, `"0_1"`, and `"1_1"`) to compute `med_formula_old_arms`, `actual_nicfree_arm`, `check_ii_ay_on_m` ($E[M \mid A_M = 0, A_Y = 1] - E[M \mid A_M = 0, A_Y = 0]$), and `check_i_am_on_y_m0` and `check_i_am_on_y_m1` ($E[Y \mid 1, 1, M = m] - E[Y \mid 0, 1, M = m]$ for $m = 0, 1$). Render.
+Replace the code with a three-arm trial of 12,000 smokers, using `set.seed(1)` and arms `0_0`, `0_1`, and `1_1`, in which the separable story is wrong. Hypertension now has probability `0.20 + 0.18 * a_m + 0.12 * a_y`, and a heart attack has probability `0.08 + 0.09 * a_m + 0.06 * a_y + 0.14 * m + 0.07 * a_y * m`. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk. Then check whether `a_y` changes hypertension, and whether `a_m` changes heart attacks at each level of `m`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -938,7 +984,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-3
 #| echo: false
 learnr2::question(
-  "Now test Section 23.3's empirical falsification workflow when the separable story is wrong: suppose non-nicotine carbon monoxide also elevates hypertension (m probability 0.20 + 0.18 * a_m + 0.12 * a_y, violating assumption ii) and nicotine directly triggers coronary vasospasm (y probability 0.08 + 0.09 * a_m + 0.06 * a_y + 0.14 * m + 0.07 * a_y * m, violating assumption i). Replace the code in that chunk (set.seed(1), 12,000 smokers randomized across \"0_0\", \"0_1\", and \"1_1\") to compute med_formula_old_arms, actual_nicfree_arm, check_ii_ay_on_m (E[M | A_M = 0, A_Y = 1] - E[M | A_M = 0, A_Y = 0]), and check_i_am_on_y_m0 and check_i_am_on_y_m1 (E[Y | 1, 1, M = m] - E[Y | 0, 1, M = m] for m = 0, 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a three-arm trial of 12,000 smokers, using set.seed(1) and arms 0_0, 0_1, and 1_1, in which the separable story is wrong. Hypertension now has probability 0.20 + 0.18 a_m + 0.12 a_y, and a heart attack has probability 0.08 + 0.09 a_m + 0.06 a_y + 0.14 m + 0.07 a_y * m. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk. Then check whether a_y changes hypertension, and whether a_m changes heart attacks at each level of m. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -978,11 +1024,11 @@ tibble(
 
 ###
 
-The three-arm trial immediately refutes the two-arm mediation formula (`med_formula_old_arms = 0.270` vs `actual_nicfree_arm = 0.204`), and Section 23.3's two observable falsification tests pinpoint why: `check_ii_ay_on_m = +0.116` proves $A_Y \rightarrow M$ is present, while `check_i_am_on_y_m0 = +0.0946` and `check_i_am_on_y_m1 = +0.0809` expose a direct $A_M \rightarrow Y$ path (or unmeasured $M$–$Y$ confounder, Fine Point 23.1). Unlike unverifiable cross-world assumptions, separable-effect claims stand or fall against experimental data.
+The new arm refutes the prediction, 0.204 against 0.270, and the two checks show why: the rest of the smoke raises hypertension, and nicotine raises heart attacks directly. A separable-effects claim, unlike a cross-world one, can fail a test in real data.
 
 ### Exercise 4
 
-Turn from simulated trials to observational epidemiology in `nhefs_complete` from **causaldata**, asking whether post-cessation weight gain mediates the difference in `1982` hypertension between smokers who quit (`qsmk == 1`) and smokers who continued (`qsmk == 0`). Replace the code in that chunk to filter `nhefs_complete` to rows with non-missing `sbp` and `dbp`, define `htn82 = as.integer(sbp >= 140 | dbp >= 90)`, `wt_gain5 = as.integer(wt82_71 >= 5)`, and `hbp_f = factor(hbp)`, and summarize `n`, `mean_wt_change`, `prop_gain5`, `mean_sbp`, and `prop_htn82` by `qsmk`. Render.
+Replace the code with a summary of `nhefs_complete` for quitters and continuing smokers (`qsmk`), keeping rows with both `sbp` and `dbp`. Define hypertension in 1982 as `sbp` of at least 140 or `dbp` of at least 90, and weight gain as `wt82_71` of at least 5 kg. Show each group's size, mean weight change, share gaining 5 kg, mean `sbp`, and share with hypertension. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -990,7 +1036,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-4
 #| echo: false
 learnr2::question(
-  "Turn from simulated trials to observational epidemiology in nhefs_complete from causaldata, asking whether post-cessation weight gain mediates the difference in 1982 hypertension between smokers who quit (qsmk == 1) and smokers who continued (qsmk == 0). Replace the code in that chunk to filter nhefs_complete to rows with non-missing sbp and dbp, define htn82 = as.integer(sbp >= 140 | dbp >= 90), wt_gain5 = as.integer(wt82_71 >= 5), and hbp_f = factor(hbp), and summarize n, mean_wt_change, prop_gain5, mean_sbp, and prop_htn82 by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a summary of nhefs_complete for quitters and continuing smokers (qsmk), keeping rows with both sbp and dbp. Define hypertension in 1982 as sbp of at least 140 or dbp of at least 90, and weight gain as wt82_71 of at least 5 kg. Show each group's size, mean weight change, share gaining 5 kg, mean sbp, and share with hypertension. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1021,11 +1067,11 @@ nhefs_complete |>
 
 ###
 
-Across the `1,533` participants with `1982` blood pressure measurements (`385` quitters and `1,148` continuing smokers), quitters gained `4.61` kg versus `1.96` kg (`44.4%` vs `30.4%` gaining at least `5` kg) and exhibited higher `1982` hypertension (`35.3%` vs `26.6%`). Because "setting body-weight gain `wt_gain5` to $0$" is not a well-defined clinical intervention (Section 23.4), the separable-effects framework instead asks what `1982` hypertension risk would be under a cessation program paired with metabolic appetite support ($a_M = 0, a_Y = 1$) that eliminates combustible smoke while keeping post-cessation weight gain at continuing-smoker levels.
+Quitters gained more weight, 4.61 kg against 1.96 kg, and more of them had hypertension in 1982. Setting weight gain to zero is not a well-defined intervention, so the separable question is about a program that stops smoking but blocks the weight gain.
 
 ### Exercise 5
 
-As Chapter 23's closing paragraph emphasizes, observational mediation requires adjusting for confounders of both treatment and mediator. Replace the code in that chunk to compare unadjusted and baseline-confounder-adjusted (`sex`, `race`, `age`, `I(age^2)`, `education`, `smokeintensity`, `I(smokeintensity^2)`, `smokeyrs`, `I(smokeyrs^2)`, `exercise`, `active`, `wt71`, `I(wt71^2)`, `hbp_f`) logistic regressions for the mediator (`wt_gain5`) and total hypertension (`htn82`), reporting `model`, `odds_ratio`, Wald `95%` bounds (`conf_low`, `conf_high`), and `p.value` for `qsmk`. Render.
+Name that filtered data `nhefs_bp`. Change the code to compare unadjusted and adjusted logistic regressions of weight gain, and of hypertension, on `qsmk`, showing the odds ratio for `qsmk` with its confidence interval and p-value. Adjust for `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, `wt71`, and prior high blood pressure `hbp` as a factor, with squares of `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1033,7 +1079,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-5
 #| echo: false
 learnr2::question(
-  "As Chapter 23's closing paragraph emphasizes, observational mediation requires adjusting for confounders of both treatment and mediator. Replace the code in that chunk to compare unadjusted and baseline-confounder-adjusted (sex, race, age, I(age^2), education, smokeintensity, I(smokeintensity^2), smokeyrs, I(smokeyrs^2), exercise, active, wt71, I(wt71^2), hbp_f) logistic regressions for the mediator (wt_gain5) and total hypertension (htn82), reporting model, odds_ratio, Wald 95% bounds (conf_low, conf_high), and p.value for qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Name that filtered data nhefs_bp. Change the code to compare unadjusted and adjusted logistic regressions of weight gain, and of hypertension, on qsmk, showing the odds ratio for qsmk with its confidence interval and p-value. Adjust for sex, race, age, education, smokeintensity, smokeyrs, exercise, active, wt71, and prior high blood pressure hbp as a factor, with squares of age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1089,11 +1135,11 @@ bind_rows(
 
 ###
 
-Adjusting for `1971` age, smoking history, activity, baseline weight, and prior high-blood-pressure diagnosis `hbp_f` strengthens the odds ratio of quitting on gaining at least `5` kg from `1.83` to `2.27` (`95% CI [1.75, 2.94]`), because older quitters otherwise gain less weight than younger smokers. Conversely, baseline adjustment attenuates the total hypertension odds ratio from `1.51` to `1.37` (`95% CI [1.05, 1.79]`, $p = 0.022$), removing baseline age and morbidity differences among quitters.
+Adjustment raises the odds ratio of quitting on weight gain from 1.83 to 2.27. Observational mediation needs adjustment for confounders of both the treatment and the mediator, and these baseline covariates play that role.
 
 ### Exercise 6
 
-Fit the baseline-adjusted outcome logistic regression for `htn82` including `qsmk`, `wt_gain5`, their interaction `qsmk:wt_gain5`, and all baseline covariates $L$ (`sex`, `race`, `age`, `I(age^2)`, `education`, `smokeintensity`, `I(smokeintensity^2)`, `smokeyrs`, `I(smokeyrs^2)`, `exercise`, `active`, `wt71`, `I(wt71^2)`, `hbp_f`), displaying `term`, log-odds `estimate`, `std.error`, Wald `95%` bounds (`conf_low`, `conf_high`), and `p.value` for the three focal exposure-mediator terms. Render.
+Change the code to fit an adjusted logistic regression of hypertension on quitting, weight gain, their interaction, and the same baseline confounders. Show the terms for quitting, weight gain, and the interaction. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1101,7 +1147,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-6
 #| echo: false
 learnr2::question(
-  "Fit the baseline-adjusted outcome logistic regression for htn82 including qsmk, wt_gain5, their interaction qsmk:wt_gain5, and all baseline covariates L (sex, race, age, I(age^2), education, smokeintensity, I(smokeintensity^2), smokeyrs, I(smokeyrs^2), exercise, active, wt71, I(wt71^2), hbp_f), displaying term, log-odds estimate, std.error, Wald 95% bounds (conf_low, conf_high), and p.value for the three focal exposure-mediator terms. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit an adjusted logistic regression of hypertension on quitting, weight gain, their interaction, and the same baseline confounders. Show the terms for quitting, weight gain, and the interaction. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1138,17 +1184,11 @@ glm(
 
 ###
 
-Among continuing smokers (`qsmk == 0`), gaining `5+` kg raises `1982` hypertension log-odds by `+0.302` (`SE = 0.157`), and among quitters (`qsmk == 1`) that weight-gain slope increases by another `+0.196` (`0.302 + 0.196 = +0.498` log-odds, or an odds ratio of `1.65`). Keeping the `qsmk:wt_gain5` interaction in the outcome model ensures our standardized g-formula allows metabolic weight surge and cessation status to modify one another on the risk scale.
+Weight gain raises the log-odds of hypertension by 0.302 among continuing smokers, and by another 0.196 among quitters. Keeping that interaction in the model lets the effects of quitting and of weight gain depend on each other.
 
 ### Exercise 7
 
-Evaluate the covariate-standardized **parametric g-formula** across all four separable $(a_M, a_Y)$ regimes on `nhefs_bp`:
-
-$$
-\widehat{E}\!\left[Y^{a_M, a_Y}\right] = \frac{1}{n}\sum_{i=1}^{n}\sum_{m \in \{0,1\}} \widehat{\Pr}(Y = 1 \mid A = a_Y, M = m, L_i)\,\widehat{\Pr}(M = m \mid A = a_M, L_i)
-$$
-
-Replace the code in that chunk to compute `ey_00`, `ey_am0_ay1`, `ey_am1_ay0`, `ey_11`, `total_rd` (`ey_11 - ey_00`), `sep_direct_ay` (`ey_am0_ay1 - ey_00`), `sep_mediated_am` (`ey_11 - ey_am0_ay1`), and `pct_mediated` (`sep_mediated_am / total_rd`). Render.
+Change the code to apply the parametric g-formula. Use the adjusted models for weight gain and for hypertension to compute the standardized risk of hypertension under all four combinations of the weight component `a_M` and the other component `a_Y` of quitting. Then compute the total effect, the separable direct and weight-mediated effects, and the share mediated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1156,7 +1196,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-7
 #| echo: false
 learnr2::question(
-  "Evaluate the covariate-standardized parametric g-formula across all four separable (a_M, a_Y) regimes on nhefs_bp. Replace the code in that chunk to compute ey_00, ey_am0_ay1, ey_am1_ay0, ey_11, total_rd (ey_11 - ey_00), sep_direct_ay (ey_am0_ay1 - ey_00), sep_mediated_am (ey_11 - ey_am0_ay1), and pct_mediated (sep_mediated_am / total_rd). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to apply the parametric g-formula. Use the adjusted models for weight gain and for hypertension to compute the standardized risk of hypertension under all four combinations of the weight component a_M and the other component a_Y of quitting. Then compute the total effect, the separable direct and weight-mediated effects, and the share mediated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1214,17 +1254,11 @@ tibble(
 
 ###
 
-Standardized `1982` hypertension risk rises from `27.2%` under continued smoking (`ey_00 = 0.272`) to `33.2%` under standard cessation (`ey_11 = 0.332`, `total_rd = +0.0602`). Preventing the cessation-induced surge in `5+` kg weight gain (`ey_am0_ay1 = 0.315`) trims `+1.71` percentage points off that difference (`sep_mediated_am = 0.0171`, `28.4%` of the total), leaving `+4.31` percentage points (`sep_direct_ay = 0.0431`) along non-threshold or non-weight pathways (including unmeasured interim health events between `1971` and `1982` that prompted quitting).
+Quitting raises the standardized risk of hypertension from 27.2% to 33.2%. Blocking the weight gain would remove 28.4% of that rise, and the rest runs through other paths.
 
 ### Exercise 8
 
-Cross-check that outcome-model g-formula without fitting an outcome regression by combining baseline inverse probability weights `w_a` from **WeightIt** (`estimand = "ATE"`) with conditional mediator density-ratio weights among quitters:
-
-$$
-W_i^{\text{med}} = W_i^A \cdot \frac{\widehat{\Pr}(M_i \mid A = 0, L_i)}{\widehat{\Pr}(M_i \mid A = 1, L_i)}
-$$
-
-Replace the code in that chunk to compute quitter weight diagnostics (`min_w_med`, `median_w_med`, `max_w_med`), weighted counterfactual risks (`ipw_ey_00`, `ipw_ey_am0_ay1`, `ipw_ey_11`), and `total_rd`, `sep_direct_ay`, and `sep_mediated_am`. Render.
+Change the code to estimate the same risks with weights instead of an outcome model. Among quitters, multiply the **WeightIt** inverse probability weight for quitting by the ratio of each person's chance of their weight gain if they had not quit to their chance if they had. Show the smallest, median, and largest of those weights, the three weighted risks, and the three effects. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1232,7 +1266,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-8
 #| echo: false
 learnr2::question(
-  "Cross-check that outcome-model g-formula without fitting an outcome regression by combining baseline inverse probability weights w_a from WeightIt (estimand = \"ATE\") with conditional mediator density-ratio weights among quitters. Replace the code in that chunk to compute quitter weight diagnostics (min_w_med, median_w_med, max_w_med), weighted counterfactual risks (ipw_ey_00, ipw_ey_am0_ay1, ipw_ey_11), and total_rd, sep_direct_ay, and sep_mediated_am. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to estimate the same risks with weights instead of an outcome model. Among quitters, multiply the WeightIt inverse probability weight for quitting by the ratio of each person's chance of their weight gain if they had not quit to their chance if they had. Show the smallest, median, and largest of those weights, the three weighted risks, and the three effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1296,11 +1330,11 @@ tibble(
 
 ###
 
-Quitter mediation weights stay well-behaved (`min_w_med = 0.783`, `median_w_med = 3.35`, `max_w_med = 24.0`), and the weighted counterfactual risks (`27.4%`, `31.5%`, and `33.7%`) yield `sep_direct_ay = +0.0413` and `sep_mediated_am = +0.0225`, closely corroborating the parametric g-formula (`+0.0431` and `+0.0171`). Dedicated mediation packages such as **[medflex](https://cran.r-project.org/package=medflex)** generalize this same probability-ratio weighting into natural and separable effect marginal structural models.
+The weights stay moderate, at most 24.0, and give a mediated effect of 0.0225 against 0.0171 from the g-formula. **[medflex](https://cran.r-project.org/package=medflex)** builds the same kind of weighting into marginal structural models for mediation.
 
 ### Exercise 9
 
-Test Fine Point 23.2's surrogate-mediator insight on `nhefs_bp`: dichotomizing weight change at `5` kg (`wt_gain5`) coarsens continuous metabolic weight gain `wt82_71`, leaving sub-threshold weight shifts inside the apparent "direct" pathway! Replace the code in that chunk to fit baseline-adjusted linear models for continuous `wt82_71` (`wt82_71 ~ qsmk + L`) and continuous `1982` systolic blood pressure (`sbp ~ qsmk * wt82_71 + L`), standardizing `sbp_00`, `sbp_am0_ay1`, `sbp_11`, `total_mmhg`, `sep_direct_mmhg`, `sep_mediated_mmhg`, and `pct_mediated`. Render.
+Change the code to use continuous measures: a linear model of weight change `wt82_71` on quitting, and one of `sbp` on quitting, weight change, their interaction, and the same confounders. Standardize `sbp` under the three combinations, and compute the total, direct, and weight-mediated effects in mmHg and the share mediated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1308,7 +1342,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-9
 #| echo: false
 learnr2::question(
-  "Test Fine Point 23.2's surrogate-mediator insight on nhefs_bp: dichotomizing weight change at 5 kg (wt_gain5) coarsens continuous metabolic weight gain wt82_71, leaving sub-threshold weight shifts inside the apparent \"direct\" pathway! Replace the code in that chunk to fit baseline-adjusted linear models for continuous wt82_71 (wt82_71 ~ qsmk + L) and continuous 1982 systolic blood pressure (sbp ~ qsmk * wt82_71 + L), standardizing sbp_00, sbp_am0_ay1, sbp_11, total_mmhg, sep_direct_mmhg, sep_mediated_mmhg, and pct_mediated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to use continuous measures: a linear model of weight change wt82_71 on quitting, and one of sbp on quitting, weight change, their interaction, and the same confounders. Standardize sbp under the three combinations, and compute the total, direct, and weight-mediated effects in mmHg and the share mediated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1355,11 +1389,11 @@ tibble(
 
 ###
 
-Using continuous kilogram weight change `wt82_71` and continuous systolic blood pressure `sbp` increases the weight-mediated share from `28.4%` to `60.9%` (`+1.08` mmHg out of `+1.77` mmHg total, leaving only `+0.691` mmHg along non-weight paths). As Fine Point 23.2 warns, whenever an observed binary indicator $M$ is only a coarsened surrogate for the underlying physiological mediator $H$, $A_M$ leaks around $M$ into the estimated non-mediated contrast.
+With continuous measures, the weight-mediated share rises from 28.4% to 60.9%. Cutting weight gain at 5 kg made a coarse stand-in for the real mediator, and the weight change below that cut leaked into the direct effect.
 
 ### Exercise 10
 
-Quantify sampling uncertainty around the parametric g-formula separable `htn82` risk decomposition using `200` nonparametric bootstrap replications (`set.seed(1)`) in **boot**. Replace the code in that chunk to refit the mediator and outcome logistic models on each resample (using prebuilt design matrices and warm-started coefficients for speed) and display `pathway`, `estimate`, `boot_se`, and percentile `95%` bounds (`conf_low`, `conf_high`) across `"Total Cessation Effect (a_M = 1, a_Y = 1 vs. 0, 0)"`, `"Separable Direct Pathway (a_Y: Non-Weight)"`, and `"Separable Weight-Gain Pathway (a_M: >= 5 kg Gain)"`. Render.
+Change the code to put intervals on the g-formula decomposition of hypertension risk, using 200 bootstrap replications with **boot** and `set.seed(1)`. Show each of the three effects with its bootstrap standard error and 95% percentile interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1367,7 +1401,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-10
 #| echo: false
 learnr2::question(
-  "Quantify sampling uncertainty around the parametric g-formula separable htn82 risk decomposition using 200 nonparametric bootstrap replications (set.seed(1)) in boot. Replace the code in that chunk to refit the mediator and outcome logistic models on each resample (using prebuilt design matrices and warm-started coefficients for speed) and display pathway, estimate, boot_se, and percentile 95% bounds (conf_low, conf_high) across \"Total Cessation Effect (a_M = 1, a_Y = 1 vs. 0, 0)\", \"Separable Direct Pathway (a_Y: Non-Weight)\", and \"Separable Weight-Gain Pathway (a_M: >= 5 kg Gain)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to put intervals on the g-formula decomposition of hypertension risk, using 200 bootstrap replications with boot and set.seed(1). Show each of the three effects with its bootstrap standard error and 95% percentile interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1439,11 +1473,11 @@ boot_summary
 
 ###
 
-Across `200` resamples, the separable weight-gain pathway (`+0.0171`, `95% CI [0.0018, 0.0353]`, `boot_se = 0.0086`) excludes zero cleanly, whereas the non-weight separable direct pathway (`+0.0431`, `95% CI [-0.0070, 0.0907]`, `boot_se = 0.0256`) carries three times the sampling uncertainty and spans zero. Mediated contrasts often have much smaller standard errors than direct or total contrasts (`0.0261`) because they multiply two relatively well-estimated shifts rather than differencing noisy outcome means directly.
+The weight-gain path's interval excludes zero, while the direct path's interval spans it. A mediated effect often has a smaller standard error than a direct or total effect, because it combines two fairly precise shifts.
 
 ### Exercise 11
 
-Build a rough horizontal point-and-interval plot of `estimate` (`conf_low` to `conf_high`) on the horizontal axis against `pathway` on the vertical axis from that bootstrap decomposition table, adding a dashed vertical reference line at `0`. Render.
+Replace the code with a rough plot of the three effects, each with its interval, and a dashed line at 0. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1451,7 +1485,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: separable-effects-and-interventionist-mediation-11
 #| echo: false
 learnr2::question(
-  "Build a rough horizontal point-and-interval plot of estimate (conf_low to conf_high) on the horizontal axis against pathway on the vertical axis from that bootstrap decomposition table, adding a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the three effects, each with its interval, and a dashed line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1474,11 +1508,11 @@ boot_summary |>
 
 ###
 
-Plotting all three `95%` intervals against zero highlights an asymmetry hidden by point estimates alone: even though `+4.3%` exceeds `+1.7%` in magnitude, only the total contrast (`[+1.4%, +11.4%]`) and the `5+` kg weight-gain pathway (`[+0.2%, +3.5%]`) lie entirely above zero.
+Only the total effect and the weight-gain path have intervals entirely above zero. The direct path has the larger estimate, +4.3%, but also the wider interval.
 
 ### Exercise 12
 
-Polish that NHEFS separable-effects graphic into a publication-ready plot by overlaying the `"IPW + Mediator-Ratio Weighting"` point estimates (`+0.0637`, `+0.0413`, and `+0.0225`) alongside `"Parametric G-Formula (95% Bootstrap CI)"`. Order the three pathways from Total at the top down to Weight-Gain at the bottom, format horizontal ticks as percentages, apply a clean minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing the exact mediated risk difference and interval, a clear horizontal axis label, and a source caption. Render.
+Improve the plot. Add the weighting estimates from earlier, 0.0637, 0.0413, and 0.0225, beside the g-formula ones, order the effects from total at the top to weight gain at the bottom, show them as percentages, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1486,7 +1520,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: separable-effects-and-interventionist-mediation-12
 #| echo: false
 learnr2::question(
-  "Polish that NHEFS separable-effects graphic into a publication-ready plot by overlaying the \"IPW + Mediator-Ratio Weighting\" point estimates (+0.0637, +0.0413, and +0.0225) alongside \"Parametric G-Formula (95% Bootstrap CI)\". Order the three pathways from Total at the top down to Weight-Gain at the bottom, format horizontal ticks as percentages, apply a clean minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing the exact mediated risk difference and interval, a clear horizontal axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add the weighting estimates from earlier, 0.0637, 0.0413, and 0.0225, beside the g-formula ones, order the effects from total at the top to weight gain at the bottom, show them as percentages, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1564,13 +1598,38 @@ boot_summary |>
 
 ###
 
-Both estimators—outcome standardization (`+6.0%` total, `+4.3%` direct, `+1.7%` mediated) and propensity plus mediator-ratio weighting (`+6.4%` total, `+4.1%` direct, `+2.2%` mediated)—tell the same story while remaining subject to Chapter 23's core caveat: without a future trial that pairs smoking cessation with metabolic weight support ($a_M = 0, a_Y = 1$), unmeasured `1971–1982` health shocks that triggered both quitting and hypertension remain a live threat to exchangeability.
+The two methods tell the same story, about 6% in total and 2% through weight gain. Both still assume that no unmeasured health events between 1971 and 1982 led people both to quit and to develop hypertension.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: separable-effects-and-interventionist-mediation-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic splits the rise in 1982 hypertension from quitting smoking into a path through weight gain and a direct path. The g-formula gives +6.0% in total, +4.3% direct, and +1.7% through weight gain, and the weighting estimates are close. Only the total and the weight-gain path have intervals above zero.
+
+###
+
+Separable effects still need assumptions, such as no direct path from the weight component of quitting to hypertension. The difference is that a trial of the separate components could check them.
 
 ## Summary
 
-This tutorial covered Chapter 23: Causal Mediation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned why mediator-adjusted regression and cross-world natural effect decompositions fail under unmeasured mediator-outcome confounding or cross-world dependence, how Fréchet bounds capture single-world identification limits under FFRCISTG models, and how decomposing a treatment into separable components ($A_M, A_Y$) maps mediation onto empirically falsifiable target trials and observational g-methods.
+This tutorial covered Chapter 23: Causal Mediation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned why standard mediation methods fail when the mediator and the outcome share a cause or when cross-world assumptions break, and how separable effects pose mediation questions that a trial could test.
 
-For foundational papers developing the interventionist separable-effects framework and its extension to time-to-event settings, see James M. Robins, Thomas S. Richardson, and Ilya Shpitser's `2022` chapter [*An Interventionist Approach to Mediation Analysis*](https://doi.org/10.1145/3501714.3501754) and Mats J. Stensrud, Jessica G. Young, Vanessa Didelez, James M. Robins, and Miguel A. Hernán's `2022` *Journal of the American Statistical Association* article [*Separable Effects for Causal Inference in the Presence of Competing Events*](https://doi.org/10.1080/01621459.2020.1765783).
+For more, see [*An Interventionist Approach to Mediation Analysis*](https://doi.org/10.1145/3501714.3501754) by Robins, Richardson, and Shpitser, and [*Separable Effects for Causal Inference in the Presence of Competing Events*](https://doi.org/10.1080/01621459.2020.1765783) by Stensrud and colleagues.
 
 ### Exercise 1
 
@@ -1594,7 +1653,7 @@ Your answer should look like `https://github.com/your-github-username/causal-med
 
 ###
 
-Your completed Quarto report pairs `10,000`-smoker counterfactual experiments exposing collider bias (`-3.1%` vs `0%` true direct effect) and cross-world non-identifiability (`+8.4%` mediation formula vs `+23.6%` true pure direct effect) with an observational separable-effects decomposition on `1,533` NHEFS smokers (`+1.7%` weight-gain-mediated risk difference out of `+6.0%` total `1982` hypertension difference).
+Your report sets three simulated worlds, where standard mediation methods fail, beside a real cohort, where weight gain carries about 1.7 of the 6.0 percentage points of extra hypertension. The simulations show which assumptions that real estimate depends on.
 
 ### Exercise 2
 
@@ -1622,7 +1681,7 @@ Your answer should look like `https://your-github-username.github.io/causal-medi
 
 ###
 
-Completing this final chapter brings every strand of *Causal Inference: What If* together—anchoring counterfactual definitions, graphical d-separation, parametric g-formula standardization, inverse probability weighting, and target trial emulation in causal claims that future randomized interventions can actually test.
+A separable effect is a claim about a trial that could be run, such as one of a cessation program that blocks weight gain. That is what lets data confirm or refute it.
 
 ## Your Answers
 

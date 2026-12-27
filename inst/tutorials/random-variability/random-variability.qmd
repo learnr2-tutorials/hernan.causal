@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 10: Random Variability from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how finite-sample variability separates statistical estimation from infinite-population identification, compare exact randomization tests against asymptotic Wald and nonparametric bootstrap intervals, and trace how cross-classifying baseline confounders triggers the curse of dimensionality.
+This tutorial covers Chapter 10: Random Variability from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how chance in a finite sample turns identification into estimation, compare randomization tests with Wald and bootstrap intervals, and see how adjusting for many confounders at once leaves most strata empty. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Causal inferences miss the truth for two distinct reasons: systematic biases (confounding, selection, and measurement error) and finite-sample random variability. Even in a cleanly executed randomized trial free of systematic bias, chance imbalances across a small sample can pull an estimated treatment effect far from the true average causal effect.
+Causal estimates miss the truth for two reasons: systematic bias, such as confounding, and random variability. Even a flawless randomized trial can, by chance, give a small sample an estimate far from the true effect.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for data manipulation, simulation, and visualization. Pairing **causaldata** with **boot**, **broom**, and **scales** gives us the Greek pantheon and NHEFS cohorts alongside nonparametric bootstrap resampling and clean axis labels.
+**boot** resamples a dataset to measure uncertainty, and **broom** turns model output into tidy tables. **causaldata** supplies `greek_data`, the 20-person heart-transplant example, and `nhefs_complete`, the cohort of 1,566 smokers.
 
 ## Finite-sample estimation and intervals
 
-Earlier chapters treated causal inference as an infinite-sample *identification* problem where exchangeability, positivity, and consistency determine counterfactual risks without sampling error. Analyzing the `20`-immortal heart-transplant cohort in `greek_data` from **causaldata** alongside a `240`-person trial, this section contrasts Fisher's exact randomization test with large-sample Wald and nonparametric bootstrap intervals while probing the super-population assumption and the conditionality principle.
+Earlier chapters assumed huge populations, so chance played no role. This section treats the 20 people in `greek_data` as a real sample, and compares randomization tests with Wald and bootstrap intervals.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that displays all `20` rows of `greek_data` from **causaldata**. Render.
+Start a new chunk in `analysis.qmd` that prints all 20 rows of `greek_data` from **causaldata**. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: finite-sample-estimation-and-intervals-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that displays all 20 rows of greek_data from causaldata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk in analysis.qmd that prints all 20 rows of greek_data from causaldata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -134,11 +134,11 @@ greek_data |>
 
 ###
 
-Viewing each of these `20` Greek immortals as standing in for `1` billion identical individuals turned causal inference into an infinite-population *identification* exercise with zero sampling fluctuation. Treating `greek_data` as an actual `20`-person sample (`l` for critical prognosis, `a` for heart transplant, and `y` for death) turns the task into statistical *estimation*, where a sample *estimator* produces a noisy *point estimate* of an unknown super-population *estimand*.
+Earlier chapters let each of these 20 people stand for a billion identical ones, so there was no sampling error. Treated as a real sample of 20, the data give only a noisy estimate of the population quantity we want, the estimand.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize mortality `y` within each treatment arm `a` (`0` and `1`) of `greek_data`, reporting group count `n`, `deaths`, sample mortality proportion `risk`, binomial standard error `se`, and `95%` normal-approximation Wald confidence limits `wald_low` and `wald_high` using the `1.96` multiplier, sorted by `a`. Render.
+Replace the code in that chunk so that, for each value of `a`, it shows the number of patients, the deaths, the risk of death, its standard error, and a 95% Wald confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -146,7 +146,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: finite-sample-estimation-and-intervals-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize mortality y within each treatment arm a (0 and 1) of greek_data, reporting group count n, deaths, sample mortality proportion risk, binomial standard error se, and 95% normal-approximation Wald confidence limits wald_low and wald_high using the 1.96 multiplier, sorted by a. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each value of a, it shows the number of patients, the deaths, the risk of death, its standard error, and a 95% Wald confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -172,11 +172,11 @@ greek_data |>
 
 ###
 
-Among the `13` transplant recipients (`a = 1`), the sample proportion $\hat{p} = 7 / 13 = 0.538$ has an estimated standard error of `0.138` and a `95%` Wald confidence interval of `[0.267, 0.809]`. Because the super-population parameter is fixed rather than random, `95%` describes the share of hypothetical repeated studies whose intervals cover the parameter, not a `95%` probability that the parameter lies inside `[0.267, 0.809]`.
+Among the 13 transplant recipients, the risk of death is 0.538, with a 95% Wald interval from 0.267 to 0.809. The 95% means that, over many repeated studies, 95% of such intervals would contain the true risk.
 
 ### Exercise 3
 
-Check whether the asymptotic `95%` Wald interval is *valid* (calibrated or conservative) when sample sizes are small. Replace the code in that chunk to set `set.seed(1)` and simulate `2,000` binomial studies at every combination of sample size `n` (`13`, `50`, and `250`) and true risk `true_p` (`0.10` and `0.50`), reporting `coverage` (the proportion of `95%` Wald intervals containing `true_p`), `mean_width`, and `zero_event_share` (the proportion of simulated samples with zero events). Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 2,000 samples for each sample size of 13, 50, and 250 and each true risk of 0.10 and 0.50. Show how often the 95% Wald interval covers the true risk, its mean width, and the share of samples with no events. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -184,7 +184,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: finite-sample-estimation-and-intervals-3
 #| echo: false
 learnr2::question(
-  "Check whether the asymptotic 95% Wald interval is valid (calibrated or conservative) when sample sizes are small. Replace the code in that chunk to set set.seed(1) and simulate 2,000 binomial studies at every combination of sample size n (13, 50, and 250) and true risk true_p (0.10 and 0.50), reporting coverage (the proportion of 95% Wald intervals containing true_p), mean_width, and zero_event_share (the proportion of simulated samples with zero events). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 2,000 samples for each sample size of 13, 50, and 250 and each true risk of 0.10 and 0.50. Show how often the 95% Wald interval covers the true risk, its mean width, and the share of samples with no events. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -218,19 +218,44 @@ expand_grid(
 
 ###
 
-At `n = 13` and `true_p = 0.10`, `26.1%` of random samples draw zero deaths and collapse the Wald interval to `[0, 0]`, dragging empirical coverage down to `73.2%` (*anticonservative*) before coverage climbs to `94.6%` at `n = 250` and `true_p = 0.50`. A large-sample interval is *honest* (uniform) only when a single finite sample size guarantees at least `95%` coverage across every allowable value of the unknown parameter.
+With 13 people and a true risk of 0.10, 26.1% of samples have no deaths, and the Wald interval covers the truth only 73.2% of the time. An interval whose coverage falls below 95% is called anticonservative.
 
 ### Exercise 4
 
-Return to `greek_data` and estimate the unadjusted marginal contrasts comparing heart transplant (`a = 1`, mortality `7/13`) against medical management (`a = 0`, mortality `3/7`). Replace the code in that chunk to build a two-row summary table for `"Risk difference"` and `"Risk ratio"` with columns `estimand`, `estimate`, `wald_low`, and `wald_high` (computing the risk ratio's `95%` Wald interval on the natural-log scale and exponentiating its endpoints). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does the 95% in a 95% confidence interval mean?
 
 ```{r}
 #| label: finite-sample-estimation-and-intervals-4
 #| echo: false
 learnr2::question(
-  "Return to greek_data and estimate the unadjusted marginal contrasts comparing heart transplant (a = 1, mortality 7/13) against medical management (a = 0, mortality 3/7). Replace the code in that chunk to build a two-row summary table for \"Risk difference\" and \"Risk ratio\" with columns estimand, estimate, wald_low, and wald_high (computing the risk ratio's 95% Wald interval on the natural-log scale and exponentiating its endpoints). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does the 95% in a 95% confidence interval mean?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It means that if we repeated the study many times, about 95% of the intervals would contain the true value. With small samples, the Wald interval can cover the truth much less often than that.
+
+###
+
+A valid 95% interval covers the truth at least 95% of the time. An interval that covers it more often than that is called conservative.
+
+### Exercise 5
+
+Replace the code in that chunk so that it compares transplant with no transplant in `greek_data`, showing the risk difference and the risk ratio, each with a 95% Wald interval. Compute the risk ratio's interval on the log scale. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: finite-sample-estimation-and-intervals-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares transplant with no transplant in greek_data, showing the risk difference and the risk ratio, each with a 95% Wald interval. Compute the risk ratio's interval on the log scale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -239,7 +264,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-4-answer
+#| label: finite-sample-estimation-and-intervals-5-answer
 #| echo: true
 p1 <- mean(greek_data$y[greek_data$a == 1])
 p0 <- mean(greek_data$y[greek_data$a == 0])
@@ -258,19 +283,19 @@ tibble(
 
 ###
 
-Had `greek_data` come from a marginally randomized super-population, the sample risk difference `0.110` (`95%` CI `[-0.346, 0.566]`) would be both *consistent* and *exactly unbiased* for the true counterfactual mortality contrast. Nonlinear ratios such as the risk ratio `1.26` (`95%` CI `[0.466, 3.39]`) have no finite-sample exactly unbiased estimator, so researchers define an estimator as unbiased when it is uniformly asymptotically normal and centers a valid large-sample Wald interval.
+The risk difference is 0.110, with an interval from -0.346 to 0.566, so the data fit large harm and large benefit alike. In a randomized trial, this difference would be an unbiased estimate of the causal effect.
 
-### Exercise 5
+### Exercise 6
 
-Contrast super-population normal approximations with design-based *randomization inference*, which conditions on the `20` fixed immortals in `greek_data` without assuming any super-population. Replace the code in that chunk to run Fisher's exact test on the two-by-two table of `a` and `y`, and set `set.seed(1)` to shuffle the `13` transplant assignments across the `20` fixed `y` outcomes `2,000` times under the sharp causal null, reporting `obs_rd`, `perm_sd`, Fisher's two-sided p-value `fisher_p`, and the two-sided permutation p-value `perm_p`. Render.
+Replace the code in that chunk so that it tests the sharp null of no effect for anyone. Run Fisher's exact test on `a` and `y`, and, with `set.seed(1)`, shuffle the transplants 2,000 times. Show the observed risk difference, the spread of the shuffled ones, and both p-values. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-5
+#| label: finite-sample-estimation-and-intervals-6
 #| echo: false
 learnr2::question(
-  "Contrast super-population normal approximations with design-based randomization inference, which conditions on the 20 fixed immortals in greek_data without assuming any super-population. Replace the code in that chunk to run Fisher's exact test on the two-by-two table of a and y, and set set.seed(1) to shuffle the 13 transplant assignments across the 20 fixed y outcomes 2,000 times under the sharp causal null, reporting obs_rd, perm_sd, Fisher's two-sided p-value fisher_p, and the two-sided permutation p-value perm_p. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it tests the sharp null of no effect for anyone. Run Fisher's exact test on a and y, and, with set.seed(1), shuffle the transplants 2,000 times. Show the observed risk difference, the spread of the shuffled ones, and both p-values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -279,7 +304,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-5-answer
+#| label: finite-sample-estimation-and-intervals-6-answer
 #| echo: true
 set.seed(1)
 obs_rd <- mean(greek_data$y[greek_data$a == 1]) - mean(greek_data$y[greek_data$a == 0])
@@ -298,19 +323,19 @@ tibble(
 
 ###
 
-Under the sharp null where every immortal's outcome is identical with or without a transplant, randomly reassigning `13` transplants yields a permutation standard deviation of `0.240` and an exact two-sided p-value of `1` (`perm_p = 1`). Applied researchers rarely restrict inference to the randomized sample itself because clinical decisions after a trial ends target future patients outside the `20` already-treated study participants.
+Shuffling the 13 transplants gives a p-value of 1, so these data give no evidence against the sharp null. This randomization test needs no super-population, but its conclusions apply only to these 20 people.
 
-### Exercise 6
+### Exercise 7
 
-Test why reporting a binomial standard error on a fixed `13`-person cohort requires the *myth of the super-population* once individual counterfactual risks vary across people. Replace the code in that chunk to set `set.seed(1)` and simulate `2,000` realizations of `13` independent treated patients under `"Homogeneous (all p_i = 0.50)"` versus `"Heterogeneous (mean p_i = 0.50)"` (six patients with stochastic death risk `0.05`, one with `0.50`, and six with `0.95`), reporting `true_mean_p`, `empirical_sd` of the `13`-patient sample proportion, `mean_binom_se`, and `wald_coverage` of the `0.50` cohort mean. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 2,000 groups of 13 treated patients, twice: all with a risk of 0.50, and then six at 0.05, one at 0.50, and six at 0.95. Compare the real spread of the estimated risk with the binomial standard error, and show how often the Wald interval covers 0.50. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-6
+#| label: finite-sample-estimation-and-intervals-7
 #| echo: false
 learnr2::question(
-  "Test why reporting a binomial standard error on a fixed 13-person cohort requires the myth of the super-population once individual counterfactual risks vary across people. Replace the code in that chunk to set set.seed(1) and simulate 2,000 realizations of 13 independent treated patients under \"Homogeneous (all p_i = 0.50)\" versus \"Heterogeneous (mean p_i = 0.50)\" (six patients with stochastic death risk 0.05, one with 0.50, and six with 0.95), reporting true_mean_p, empirical_sd of the 13-patient sample proportion, mean_binom_se, and wald_coverage of the 0.50 cohort mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 2,000 groups of 13 treated patients, twice: all with a risk of 0.50, and then six at 0.05, one at 0.50, and six at 0.95. Compare the real spread of the estimated risk with the binomial standard error, and show how often the Wald interval covers 0.50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -319,7 +344,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-6-answer
+#| label: finite-sample-estimation-and-intervals-7-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -345,19 +370,19 @@ tibble(
 
 ###
 
-When individual stochastic risks vary across the fixed `13` recipients around the same `0.50` average, true sampling spread drops in half from `0.140` to `0.0692` while the binomial SE stays at `0.137`, pushing Wald coverage to `100%` (*conservative*). Reporting binomial confidence intervals while acknowledging biological risk differences implicitly assumes the cohort was randomly sampled from an infinite super-population, making those intervals conditional what-if statements.
+When individual risks differ, the real spread of the estimate falls by half, from 0.140 to 0.0692, but the binomial standard error stays at 0.137. The usual standard error assumes the 13 people were sampled from a large super-population.
 
-### Exercise 7
+### Exercise 8
 
-Approximate repeated sampling from a super-population directly from `greek_data` using **boot**. Replace the code in that chunk to set `set.seed(1)` and run `300` nonparametric bootstrap replicates on `greek_data` in **boot** for the marginal risk difference between `a == 1` and `a == 0`, reporting a one-row summary with `estimate`, `boot_se`, `boot_bias`, `norm_low`, `norm_high`, `perc_low`, and `perc_high` (`95%` normal and percentile bootstrap confidence limits). Render.
+Replace the code in that chunk so that it uses **boot**, with `set.seed(1)` and 300 resamples, to estimate the risk difference in `greek_data`. Show the estimate, the bootstrap standard error and bias, and 95% normal and percentile intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-7
+#| label: finite-sample-estimation-and-intervals-8
 #| echo: false
 learnr2::question(
-  "Approximate repeated sampling from a super-population directly from greek_data using boot. Replace the code in that chunk to set set.seed(1) and run 300 nonparametric bootstrap replicates on greek_data in boot for the marginal risk difference between a == 1 and a == 0, reporting a one-row summary with estimate, boot_se, boot_bias, norm_low, norm_high, perc_low, and perc_high (95% normal and percentile bootstrap confidence limits). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses boot, with set.seed(1) and 300 resamples, to estimate the risk difference in greek_data. Show the estimate, the bootstrap standard error and bias, and 95% normal and percentile intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -366,7 +391,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-7-answer
+#| label: finite-sample-estimation-and-intervals-8-answer
 #| echo: true
 set.seed(1)
 rd_stat <- function(data, idx) {
@@ -389,19 +414,19 @@ tibble(
 
 ###
 
-Resampling the `20` immortals with replacement `300` times produces `boot_se = 0.238` (closely matching the analytic `0.233` Wald SE) with a `95%` normal interval of `[-0.345, 0.586]` and percentile interval of `[-0.400, 0.527]`. Spanning more than `90` percentage points from large benefit to large harm, both intervals show how weakly `7` control and `13` treated observations pin down a binary risk contrast.
+The bootstrap standard error, 0.238, is close to the Wald standard error of 0.233. Both intervals run from large benefit to large harm, because 20 people pin down a risk difference only loosely.
 
-### Exercise 8
+### Exercise 9
 
-Bring baseline prognosis `l` (`0` = good prognosis, `1` = critical condition) into the `greek_data` summary to uncover what drove the `+0.110` marginal difference. Replace the code in that chunk to summarize `greek_data` within each level of `l`, reporting `n_stratum`, `treated_share` (the proportion with `a == 1`), untreated mortality `risk_a0`, treated mortality `risk_a1`, and `stratum_rd = risk_a1 - risk_a0`, sorted by `l`. Render.
+Replace the code in that chunk so that, within each level of `l`, it shows the number of patients, the share treated, the risk of death with and without a transplant, and the difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-8
+#| label: finite-sample-estimation-and-intervals-9
 #| echo: false
 learnr2::question(
-  "Bring baseline prognosis l (0 = good prognosis, 1 = critical condition) into the greek_data summary to uncover what drove the +0.110 marginal difference. Replace the code in that chunk to summarize greek_data within each level of l, reporting n_stratum, treated_share (the proportion with a == 1), untreated mortality risk_a0, treated mortality risk_a1, and stratum_rd = risk_a1 - risk_a0, sorted by l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, within each level of l, it shows the number of patients, the share treated, the risk of death with and without a transplant, and the difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -410,7 +435,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-8-answer
+#| label: finite-sample-estimation-and-intervals-9-answer
 #| echo: true
 greek_data |>
   summarize(
@@ -426,19 +451,19 @@ greek_data |>
 
 ###
 
-Critically ill immortals (`l = 1`) received transplants at `75.0%` versus `50.0%` among good-prognosis immortals (`l = 0`) and died far more often (`66.7%` vs `25.0%`), yet within *both* strata `stratum_rd` is identically `0`. Conditioning on `l` removes that `+0.110` imbalance whether doctors assigned sick patients to surgery intentionally or a small randomized experiment produced the `75%` versus `50%` split by pure bad luck.
+Within each level of `l`, the risk difference is 0, so the marginal difference of 0.110 comes entirely from sicker patients getting more transplants. Adjusting for `l` removes that imbalance, whether doctors caused it or chance did.
 
-### Exercise 9
+### Exercise 10
 
-Evaluate the *conditionality principle* on Chapter 10's `240`-person randomized trial (`120` treated, `120` untreated), where bad-luck randomization assigned `80` of `120` smokers (`l = 1`: `4` treated deaths and `76` survivors, `2` untreated deaths and `38` survivors) versus `40` of `120` nonsmokers (`l = 0`: `20` treated deaths and `20` survivors, `40` untreated deaths and `40` survivors) to treatment. Replace the code in that chunk to build this `240`-row dataset and compare `"Unadjusted marginal RD"`, `"L-standardized RD"`, and inverse-variance `"Common-effect MLE RD"`, reporting `estimator`, `estimate`, `se`, `wald_low`, and `wald_high`. Render.
+Replace the code in that chunk so that it builds the chapter's 240-person trial. Among smokers (`l = 1`), 4 of 80 treated and 2 of 40 untreated died. Among nonsmokers, 20 of 40 treated and 40 of 80 untreated died. Compare the unadjusted, the standardized, and the inverse-variance-weighted risk differences, each with a 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-9
+#| label: finite-sample-estimation-and-intervals-10
 #| echo: false
 learnr2::question(
-  "Evaluate the conditionality principle on Chapter 10's 240-person randomized trial (120 treated, 120 untreated), where bad-luck randomization assigned 80 of 120 smokers (l = 1: 4 treated deaths and 76 survivors, 2 untreated deaths and 38 survivors) versus 40 of 120 nonsmokers (l = 0: 20 treated deaths and 20 survivors, 40 untreated deaths and 40 survivors) to treatment. Replace the code in that chunk to build this 240-row dataset and compare \"Unadjusted marginal RD\", \"L-standardized RD\", and inverse-variance \"Common-effect MLE RD\", reporting estimator, estimate, se, wald_low, and wald_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it builds the chapter's 240-person trial. Among smokers (l = 1), 4 of 80 treated and 2 of 40 untreated died. Among nonsmokers, 20 of 40 treated and 40 of 80 untreated died. Compare the unadjusted, the standardized, and the inverse-variance-weighted risk differences, each with a 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -447,7 +472,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-9-answer
+#| label: finite-sample-estimation-and-intervals-10-answer
 #| echo: true
 trial_240 <- tibble(
   l = c(1, 1, 1, 1, 0, 0, 0, 0),
@@ -492,19 +517,19 @@ tibble(
 
 ###
 
-Unadjusted analysis declares a `-0.150` mortality drop (`95%` CI `[-0.261, -0.0386]`) purely because randomization placed high-mortality nonsmokers (`50%` death risk vs `5%` among smokers) heavily into the control group. Conditioning on the ancillary `l`-`a` association recovers the `0` null effect and shrinks the standard error from `0.0568` to `0.0528` (`0.0387` under the constant-effect MLE, `95%` CI `[-0.0758, 0.0758]`), making low-dimensional adjustment both conditionally unbiased and unconditionally more efficient.
+The unadjusted analysis finds a drop in risk of 0.150, only because chance put most of the high-risk nonsmokers in the control group. Conditioning on `l`, as the conditionality principle advises, recovers the true effect of 0 with a smaller standard error, 0.0528 against 0.0568.
 
-### Exercise 10
+### Exercise 11
 
-Verify that same bias-and-precision trade-off via nonparametric bootstrap resampling in **boot** on the `240`-person trial. Replace the code in that chunk to construct the `240`-row trial, set `set.seed(1)`, and run `300` bootstrap replicates in **boot** returning both `"Unadjusted marginal RD"` and `"L-standardized RD"`, displaying `estimator`, `estimate`, `boot_se`, `perc_low`, and `perc_high` (`95%` percentile limits). Render.
+Replace the code in that chunk so that it uses **boot**, with `set.seed(1)` and 300 resamples, to compare the unadjusted and standardized risk differences in the 240-person trial. Show each estimate, its bootstrap standard error, and a 95% percentile interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-10
+#| label: finite-sample-estimation-and-intervals-11
 #| echo: false
 learnr2::question(
-  "Verify that same bias-and-precision trade-off via nonparametric bootstrap resampling in boot on the 240-person trial. Replace the code in that chunk to construct the 240-row trial, set set.seed(1), and run 300 bootstrap replicates in boot returning both \"Unadjusted marginal RD\" and \"L-standardized RD\", displaying estimator, estimate, boot_se, perc_low, and perc_high (95% percentile limits). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses boot, with set.seed(1) and 300 resamples, to compare the unadjusted and standardized risk differences in the 240-person trial. Show each estimate, its bootstrap standard error, and a 95% percentile interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -513,7 +538,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-10-answer
+#| label: finite-sample-estimation-and-intervals-11-answer
 #| echo: true
 trial_240 <- tibble(
   l = c(1, 1, 1, 1, 0, 0, 0, 0),
@@ -547,19 +572,19 @@ tibble(
 
 ###
 
-Across `300` resamples, `boot_se` drops from `0.0565` (`95%` percentile CI `[-0.275, -0.0295]`) for the unadjusted estimator to `0.0521` (`[-0.0993, 0.101]`) for the `l`-standardized estimator, reproducing the analytic variance gain without closed-form algebra. Because standard confidence intervals capture random error alone, methodologists often call them *compatibility intervals* and pair them with quantitative bias analysis whenever unmeasured confounding or selection bias remains plausible.
+The bootstrap gives the same lesson: the standard error falls from 0.0565 unadjusted to 0.0521 standardized. Because these intervals reflect only random error, some methodologists call them compatibility intervals.
 
-### Exercise 11
+### Exercise 12
 
-Connect finite-sample estimation back to infinite-sample identification by replicating `greek_data` `1`, `3`, `10`, `25`, and `50` times (`n_total` = `20`, `60`, `200`, `500`, and `1,000`). Replace the code in that chunk to compute the `"Unadjusted"` and `"L-standardized"` risk differences and `95%` Wald intervals at each `n_total`, and draw a rough point-and-interval plot across `n_total` colored by estimator with a dashed reference line at `0`. Render.
+Replace the code in that chunk so that it copies `greek_data` 1, 3, 10, 25, and 50 times. Plot the unadjusted and the standardized risk differences, with 95% Wald intervals, at each sample size, and add a dashed line at 0. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-11
+#| label: finite-sample-estimation-and-intervals-12
 #| echo: false
 learnr2::question(
-  "Connect finite-sample estimation back to infinite-sample identification by replicating greek_data 1, 3, 10, 25, and 50 times (n_total = 20, 60, 200, 500, and 1,000). Replace the code in that chunk to compute the \"Unadjusted\" and \"L-standardized\" risk differences and 95% Wald intervals at each n_total, and draw a rough point-and-interval plot across n_total colored by estimator with a dashed reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk so that it copies greek_data 1, 3, 10, 25, and 50 times. Plot the unadjusted and the standardized risk differences, with 95% Wald intervals, at each sample size, and add a dashed line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -570,7 +595,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-11-answer
+#| label: finite-sample-estimation-and-intervals-12-answer
 #| echo: true
 #| fig-alt: "Point-and-interval plot of mortality risk difference estimates (-0.44 to +0.57) across five sample sizes (20, 60, 200, 500, and 1000) colored by L-standardized versus Unadjusted estimators, with a dashed horizontal line at 0. As sample size grows, L-standardized intervals shrink tightly around 0 while Unadjusted intervals narrow around +0.11 and exclude 0 at 500 and 1000."
 tibble(k = c(1, 3, 10, 25, 50)) |>
@@ -605,19 +630,19 @@ tibble(k = c(1, 3, 10, 25, 50)) |>
 
 ###
 
-At `n_total = 20`, wide sampling uncertainty (`[-0.346, 0.566]` unadjusted and `[-0.441, 0.441]` standardized) hides the `+0.110` confounding bias inside overlapping bars. By `n_total = 500` and `1,000`, $1 / \sqrt{n}$ shrinkage narrows the `L`-standardized interval around `0` (`[-0.062, 0.062]` at `1,000`) while locking the confounded unadjusted interval (`[0.045, 0.174]`) entirely above zero.
+With 20 people, the wide intervals hide the bias of 0.110 in the unadjusted estimate. With 1,000, the standardized interval hugs 0, while the unadjusted interval, from 0.045 to 0.174, sits wholly above zero.
 
-### Exercise 12
+### Exercise 13
 
-Polish that cohort-scaling figure into a publication-ready chart. Display ordered sample-size labels (`"n = 20"` through `"n = 1,000"`) on the x-axis, compare dodged `95%` Wald intervals for `"L-Standardized (Causal: 0%)"` and `"Unadjusted (Confounded: +11%)"`, format the y-axis as percentages, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle contrasting `0%` causal convergence against `+11%` confounding overconfidence, readable axis titles, and a source caption. Render.
+Finish the plot. Label the x-axis by sample size, show the y-axis as percentages, and give each estimator a clear name in the legend. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-12
+#| label: finite-sample-estimation-and-intervals-13
 #| echo: false
 learnr2::question(
-  "Polish that cohort-scaling figure into a publication-ready chart. Display ordered sample-size labels (\"n = 20\" through \"n = 1,000\") on the x-axis, compare dodged 95% Wald intervals for \"L-Standardized (Causal: 0%)\" and \"Unadjusted (Confounded: +11%)\", format the y-axis as percentages, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle contrasting 0% causal convergence against +11% confounding overconfidence, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Label the x-axis by sample size, show the y-axis as percentages, and give each estimator a clear name in the legend. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -628,7 +653,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-12-answer
+#| label: finite-sample-estimation-and-intervals-13-answer
 #| echo: true
 #| fig-alt: "Point-and-interval plot of estimated mortality risk differences (-44% to +57%) across replicated Greek pantheon cohort sizes from n = 20 to n = 1,000, comparing L-Standardized (Causal: 0%) against Unadjusted (Confounded: +11%). Increasing sample size shrinks L-standardized 95% Wald intervals tightly around 0% while narrowing unadjusted intervals around +11% entirely above the dashed 0% line."
 tibble(k = c(1, 3, 10, 25, 50)) |>
@@ -678,9 +703,34 @@ tibble(k = c(1, 3, 10, 25, 50)) |>
 
 ###
 
-Larger samples reduce random error without reducing systematic bias: as `n` grows `50`-fold from `20` to `1,000`, standard errors shrink roughly sevenfold ($\sqrt{50} \approx 7.07$) and turn an unadjusted `95%` confidence interval into overconfident precision around the wrong `+11%` estimand. Credible causal estimation demands both valid adjustment for systematic bias and honest uncertainty quantification for finite-sample noise.
+A sample 50 times larger shrinks standard errors about sevenfold, but it does nothing to bias. More data only make a biased estimate look more certain.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: finite-sample-estimation-and-intervals-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the unadjusted and the standardized risk differences, with 95% intervals, as the sample grows from 20 to 1,000. The standardized intervals shrink around 0%, while the unadjusted intervals shrink around +11%, which is confounding bias.
+
+###
+
+Confidence intervals measure random error only. Confounding, selection bias, and measurement error need their own analysis, such as a quantitative bias analysis.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -691,7 +741,7 @@ Compare finite-sample inference on Greek pantheon data
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: finite-sample-estimation-and-intervals-13
+#| label: finite-sample-estimation-and-intervals-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare finite-sample inference on Greek pantheon data In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -710,15 +760,15 @@ random-variability $ git log --oneline -3
 
 ###
 
-Nonparametric standardization succeeded effortlessly when baseline prognosis `l` had only `2` strata populated by both treated and untreated individuals. Observational studies routinely measure many baseline covariates at once, where conditioning on every cross-classified combination runs headlong into finite-sample sparsity.
+Standardization worked here because `l` has only 2 strata, each with treated and untreated people. Real studies measure many confounders at once, and most of their cross-classified strata are sparse.
 
 ## Sparsity and the curse of dimensionality
 
-Conditioning on a single binary covariate eliminated bias and narrowed confidence intervals, tempting analysts to treat cell-by-cell conditioning as an ironclad rule regardless of covariate dimension. Using the `1,566` complete-case smokers in `nhefs_complete` from **causaldata**, this section cross-classifies baseline confounders—`sex`, `race`, `age` deciles, `smokeintensity` categories, `education`, and physical activity—to watch strata run out of treated or untreated smokers and motivate parametric modeling.
+Adjusting for one binary covariate removed bias and narrowed intervals. This section cross-classifies more and more confounders in `nhefs_complete` until most strata lack either quitters or continuing smokers, a problem called the curse of dimensionality.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that selects `qsmk`, `wt82_71`, `sex`, `race`, `age`, `smokeintensity`, and `education` from `nhefs_complete` and prints the resulting tibble. Render.
+Start a new chunk that prints `nhefs_complete`, keeping `qsmk`, `wt82_71`, `sex`, `race`, `age`, `smokeintensity`, and `education`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -726,7 +776,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that selects qsmk, wt82_71, sex, race, age, smokeintensity, and education from nhefs_complete and prints the resulting tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that prints nhefs_complete, keeping qsmk, wt82_71, sex, race, age, smokeintensity, and education. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -743,11 +793,11 @@ nhefs_complete |>
 
 ###
 
-`nhefs_complete` records `1,566` adult cigarette smokers from the National Health and Nutrition Examination Survey Epidemiologic Follow-Up Study with complete `1971`–`1982` weight change `wt82_71` (kilograms) and smoking-cessation status `qsmk` (`1` = quit smoking, `0` = continued smoking). Because participants chose whether to quit smoking on their own, baseline demographics and smoking habits (`sex`, `race`, `age`, `smokeintensity`, and `education`) confound the unadjusted weight-change comparison.
+Each row is one of 1,566 smokers, with `qsmk` for quitting and `wt82_71` for weight change in kilograms from 1971 to 1982. People chose whether to quit, so the other five variables may confound the comparison.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize `nhefs_complete` by `qsmk` (`0` and `1`), reporting `n`, `mean_wt_change`, `sd_wt_change`, `mean_age`, `mean_cigs_day` (mean `smokeintensity`), and `pct_female` (the proportion with `sex == 1`), sorted by `qsmk`. Render.
+Replace the code in that chunk so that, for quitters and continuing smokers, it shows the number of people, the mean and standard deviation of weight change, the mean age and cigarettes per day, and the share female (`sex` is 1 for women). Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -755,7 +805,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize nhefs_complete by qsmk (0 and 1), reporting n, mean_wt_change, sd_wt_change, mean_age, mean_cigs_day (mean smokeintensity), and pct_female (the proportion with sex == 1), sorted by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for quitters and continuing smokers, it shows the number of people, the mean and standard deviation of weight change, the mean age and cigarettes per day, and the share female (sex is 1 for women). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -781,11 +831,11 @@ nhefs_complete |>
 
 ###
 
-Only `403` of the `1,566` smokers (`25.7%`) quit smoking before `1982`, gaining `4.53` kg on average compared with `1.98` kg among the `1,163` continuing smokers (an unadjusted contrast of `+2.54` kg). Quitters were older at baseline (`46.2` vs `42.8` years), smoked fewer cigarettes per day (`18.6` vs `21.2`), and were less often female (`45.4%` vs `53.4%`), creating uneven subgroup counts before we even begin cross-classifying confounders.
+Only 403 of the 1,566 smokers quit, and they gained 4.53 kg against 1.98 kg. Quitters were also older and smoked less, so the groups differ before any adjustment.
 
 ### Exercise 3
 
-Bin the two continuous confounders so all five baseline variables can be cross-tabulated nonparametrically. Replace the code in that chunk to create `age_decile` (cutting `age` at its empirical `0%`, `10%`, ..., `100%` quantiles with the minimum included) and `smoke_cat` (grouping `smokeintensity` into `"1-10"`, `"11-20"`, `"21-30"`, `"31-40"`, and `"41+"` cigarettes per day), and summarize `n`, `quitters`, and `quit_rate` across the five `smoke_cat` levels. Render.
+Replace the code in that chunk so that it cuts `age` into deciles and `smokeintensity` into 1-10, 11-20, 21-30, 31-40, and 41+ cigarettes a day. For each cigarette band, show the number of people, the number of quitters, and the quit rate. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -793,7 +843,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-3
 #| echo: false
 learnr2::question(
-  "Bin the two continuous confounders so all five baseline variables can be cross-tabulated nonparametrically. Replace the code in that chunk to create age_decile (cutting age at its empirical 0%, 10%, ..., 100% quantiles with the minimum included) and smoke_cat (grouping smokeintensity into \"1-10\", \"11-20\", \"21-30\", \"31-40\", and \"41+\" cigarettes per day), and summarize n, quitters, and quit_rate across the five smoke_cat levels. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it cuts age into deciles and smokeintensity into 1-10, 11-20, 21-30, 31-40, and 41+ cigarettes a day. For each cigarette band, show the number of people, the number of quitters, and the quit rate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -824,11 +874,11 @@ nhefs_complete |>
 
 ###
 
-Crossing `2` `sex` levels, `2` `race` levels, `10` `age_decile` bins, `5` `smoke_cat` intervals, and `5` `education` categories defines $2 \times 2 \times 10 \times 5 \times 5 = 1,000$ possible cells for `1,566` participants. Heavy smokers (`"41+"` cigarettes per day) already total only `44` individuals with just `10` quitters (`22.7%` quit rate), guaranteeing empty or single-arm cells once subdivided across `200` demographic profiles.
+Sex, race, 10 age groups, 5 cigarette bands, and 5 education levels make 1,000 possible cells for 1,566 people. The 41+ band alone holds only 44 people, of whom 10 quit.
 
 ### Exercise 4
 
-Check how nonparametric stratification behaves in low dimensions by cross-classifying only `sex` and `race` (`4` strata). Replace the code in that chunk to summarize all `4` `(sex, race)` cells of `nhefs_complete`, reporting `n_cell`, `n_treated` (`qsmk == 1`), `n_untreated` (`qsmk == 0`), `mean_y0` (untreated mean `wt82_71`), `mean_y1` (treated mean `wt82_71`), and `diff_kg = mean_y1 - mean_y0`, sorted by `sex` and `race`. Render.
+Replace the code in that chunk so that, for each combination of `sex` and `race`, it shows the number of quitters and of continuing smokers, the mean weight change of each, and the difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -836,7 +886,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-4
 #| echo: false
 learnr2::question(
-  "Check how nonparametric stratification behaves in low dimensions by cross-classifying only sex and race (4 strata). Replace the code in that chunk to summarize all 4 (sex, race) cells of nhefs_complete, reporting n_cell, n_treated (qsmk == 1), n_untreated (qsmk == 0), mean_y0 (untreated mean wt82_71), mean_y1 (treated mean wt82_71), and diff_kg = mean_y1 - mean_y0, sorted by sex and race. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each combination of sex and race, it shows the number of quitters and of continuing smokers, the mean weight change of each, and the difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -862,11 +912,11 @@ nhefs_complete |>
 
 ###
 
-With `1,566` people distributed across just `4` cells, even the smallest subgroup (`sex == 0, race == 1`, `90` smokers) contains `17` quitters and `73` continuing smokers. Every cell satisfies empirical positivity and supports a direct nonparametric contrast (`+2.17` to `+4.48` kg), yielding a `100%`-cohort standardized estimate of `+2.52` kg.
+With only 4 cells, even the smallest holds 17 quitters and 73 continuing smokers. Every cell has both groups, so positivity holds and each cell gives a direct comparison.
 
 ### Exercise 5
 
-Now cross-classify all five baseline confounders (`sex`, `race`, `age_decile`, `smoke_cat`, and `education`) simultaneously and audit how many occupied cells actually contain both quitters and continuing smokers. Replace the code in that chunk to define `age_decile` and `smoke_cat` as in Exercise 3, group by all five confounders, label each occupied stratum as `"Both arms (n1 >= 1, n0 >= 1)"`, `"Untreated only (n1 == 0)"`, or `"Treated only (n0 == 0)"`, and report `strata_count`, `people_count`, `share_of_strata`, and `share_of_cohort` sorted by descending `people_count`. Render.
+Replace the code in that chunk so that it cross-classifies all five confounders, using the age deciles and cigarette bands. Count the occupied cells that hold both quitters and continuing smokers, only continuing smokers, or only quitters, and the people in each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -874,7 +924,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-5
 #| echo: false
 learnr2::question(
-  "Now cross-classify all five baseline confounders (sex, race, age_decile, smoke_cat, and education) simultaneously and audit how many occupied cells actually contain both quitters and continuing smokers. Replace the code in that chunk to define age_decile and smoke_cat as in Exercise 3, group by all five confounders, label each occupied stratum as \"Both arms (n1 >= 1, n0 >= 1)\", \"Untreated only (n1 == 0)\", or \"Treated only (n0 == 0)\", and report strata_count, people_count, share_of_strata, and share_of_cohort sorted by descending people_count. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it cross-classifies all five confounders, using the age deciles and cigarette bands. Count the occupied cells that hold both quitters and continuing smokers, only continuing smokers, or only quitters, and the people in each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -921,11 +971,11 @@ nhefs_complete |>
 
 ###
 
-Out of `1,000` possible cells, `520` are empty and `303` of the `480` occupied strata (`52.3%` untreated-only plus `10.8%` treated-only = `63.1%`) lack one treatment arm entirely. Random finite-sample zeros break empirical positivity across nearly two-thirds of occupied profiles, stranding `522` smokers (`33.3%` of the cohort) outside nonparametric cell-by-cell standardization.
+Of the 480 occupied cells, 303 lack either quitters or continuing smokers. Those cells hold 522 people, a third of the cohort, whom cell-by-cell standardization must drop.
 
 ### Exercise 6
 
-Track this **curse of dimensionality** step by step across seven cumulative baseline confounder sets, extending our five variables with `exercise` (`3` levels) and `active` (`3` levels) up to `9,000` theoretical strata. Replace the code in that chunk to evaluate `"1: sex"`, `"2: + race"`, `"3: + age_decile"`, `"4: + smoke_cat"`, `"5: + education"`, `"6: + exercise"`, and `"7: + active"`, reporting `possible_strata`, `occupied_strata`, `both_arm_strata`, `single_arm_strata`, `pct_cohort_retained` (share of participants in cells with `n1 >= 1` and `n0 >= 1`), and `pct_var_estimable` (share in cells with `n1 >= 2` and `n0 >= 2`, needed to compute within-arm sample variances). Render.
+Replace the code in that chunk so that it adds the confounders one at a time: `sex`, `race`, age decile, cigarette band, `education`, `exercise`, and `active`. At each step, show the possible and occupied cells, and the share of people in cells with at least one, and at least two, of each group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -933,7 +983,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-6
 #| echo: false
 learnr2::question(
-  "Track this curse of dimensionality step by step across seven cumulative baseline confounder sets, extending our five variables with exercise (3 levels) and active (3 levels) up to 9,000 theoretical strata. Replace the code in that chunk to evaluate \"1: sex\", \"2: + race\", \"3: + age_decile\", \"4: + smoke_cat\", \"5: + education\", \"6: + exercise\", and \"7: + active\", reporting possible_strata, occupied_strata, both_arm_strata, single_arm_strata, pct_cohort_retained (share of participants in cells with n1 >= 1 and n0 >= 1), and pct_var_estimable (share in cells with n1 >= 2 and n0 >= 2, needed to compute within-arm sample variances). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adds the confounders one at a time: sex, race, age decile, cigarette band, education, exercise, and active. At each step, show the possible and occupied cells, and the share of people in cells with at least one, and at least two, of each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -987,11 +1037,11 @@ imap(conf_steps, \(vars, label) {
 
 ###
 
-Cohort retention holds at `100%` for two binary covariates (`4` strata) and `97.0%` after adding `age_decile` (`40` strata), then drops to `66.7%` at five confounders (`1,000` strata) and `25.4%` at seven confounders (`9,000` strata, where `963` of `1,089` occupied cells are single-arm). Requiring at least two observations per arm to estimate within-cell variance cuts usable data even faster, down to `43.2%` at step `5` and `6.45%` at step `7`.
+With two confounders, every person sits in a cell with both groups. With all seven, and 9,000 possible cells, only 25.4% do, which is the curse of dimensionality.
 
 ### Exercise 7
 
-Verify Chapter 10's `100`-covariate thought experiment (`2^100` strata) on a `240`-person randomized trial (`120` treated, `120` untreated). Replace the code in that chunk to set `set.seed(1)`, generate `100` independent fair-coin binary baseline covariates for `240` trial participants, concatenate each participant's `100` indicators into a stratum profile, and report `n_participants`, `unique_strata`, `matched_strata` (cells containing at least one treated and one untreated participant), and `people_in_matched_strata`. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it gives each of 240 trial participants, 120 of them treated, 100 random binary covariates. Count the distinct covariate profiles, and the profiles that hold both a treated and an untreated person. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -999,7 +1049,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-7
 #| echo: false
 learnr2::question(
-  "Verify Chapter 10's 100-covariate thought experiment (2^100 strata) on a 240-person randomized trial (120 treated, 120 untreated). Replace the code in that chunk to set set.seed(1), generate 100 independent fair-coin binary baseline covariates for 240 trial participants, concatenate each participant's 100 indicators into a stratum profile, and report n_participants, unique_strata, matched_strata (cells containing at least one treated and one untreated participant), and people_in_matched_strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it gives each of 240 trial participants, 120 of them treated, 100 random binary covariates. Count the distinct covariate profiles, and the profiles that hold both a treated and an untreated person. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1032,11 +1082,11 @@ tibble(
 
 ###
 
-Across $2^{100} \approx 1.27 \times 10^{30}$ possible profiles, all `240` participants land in `240` isolated singletons (`matched_strata = 0`), and even a lucky two-person cell with one treated and one untreated subject could only produce an empirical risk difference of `-1`, `0`, or `+1` with a vacuous `(-1, 1)` confidence interval. Conditionality is compelling in two strata yet collapses completely as a general principle in high-dimensional covariate spaces.
+All 240 people have a profile of their own, so no stratum holds both groups. With 100 binary covariates there are far more possible profiles than any study could fill.
 
 ### Exercise 8
 
-Compare nonparametric matched-cell standardization against additive parametric linear regression across all seven cumulative NHEFS confounder steps (`"1: sex"` through `"7: + active"`). Replace the code in that chunk to report, at each step, `retained_share` (the matched-cell cohort proportion), `np_est` (the nonparametric weight-change contrast standardized across matched cells), the additive linear regression `qsmk` estimate `ols_est` with `ols_se`, `ols_low`, and `ols_high` fit to all `1,566` smokers, and `n_per_param` (`1,566` divided by the number of fitted regression coefficients). Render.
+Replace the code in that chunk so that, at each of the seven steps, it compares the standardized estimate over cells with both groups and the `qsmk` coefficient from a linear regression on the same confounders. Also show the share of people kept and the number of people per regression coefficient. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1044,7 +1094,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-8
 #| echo: false
 learnr2::question(
-  "Compare nonparametric matched-cell standardization against additive parametric linear regression across all seven cumulative NHEFS confounder steps (\"1: sex\" through \"7: + active\"). Replace the code in that chunk to report, at each step, retained_share (the matched-cell cohort proportion), np_est (the nonparametric weight-change contrast standardized across matched cells), the additive linear regression qsmk estimate ols_est with ols_se, ols_low, and ols_high fit to all 1,566 smokers, and n_per_param (1,566 divided by the number of fitted regression coefficients). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, at each of the seven steps, it compares the standardized estimate over cells with both groups and the qsmk coefficient from a linear regression on the same confounders. Also show the share of people kept and the number of people per regression coefficient. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1108,11 +1158,11 @@ imap(conf_steps, \(vars, label) {
 
 ###
 
-While nonparametric matching loses `74.6%` of the cohort by step `7`, additive linear regression borrows strength across all `1,566` smokers and stabilizes at `+3.23` kg (`ols_se = 0.447`, `95%` CI `[2.35, 4.10]`). Zeroing out higher-order interactions cuts the parameter count from `9,000` cell means to `25` additive coefficients (`n_per_param = 62.6`, well above Chapter 10's rule-of-thumb minimum of `10`), trading finite-sample variance for parametric modeling assumptions.
+Regression uses all 1,566 smokers at every step and settles at 3.23 kg. With all seven confounders it fits 25 coefficients instead of 9,000 cell means, at the price of assuming the model is right.
 
 ### Exercise 9
 
-Quantify the bootstrap precision penalty of high-dimensional nonparametric stratification at step `5` (`sex`, `race`, `age_decile`, `smoke_cat`, and `education`) using **boot**. Replace the code in that chunk to set `set.seed(1)` and run `300` bootstrap replicates on `nhefs_complete` in **boot** comparing `"Nonparametric 5-confounder strata"` against `"Additive linear regression"`, reporting `estimator`, `estimate`, `boot_se`, `perc_low`, `perc_high`, and `mean_boot_retained` (average fraction of resampled rows landing in matched strata). Render.
+Replace the code in that chunk so that, with the first five confounders, it uses **boot**, with `set.seed(1)` and 300 resamples, to compare the cell-by-cell estimate with the regression estimate. Show each estimate, its bootstrap standard error, a 95% percentile interval, and the average share of people kept. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1120,7 +1170,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-9
 #| echo: false
 learnr2::question(
-  "Quantify the bootstrap precision penalty of high-dimensional nonparametric stratification at step 5 (sex, race, age_decile, smoke_cat, and education) using boot. Replace the code in that chunk to set set.seed(1) and run 300 bootstrap replicates on nhefs_complete in boot comparing \"Nonparametric 5-confounder strata\" against \"Additive linear regression\", reporting estimator, estimate, boot_se, perc_low, perc_high, and mean_boot_retained (average fraction of resampled rows landing in matched strata). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with the first five confounders, it uses boot, with set.seed(1) and 300 resamples, to compare the cell-by-cell estimate with the regression estimate. Show each estimate, its bootstrap standard error, a 95% percentile interval, and the average share of people kept. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1172,11 +1222,11 @@ tibble(
 
 ###
 
-Because each resample with replacement omits roughly `36.8%` of distinct observations, nonparametric matching retains only `56.5%` of resampled rows on average (`mean_boot_retained = 0.565`) and inflates `boot_se` to `0.580` kg (`95%` CI `[1.90, 4.27]`), compared with `0.482` kg (`[2.20, 4.13]`) and `100%` retention under additive linear regression. Smoothing across sparse cells via parametric models is what makes adjustment for realistic confounder lists feasible in Part II.
+Cell-by-cell standardization keeps only 56.5% of each resample and has a standard error of 0.580 kg, against 0.482 kg for regression. Models that smooth across sparse cells make adjustment for many confounders possible.
 
 ### Exercise 10
 
-Test Technical Point 10.7's warning that finite-sample random variability also undermines automated *causal discovery* from observational data. Replace the code in that chunk to set `set.seed(1)` and simulate `500` observations with standard normal unmeasured confounder `u`, fair-coin binary `z` (`0` or `1` with probability `0.5`), binary treatment `a` drawn with logistic log-odds `-0.5 + 1.2 * z + 1.8 * u`, and outcome `y` equal to `-0.15 * z + 1.6 * u` plus independent normal noise (mean `0`, SD `1.5`), where the true causal effect of `a` on `y` is `0`, comparing the `z` coefficient from regressing `y` on `z` and `a` against the naive `a` coefficient from regressing `y` on `a` alone. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 500 people: an unmeasured confounder `u` from a standard normal, a fair-coin `z`, a binary treatment `a` with log-odds `-0.5 + 1.2 * z + 1.8 * u`, and `y` equal to `-0.15 * z + 1.6 * u` plus normal noise with standard deviation 1.5. Show the `z` coefficient from regressing `y` on `z` and `a`, and the `a` coefficient from regressing `y` on `a`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1184,7 +1234,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: sparsity-and-the-curse-of-dimensionality-10
 #| echo: false
 learnr2::question(
-  "Test Technical Point 10.7's warning that finite-sample random variability also undermines automated causal discovery from observational data. Replace the code in that chunk to set set.seed(1) and simulate 500 observations with standard normal unmeasured confounder u, fair-coin binary z (0 or 1 with probability 0.5), binary treatment a drawn with logistic log-odds -0.5 + 1.2 * z + 1.8 * u, and outcome y equal to -0.15 * z + 1.6 * u plus independent normal noise (mean 0, SD 1.5), where the true causal effect of a on y is 0, comparing the z coefficient from regressing y on z and a against the naive a coefficient from regressing y on a alone. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 500 people: an unmeasured confounder u from a standard normal, a fair-coin z, a binary treatment a with log-odds -0.5 + 1.2 z + 1.8 u, and y equal to -0.15 z + 1.6 u plus normal noise with standard deviation 1.5. Show the z coefficient from regressing y on z and a, and the a coefficient from regressing y on a. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1215,11 +1265,11 @@ bind_rows(
 
 ###
 
-Empirically `z` and `y` appear completely independent given `a` (`estimate = -0.00811`, `p.value = 0.965`), which under infinite-sample faithfulness would imply `z -> a -> y` with zero unmeasured `a`-`y` confounding and endorse the spurious `+1.60` naive `a` estimate (`95%` CI `[1.24, 1.95]`, nearly nine standard errors above the true `0` effect). Because a finite sample can never distinguish exact conditional independence from near-cancellation, valid causal inference relies on substantive prior knowledge rather than data-driven graph discovery alone.
+Given `a`, `z` looks unrelated to `y`, with a p-value of 0.965, so a causal discovery method would conclude there is no confounding. Yet `a` has no effect on `y`, and the naive estimate of 1.60 is pure confounding.
 
 ### Exercise 11
 
-Return to the seven cumulative NHEFS confounder steps (`"1: sex"` through `"7: + active"`) and build a rough line-and-point chart plotting `pct_cohort_retained` (`n1 >= 1` and `n0 >= 1`) and `pct_var_estimable` (`n1 >= 2` and `n0 >= 2`) across the ordered steps. Render.
+Replace the code in that chunk with a plot of the two shares from the seven-step table, at least one and at least two of each group in a cell, across the steps. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1227,7 +1277,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: sparsity-and-the-curse-of-dimensionality-11
 #| echo: false
 learnr2::question(
-  "Return to the seven cumulative NHEFS confounder steps (\"1: sex\" through \"7: + active\") and build a rough line-and-point chart plotting pct_cohort_retained (n1 >= 1 and n0 >= 1) and pct_var_estimable (n1 >= 2 and n0 >= 2) across the ordered steps. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of the two shares from the seven-step table, at least one and at least two of each group in a cell, across the steps. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1283,11 +1333,11 @@ imap(conf_steps, \(vars, label) {
 
 ###
 
-Both retention curves stay near `1.00` through `sex`, `race`, and `age_decile`, then diverge and drop rapidly once `smoke_cat`, `education`, `exercise`, and `active` fragment the `1,566` smokers across thousands of sparse strata.
+Both lines stay near 1.00 through `sex`, `race`, and age decile, then fall fast as the last four confounders split the cohort into sparse cells.
 
 ### Exercise 12
 
-Polish that NHEFS sparsity curve into a publication-ready figure. Label the x-axis with each added confounder and its cumulative theoretical grid count (`"sex\n(2)"` through `"+ active\n(9,000)"`), rename the two series `"Both Arms Present (>=1 per arm)"` and `"Within-Cell Variance Estimable (>=2 per arm)"`, format the y-axis from `0%` to `100%` as percentages, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the drop to `25%` matched and `6%` variance-estimable coverage, clear axis labels, and a source caption. Render.
+Finish the plot. Label each step with its number of possible cells, give the two lines clear names, and show the y-axis as percentages from 0% to 100%. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1295,7 +1345,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: sparsity-and-the-curse-of-dimensionality-12
 #| echo: false
 learnr2::question(
-  "Polish that NHEFS sparsity curve into a publication-ready figure. Label the x-axis with each added confounder and its cumulative theoretical grid count (\"sex\\n(2)\" through \"+ active\\n(9,000)\"), rename the two series \"Both Arms Present (>=1 per arm)\" and \"Within-Cell Variance Estimable (>=2 per arm)\", format the y-axis from 0% to 100% as percentages, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the drop to 25% matched and 6% variance-estimable coverage, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Label each step with its number of possible cells, give the two lines clear names, and show the y-axis as percentages from 0% to 100%. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1374,13 +1424,38 @@ imap(conf_steps, \(vars, label) {
 
 ###
 
-Nonparametric conditioning hits a wall long before `100` covariates: just seven standard baseline confounders (`9,000` grid cells) strand `74.6%` of the `1,566` NHEFS smokers without an opposite-arm match and `93.5%` without estimable within-stratum variance. Escaping this curse of dimensionality requires statistical models that smooth across sparse cells—the foundation of Part II of *Causal Inference: What If*.
+Seven ordinary confounders leave 74.6% of smokers without a match in the other group. Part II of the book handles this with statistical models that smooth across sparse cells.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: sparsity-and-the-curse-of-dimensionality-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of NHEFS smokers in cells with both quitters and continuing smokers as confounders are added. Both lines stay near 100% for the first few confounders, then drop to 25% with at least one of each group and 6% with at least two.
+
+###
+
+The curse of dimensionality means that the number of cells grows much faster than the data. With 9,000 possible cells and 1,566 people, most cells must be empty or hold a single group.
 
 ## Summary
 
-This tutorial covered Chapter 10: Random Variability from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how finite-sample variability separates statistical estimation from infinite-population identification, compared exact randomization tests against asymptotic Wald and nonparametric bootstrap intervals, and traced how cross-classifying baseline confounders triggers the curse of dimensionality.
+This tutorial covered Chapter 10: Random Variability from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how chance in a finite sample turns identification into estimation, compared randomization tests with Wald and bootstrap intervals, and saw how adjusting for many confounders at once leaves most strata empty.
 
-For deeper statistical treatments of the results developed in this chapter, see Lawrence D. Brown, T. Tony Cai, and Anirban DasGupta's `2001` *Statistical Science* article [*Interval Estimation for a Binomial Proportion*](https://doi.org/10.1214/ss/1009213286), Valentin Amrhein, Sander Greenland, and Blake McShane's `2019` *Nature* commentary [*Scientists Rise Up Against Statistical Significance*](https://doi.org/10.1038/d41586-019-00857-9) on compatibility intervals, and James M. Robins, Richard Scheines, Peter Spirtes, and Larry Wasserman's `2003` *Biometrika* paper [*Uniform Consistency in Causal Inference*](https://doi.org/10.1093/biomet/90.3.491).
+For more, see Brown, Cai, and DasGupta's 2001 article [*Interval Estimation for a Binomial Proportion*](https://doi.org/10.1214/ss/1009213286), Amrhein, Greenland, and McShane's 2019 commentary [*Scientists Rise Up Against Statistical Significance*](https://doi.org/10.1038/d41586-019-00857-9), and Robins, Scheines, Spirtes, and Wasserman's 2003 paper [*Uniform Consistency in Causal Inference*](https://doi.org/10.1093/biomet/90.3.491).
 
 ### Exercise 1
 
@@ -1404,7 +1479,7 @@ Your answer should look like `https://github.com/your-github-username/random-var
 
 ###
 
-Your finished Quarto document pairs Greek pantheon finite-sample interval comparisons (`0%` `L`-standardized causal convergence vs `+11%` unadjusted confounding bias) with the `1,566`-person NHEFS sparsity curve dropping from `100%` to `25.4%` matched coverage across seven baseline confounders.
+Random error shrinks as samples grow, but confounding bias does not. Adjusting for many confounders cell by cell soon runs out of data, which is why Part II of the book turns to models.
 
 ### Exercise 2
 
@@ -1432,7 +1507,7 @@ Your answer should look like `https://your-github-username.github.io/random-vari
 
 ###
 
-The next tutorial, "Why Model?," opens Part II by showing why data alone cannot bridge empty covariate cells without parametric smoothing assumptions and how regression models estimate conditional expectations across sparse data.
+A confidence interval measures only random error. Its width says nothing about confounding, selection bias, or measurement error, which need separate thought.
 
 ## Your Answers
 

@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 4: Effect Modification from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how causal effects vary across population subgroups, why additive and multiplicative scales disagree when baseline risk shifts, how modifier prevalence governs transportability across target populations, and why standardization and matching answer distinct causal questions.
+This tutorial covers Chapter 4: Effect Modification from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how a causal effect can differ across subgroups, why that depends on the scale you measure it on, and why standardization and matching can answer different questions. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Earlier tutorials treated the population average causal effect as a single target quantity. Because susceptibility to treatment varies across individuals, the average effect of an intervention depends directly on which population subgroup we examine.
+Earlier tutorials treated the average causal effect as a single number. Because people respond to treatment differently, the average effect depends on which population we average over.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for tabular standardization, tidying model intervals, and formatting axes. Pairing **causaldata** with **MatchIt** provides `greek_data` and `nhefs_complete` together with nearest-neighbor propensity-score matching.
+**causaldata** supplies the two datasets of this tutorial, `greek_data` and `nhefs_complete`. **MatchIt** builds matched samples, one of the adjustment methods compared in the second section.
 
 ## Scale-dependent effect modification and transportability
 
-A pre-treatment variable $V$ acts as an effect modifier whenever subgroup causal contrasts between treated and untreated states differ across levels of $V$. Using `greek_data` and `nhefs_complete` from **causaldata**, this section separates qualitative from scale-dependent effect-measure modification, contrasts collapsible risk measures against the noncollapsible odds ratio, and reweights subgroup estimates to evaluate transportability across target populations.
+A variable $V$ is an *effect modifier* when the causal effect of treatment differs across its levels. This section measures effect modification on two scales and asks how the average effect changes from one population to another.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that takes `greek_data` from **causaldata**, adds a `sex` column labeling `"Rheia"`, `"Demeter"`, `"Hestia"`, `"Hera"`, `"Artemis"`, `"Leto"`, `"Athena"`, `"Aphrodite"`, `"Persephone"`, and `"Hebe"` as `"Female"` and the other ten deities as `"Male"`, and prints all `20` rows. Render.
+Add a new chunk that takes `greek_data` from **causaldata**, adds a `sex` column marking Rheia, Demeter, Hestia, Hera, Artemis, Leto, Athena, Aphrodite, Persephone, and Hebe as female and the other ten deities as male, and prints all 20 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that takes greek_data from causaldata, adds a sex column labeling \"Rheia\", \"Demeter\", \"Hestia\", \"Hera\", \"Artemis\", \"Leto\", \"Athena\", \"Aphrodite\", \"Persephone\", and \"Hebe\" as \"Female\" and the other ten deities as \"Male\", and prints all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that takes greek_data from causaldata, adds a sex column marking Rheia, Demeter, Hestia, Hera, Artemis, Leto, Athena, Aphrodite, Persephone, and Hebe as female and the other ten deities as male, and prints all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -140,11 +140,11 @@ greek_data |>
 
 ###
 
-Each row records baseline critical illness `l` (`8` noncritical with `l = 0` and `12` critical with `l = 1`), heart transplant `a`, and mortality `y`, split evenly into `10` `"Female"` and `10` `"Male"` deities. Because `sex` precedes transplant assignment `a`, it cannot be affected by treatment and qualifies as a candidate effect modifier.
+Each row is one deity, with baseline critical illness `l`, heart transplant `a`, and death `y`. Because `sex` is fixed before treatment, the transplant cannot change it, so it can serve as a candidate effect modifier.
 
 ### Exercise 2
 
-Investigate whether `sex` modifies the mortality effect of heart transplant `a` in `greek_data` after adjusting for baseline illness `l`. Replace the code in the working chunk to standardize mortality risks `risk_a0` and `risk_a1` over `l` for `"All 20 deities"` and separately within `"Female"` and `"Male"` strata, displaying `group`, `risk_a0`, `risk_a1`, `risk_diff`, and `risk_ratio` rounded to two decimal places. Render.
+Replace the code in that chunk so that it standardizes the risk of death over `l` under each value of `a`, for all 20 deities and separately for females and males. Show the risk difference and risk ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -152,7 +152,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-2
 #| echo: false
 learnr2::question(
-  "Investigate whether sex modifies the mortality effect of heart transplant a in greek_data after adjusting for baseline illness l. Replace the code in the working chunk to standardize mortality risks risk_a0 and risk_a1 over l for \"All 20 deities\" and separately within \"Female\" and \"Male\" strata, displaying group, risk_a0, risk_a1, risk_diff, and risk_ratio rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it standardizes the risk of death over l under each value of a, for all 20 deities and separately for females and males. Show the risk difference and risk ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -189,11 +189,11 @@ bind_rows(
 
 ###
 
-Across `"All 20 deities"`, standardized mortality is `0.5` under both arms (`risk_diff = 0`, `risk_ratio = 1`), yet stratifying by `sex` before standardizing over `l` uncovers harm in `"Female"` deities (`risk_diff = 0.15`, `risk_ratio = 1.5`) and protection in `"Male"` deities (`risk_diff = -0.24`, `risk_ratio = 0.7`). Opposing subgroup signs define *qualitative effect modification*, which guarantees heterogeneity on both additive and multiplicative scales and proves that a zero population effect implies zero subgroup effects only under the sharp null.
+Across all 20 deities the transplant has no effect, but it raises the risk of death in females (risk difference 0.15) and lowers it in males (-0.24). Effects in opposite directions are *qualitative effect modification*, which shows up on every scale.
 
 ### Exercise 3
 
-When treatment moves every subgroup in the same direction, additive and multiplicative scales must disagree whenever untreated baseline risk shifts across strata. Replace the code in the working chunk to build a four-row table for untreated baseline risks `risk_a0` equal to `0.10`, `0.20`, `0.40`, and `0.60`, computing treated risk `a1_rr15` and implied risk difference `rd_at_rr15` under a constant `1.50` risk ratio alongside treated risk `a1_rd15` and implied risk ratio `rr_at_rd15` under a constant `+0.15` risk difference, rounded to two decimal places. Render.
+Replace the code with a table showing, for untreated risks of 0.10, 0.20, 0.40, and 0.60, the risk difference implied by a constant risk ratio of 1.5 and the risk ratio implied by a constant risk difference of 0.15. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -201,7 +201,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-3
 #| echo: false
 learnr2::question(
-  "When treatment moves every subgroup in the same direction, additive and multiplicative scales must disagree whenever untreated baseline risk shifts across strata. Replace the code in the working chunk to build a four-row table for untreated baseline risks risk_a0 equal to 0.10, 0.20, 0.40, and 0.60, computing treated risk a1_rr15 and implied risk difference rd_at_rr15 under a constant 1.50 risk ratio alongside treated risk a1_rd15 and implied risk ratio rr_at_rd15 under a constant +0.15 risk difference, rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table showing, for untreated risks of 0.10, 0.20, 0.40, and 0.60, the risk difference implied by a constant risk ratio of 1.5 and the risk ratio implied by a constant risk difference of 0.15. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -223,11 +223,11 @@ tibble(risk_a0 = c(0.10, 0.20, 0.40, 0.60)) |>
 
 ###
 
-Holding the causal risk ratio fixed at `1.50` forces `rd_at_rr15` to sextuple from `0.05` (`5` extra events per `100` treated) at `risk_a0 = 0.1` to `0.3` (`30` extra events per `100` treated) at `risk_a0 = 0.6`, whereas holding the risk difference fixed at `0.15` drives `rr_at_rd15` down from `2.5` to `1.25`. Because the additive scale directly counts extra or prevented cases per treated person, public health resource allocation relies on risk differences and absolute counterfactual risks rather than isolated ratios.
+With the risk ratio fixed at 1.5, the risk difference grows from 0.05 to 0.3 as the untreated risk rises. Effect modification depends on the scale: a constant effect on one scale is a changing effect on the other.
 
 ### Exercise 4
 
-Check *collapsibility* by contrasting risk differences and risk ratios against the odds ratio in an unconditionally randomized population split `50%`–`50%` between `"Low risk (50%)"` (`risk_a0 = 0.10`, `risk_a1 = 0.25`) and `"High risk (50%)"` (`risk_a0 = 0.50`, `risk_a1 = 0.75`). Replace the code in the working chunk to append a `"Marginal (100%)"` row averaging `risk_a0` and `risk_a1` across both strata and compute `rd`, `rr`, and causal odds ratio `or` rounded to two decimal places. Render.
+Replace the code with a table for a randomized population split evenly into a low-risk stratum (untreated risk 0.10, treated 0.25) and a high-risk stratum (0.50 and 0.75). Add a row for the whole population, and show each row's risk difference, risk ratio, and odds ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -235,7 +235,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-4
 #| echo: false
 learnr2::question(
-  "Check collapsibility by contrasting risk differences and risk ratios against the odds ratio in an unconditionally randomized population split 50%-50% between \"Low risk (50%)\" (risk_a0 = 0.10, risk_a1 = 0.25) and \"High risk (50%)\" (risk_a0 = 0.50, risk_a1 = 0.75). Replace the code in the working chunk to append a \"Marginal (100%)\" row averaging risk_a0 and risk_a1 across both strata and compute rd, rr, and causal odds ratio or rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table for a randomized population split evenly into a low-risk stratum (untreated risk 0.10, treated 0.25) and a high-risk stratum (0.50 and 0.75). Add a row for the whole population, and show each row's risk difference, risk ratio, and odds ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -267,11 +267,11 @@ tibble(
 
 ###
 
-Marginal `rd = 0.2` sits strictly inside `[0.15, 0.25]` and marginal `rr = 1.67` sits inside `[1.5, 2.5]`, confirming that both risk measures are collapsible weighted averages of stratum-specific effects. By Jensen's inequality, the marginal causal odds ratio drops to `2.33` even though both strata share `or = 3` and treatment is completely unconfounded, showing that a shift between conditional and marginal odds ratios never by itself diagnoses confounding.
+The whole-population risk difference and risk ratio fall between the stratum values, but the odds ratio is 3 in both strata and only 2.33 overall. The odds ratio is *noncollapsible*, so a gap between conditional and marginal odds ratios is not evidence of confounding.
 
 ### Exercise 5
 
-Turn to empirical cohort data in `nhefs_complete` from **causaldata**, which tracks `1971`–`1982` smoking cessation `qsmk` and weight change `wt82_71` (in kilograms) among U.S. adults. Replace the code in the working chunk to summarize cohort size `n`, quit share `quit`, female share `female` (`sex == "1"`), older share `age_50p` (`age >= 50`), heavy-smoking share `heavy_smk` (`smokeintensity >= 25` cigarettes per day in `1971`), mean weight change `wt_kg`, and share gaining at least `5` kg `gain_5kg` (`wt82_71 >= 5`), rounding proportions to three decimal places and `wt_kg` to two. Render.
+Replace the code with a one-row summary of `nhefs_complete`: its size, the mean weight change `wt82_71`, and the shares who quit smoking (`qsmk`), are female (`sex` of 1), are 50 or older, smoke 25 or more cigarettes a day, and gained 5 kg or more. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -279,7 +279,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-5
 #| echo: false
 learnr2::question(
-  "Turn to empirical cohort data in nhefs_complete from causaldata, which tracks 1971-1982 smoking cessation qsmk and weight change wt82_71 (in kilograms) among U.S. adults. Replace the code in the working chunk to summarize cohort size n, quit share quit, female share female (sex == \"1\"), older share age_50p (age >= 50), heavy-smoking share heavy_smk (smokeintensity >= 25 cigarettes per day in 1971), mean weight change wt_kg, and share gaining at least 5 kg gain_5kg (wt82_71 >= 5), rounding proportions to three decimal places and wt_kg to two. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a one-row summary of nhefs_complete: its size, the mean weight change wt82_71, and the shares who quit smoking (qsmk), are female (sex of 1), are 50 or older, smoke 25 or more cigarettes a day, and gained 5 kg or more. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -304,11 +304,11 @@ nhefs_complete |>
 
 ###
 
-Among `1,566` complete-case smokers, `25.7%` (`quit = 0.257`) quit smoking by `1982`, gaining `2.64` kg on average overall with `33.9%` (`gain_5kg = 0.339`) gaining `5` kg or more. Baseline candidate modifiers split the cohort into `51.3%` women, `33.5%` adults aged `50` or older, and `28.1%` heavy smokers consuming at least `25` cigarettes daily.
+`nhefs_complete` follows 1,566 U.S. smokers from 1971 to 1982. Sex, age, and smoking intensity were measured at the start, before anyone quit, so each is a candidate effect modifier.
 
 ### Exercise 6
 
-Test scale-dependent effect modification in `nhefs_complete` by comparing the risk of gaining at least `5` kg (`wt82_71 >= 5`) between `"Under 50"` and `"Age 50+"` adults, standardizing over `sex` and `smokeintensity >= 25` within each age stratum. Replace the code in the working chunk to display `age_group`, continuing-smoker risk `risk_0`, quitter risk `risk_1`, `risk_diff` (three decimal places), and `risk_ratio` (two decimal places), ordered with `"Under 50"` first. Render.
+Replace the code to compute, for adults under 50 and those 50 or older, the risk of gaining 5 kg or more with and without quitting, standardized over `sex` and heavy smoking (25 or more cigarettes a day). Show the risk difference and risk ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -316,7 +316,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-6
 #| echo: false
 learnr2::question(
-  "Test scale-dependent effect modification in nhefs_complete by comparing the risk of gaining at least 5 kg (wt82_71 >= 5) between \"Under 50\" and \"Age 50+\" adults, standardizing over sex and smokeintensity >= 25 within each age stratum. Replace the code in the working chunk to display age_group, continuing-smoker risk risk_0, quitter risk risk_1, risk_diff (three decimal places), and risk_ratio (two decimal places), ordered with \"Under 50\" first. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute, for adults under 50 and those 50 or older, the risk of gaining 5 kg or more with and without quitting, standardized over sex and heavy smoking (25 or more cigarettes a day). Show the risk difference and risk ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -348,11 +348,11 @@ nhefs_complete |>
 
 ###
 
-On the additive scale, quitting smoking raises the probability of a `5+` kg weight gain by nearly the same amount in `"Under 50"` (`risk_diff = 0.17`) and `"Age 50+"` (`risk_diff = 0.149`), roughly `15` to `17` extra cases per `100` quitters. On the multiplicative scale, `risk_ratio` jumps from `1.47` to `1.84` in older adults solely because untreated `5+` kg weight gain is less than half as common after age `50` (`risk_0 = 0.176` vs `0.362`).
+The risk difference is about the same in both age groups, but the risk ratio rises from 1.47 to 1.84. The ratio grows only because older adults who keep smoking are less likely to gain 5 kg.
 
 ### Exercise 7
 
-Inspect how continuous `11`-year weight change `wt82_71` differs between quitters and continuing smokers across each baseline modifier taken one at a time (`"Sex"`: `"Female"` vs `"Male"`, `"Age"`: `"Age 50+"` vs `"Under 50"`, and `"Smoking"`: `"25+ cigs/day"` vs `"<25 cigs/day"`). Replace the code in the working chunk to print `modifier`, `subgroup`, `n`, continuing mean `wt_0`, quitter mean `wt_1`, and `effect_kg = wt_1 - wt_0` rounded to two decimal places. Render.
+Replace the code to show, for quitters and continuing smokers, the mean weight change and its difference within each level of sex, age (under 50 or 50+), and smoking intensity (under 25 or 25+ a day), one modifier at a time. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -360,7 +360,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-7
 #| echo: false
 learnr2::question(
-  "Inspect how continuous 11-year weight change wt82_71 differs between quitters and continuing smokers across each baseline modifier taken one at a time (\"Sex\": \"Female\" vs \"Male\", \"Age\": \"Age 50+\" vs \"Under 50\", and \"Smoking\": \"25+ cigs/day\" vs \"<25 cigs/day\"). Replace the code in the working chunk to print modifier, subgroup, n, continuing mean wt_0, quitter mean wt_1, and effect_kg = wt_1 - wt_0 rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show, for quitters and continuing smokers, the mean weight change and its difference within each level of sex, age (under 50 or 50+), and smoking intensity (under 25 or 25+ a day), one modifier at a time. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -387,11 +387,11 @@ bind_rows(
 
 ###
 
-Marginal one-variable splits suggest larger cessation weight gain among `"Male"` (`2.83` kg vs `2.19` kg in `"Female"`), `"Under 50"` (`3.23` kg vs `2.68` kg in `"Age 50+"`), and `"25+ cigs/day"` smokers (`3` kg vs `2.39` kg in `"<25 cigs/day"`). Because men in `1971` smoked heavily far more often than women, sex here acts partly as a *surrogate effect modifier* for physiological nicotine exposure and age structure.
+Taken one at a time, the splits suggest a larger gain from quitting in men (2.83 kg) than in women (2.19 kg). Men smoked heavily more often than women, so sex may be standing in for smoking intensity, which makes it a *surrogate effect modifier*.
 
 ### Exercise 8
 
-Cross-classify `nhefs_complete` simultaneously across all `8` joint strata of `sex_lbl` (`"Female"` vs `"Male"`), `age_lbl` (`"50+"` vs `"<50"`), and `smk_lbl` (`"25+"` vs `"<25"` cigarettes/day). Replace the code in the working chunk to report `n_0`, `n_1`, cohort proportion `share` (three decimal places), `wt_0`, `wt_1`, and `effect_kg` (two decimal places), sorted from largest to smallest `effect_kg`. Render.
+Replace the code to cross all three modifiers into 8 joint strata. For each, show the numbers of continuing smokers and quitters, the stratum's share of the cohort, the two mean weight changes, and their difference, sorted from the largest difference to the smallest. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -399,7 +399,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-8
 #| echo: false
 learnr2::question(
-  "Cross-classify nhefs_complete simultaneously across all 8 joint strata of sex_lbl (\"Female\" vs \"Male\"), age_lbl (\"50+\" vs \"<50\"), and smk_lbl (\"25+\" vs \"<25\" cigarettes/day). Replace the code in the working chunk to report n_0, n_1, cohort proportion share (three decimal places), wt_0, wt_1, and effect_kg (two decimal places), sorted from largest to smallest effect_kg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to cross all three modifiers into 8 joint strata. For each, show the numbers of continuing smokers and quitters, the stratum's share of the cohort, the two mean weight changes, and their difference, sorted from the largest difference to the smallest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -432,11 +432,11 @@ nhefs_complete |>
 
 ###
 
-Joint stratification flips the naive sex ranking: heavy-smoking women sit at the very top of the cohort (`effect_kg = 4.35` kg at age `50+` and `4.25` kg under `50`), whereas light-smoking women sit at the bottom (`2.56` kg under `50` and `2.06` kg at `50+`). Women looked less responsive in the marginal split only because `41.6%` of the cohort (`0.28 + 0.136`) consists of light-smoking women while under `10%` (`0.02 + 0.077`) are heavy-smoking women.
+Crossing the modifiers flips the ranking by sex: heavy-smoking women gain the most from quitting (4.35 kg at 50 or older), and light-smoking women gain the least. Women looked less affected only because most women in the cohort smoke lightly.
 
 ### Exercise 9
 
-Evaluate *transportability* across target populations with contrasting modifier mixes by reweighting those `8` stratum-specific `effect_kg` estimates. Replace the code in the working chunk to compare `transported_ate_kg` (rounded to two decimal places) across three target populations: `"NHEFS Study Cohort"` (empirical stratum shares), `"Older Light-Smoking Clinic"` (independent marginals: `60%` Female, `80%` Age 50+, `10%` 25+ cigs/day), and `"Younger Heavy-Smoking Program"` (`40%` Female, `15%` Age 50+, `75%` 25+ cigs/day). Render.
+Replace the code to reweight the 8 stratum effects to three target populations: the NHEFS cohort itself, a clinic that is 60% female, 80% aged 50 or older, and 10% heavy smokers, and a program that is 40% female, 15% aged 50 or older, and 75% heavy smokers. Treat the three traits as independent. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -444,7 +444,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-9
 #| echo: false
 learnr2::question(
-  "Evaluate transportability across target populations with contrasting modifier mixes by reweighting those 8 stratum-specific effect_kg estimates. Replace the code in the working chunk to compare transported_ate_kg (rounded to two decimal places) across three target populations: \"NHEFS Study Cohort\" (empirical stratum shares), \"Older Light-Smoking Clinic\" (independent marginals: 60% Female, 80% Age 50+, 10% 25+ cigs/day), and \"Younger Heavy-Smoking Program\" (40% Female, 15% Age 50+, 75% 25+ cigs/day). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to reweight the 8 stratum effects to three target populations: the NHEFS cohort itself, a clinic that is 60% female, 80% aged 50 or older, and 10% heavy smokers, and a program that is 40% female, 15% aged 50 or older, and 75% heavy smokers. Treat the three traits as independent. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -486,11 +486,11 @@ nhefs_complete |>
 
 ###
 
-Without altering a single biological stratum effect, shifting modifier prevalence moves the population average causal effect from `2.66` kg in `"Older Light-Smoking Clinic"` through `3.03` kg in `"NHEFS Study Cohort"` up to `3.59` kg in `"Younger Heavy-Smoking Program"`. Even this reweighted reconstruction still rests on untestable domain assumptions that unmeasured outcome risk factors, smoking-cessation versions, and social interference patterns match across settings.
+Without changing any stratum effect, the average effect moves from 2.66 kg in the clinic to 3.59 kg in the program. An average causal effect depends on the population's mix of effect modifiers, so carrying it to a new population, called *transportability*, is never automatic.
 
 ### Exercise 10
 
-Quantify sampling variability across the `8` joint `(sex, age >= 50, smokeintensity >= 25)` strata before plotting them. Replace the code in the working chunk to build a combined `stratum` label (`"Female | 50+ | 25+ cigs"`, etc.) and display quitter count `n_1`, `effect_kg`, two-sample standard error `se`, and `95%` confidence bounds `conf_low` and `conf_high` (`effect_kg +/- 1.96 * se`) rounded to two decimal places and ordered by descending `effect_kg`. Render.
+Replace the code to show, for each of the 8 joint strata, a combined label, the number of quitters, the weight-change difference, its standard error, and a 95% confidence interval, ordered from the largest difference to the smallest. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -498,7 +498,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: scale-dependent-effect-modification-and-transportability-10
 #| echo: false
 learnr2::question(
-  "Quantify sampling variability across the 8 joint (sex, age >= 50, smokeintensity >= 25) strata before plotting them. Replace the code in the working chunk to build a combined stratum label (\"Female | 50+ | 25+ cigs\", etc.) and display quitter count n_1, effect_kg, two-sample standard error se, and 95% confidence bounds conf_low and conf_high (effect_kg +/- 1.96 * se) rounded to two decimal places and ordered by descending effect_kg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show, for each of the 8 joint strata, a combined label, the number of quitters, the weight-change difference, its standard error, and a 95% confidence interval, ordered from the largest difference to the smallest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -530,11 +530,11 @@ nhefs_complete |>
 
 ###
 
-Cross-classifying three binary modifiers illustrates the bias-variance trade-off of fine stratification: `"Female | <50 | <25 cigs"` (`n_1 = 97`) has `se = 0.88` kg (`[0.84, 4.28]`), whereas `"Female | 50+ | 25+ cigs"` (`n_1 = 8`) has `se = 4.7` kg (`[-4.87, 13.6]`). Apparent subgroup differences in small cells blend genuine effect modification with random sampling noise.
+The smallest stratum, heavy-smoking women aged 50 or older, has only 8 quitters and a standard error of 4.7 kg. Differences between small strata mix real effect modification with chance.
 
 ### Exercise 11
 
-Replace the code in the working chunk to draw a rough horizontal point-and-interval chart of `effect_kg` and its `95%` confidence interval across the `8` `stratum` groups ordered by `effect_kg`, adding a dashed vertical reference line at the NHEFS standardized mean of `3.03` kg. Render.
+Replace the code with a rough plot of each stratum's weight-change difference and its 95% confidence interval, with the strata ordered by the difference and a dashed vertical line at the NHEFS average of 3.03 kg. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -542,7 +542,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: scale-dependent-effect-modification-and-transportability-11
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to draw a rough horizontal point-and-interval chart of effect_kg and its 95% confidence interval across the 8 stratum groups ordered by effect_kg, adding a dashed vertical reference line at the NHEFS standardized mean of 3.03 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of each stratum's weight-change difference and its 95% confidence interval, with the strata ordered by the difference and a dashed vertical line at the NHEFS average of 3.03 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -578,11 +578,11 @@ nhefs_complete |>
 
 ###
 
-Ordering the eight strata around the `3.03` kg dashed benchmark shows three of the four highest-gain strata smoking `25+` cigarettes per day, while interval widths visually flag which sparse strata carry the greatest finite-sample uncertainty.
+Three of the four strata with the largest gains are heavy smokers. The widest intervals belong to the strata with the fewest people.
 
 ### Exercise 12
 
-Polish that eight-stratum graphic for publication. Color points and `95%` intervals by `1971` smoking intensity (`"25+ Cigarettes/Day"` vs `"Under 25 Cigarettes/Day"`), add a solid zero line alongside the dashed `3.03` kg NHEFS mean line, format horizontal ticks with a `" kg"` suffix, apply a minimal theme with the legend on top, and include a title, a takeaway subtitle citing the `2.06` to `4.35` kg subgroup range and `2.66` to `3.59` kg transported range, readable axis labels, and a source caption. Render.
+Improve the plot. Color the strata by smoking intensity, add a solid line at zero, show the axis in kg, and put the legend on top. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -590,7 +590,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: scale-dependent-effect-modification-and-transportability-12
 #| echo: false
 learnr2::question(
-  "Polish that eight-stratum graphic for publication. Color points and 95% intervals by 1971 smoking intensity (\"25+ Cigarettes/Day\" vs \"Under 25 Cigarettes/Day\"), add a solid zero line alongside the dashed 3.03 kg NHEFS mean line, format horizontal ticks with a \" kg\" suffix, apply a minimal theme with the legend on top, and include a title, a takeaway subtitle citing the 2.06 to 4.35 kg subgroup range and 2.66 to 3.59 kg transported range, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Color the strata by smoking intensity, add a solid line at zero, show the axis in kg, and put the legend on top. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -638,9 +638,34 @@ nhefs_complete |>
 
 ###
 
-Because every population average causal effect weights stratum-specific effects by that population's modifier prevalence, there is no context-free "effect of treatment"—only the effect in a specified target population.
+Each population's average causal effect weights the stratum effects by that population's mix of modifiers. There is no single effect of quitting smoking, only an effect in a named population.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: scale-dependent-effect-modification-and-transportability-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how much more weight quitters gained than continuing smokers in eight strata of sex, age, and smoking intensity. The gains run from 2.06 kg in older light-smoking women to 4.35 kg in older heavy-smoking women, around an NHEFS average of 3.03 kg.
+
+###
+
+The dashed line at 3.03 kg is the effect in the NHEFS cohort, which is only one possible target population. Reweighted to other populations, the same strata gave averages from 2.66 to 3.59 kg.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -651,7 +676,7 @@ Analyze scale-dependent effect modification and transportability
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: scale-dependent-effect-modification-and-transportability-13
+#| label: scale-dependent-effect-modification-and-transportability-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze scale-dependent effect modification and transportability In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -670,7 +695,7 @@ effect-modification $ git log --oneline -3
 
 ###
 
-Stratification has served so far to detect heterogeneity across modifiers $V$, yet analysts routinely invoke stratification and matching as adjustment methods for confounders $L$—a choice that quietly alters the target population whenever treatment effects vary across $L$.
+Stratification can adjust for confounders as well as reveal effect modifiers. When the confounders also modify the effect, each adjustment method estimates the effect in a different population.
 
 ## Stratification, standardization, and matching
 
@@ -678,7 +703,7 @@ Standardization, inverse probability weighting, stratification, and matching all
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that verifies how stratification, standardization, and matching agree in `greek_data` when confounder `l` does not modify the mortality effect of `a`. Compute mortality risks `risk_0` and `risk_1`, risk difference `rd`, and risk ratio `rr` (three decimal places) for `"Stratified (l = 0)"`, `"Stratified (l = 1)"`, `"Standardized ATE (all 20)"`, and `"Exact matched ATU (7 pairs)"` (weighting `l` by the `7` untreated deities). Render.
+Start a new chunk that computes, for `greek_data`, the risks of death under each value of `a`, their difference, and their ratio: within each level of `l`, standardized to all 20 deities, and standardized to the 7 untreated deities, as exact matching would. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -686,7 +711,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that verifies how stratification, standardization, and matching agree in greek_data when confounder l does not modify the mortality effect of a. Compute mortality risks risk_0 and risk_1, risk difference rd, and risk ratio rr (three decimal places) for \"Stratified (l = 0)\", \"Stratified (l = 1)\", \"Standardized ATE (all 20)\", and \"Exact matched ATU (7 pairs)\" (weighting l by the 7 untreated deities). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that computes, for greek_data, the risks of death under each value of a, their difference, and their ratio: within each level of l, standardized to all 20 deities, and standardized to the 7 untreated deities, as exact matching would. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -728,11 +753,11 @@ bind_rows(
 
 ###
 
-Even though baseline risk rises from `0.25` in `l = 0` to `0.667` in `l = 1`—putting `"Standardized ATE (all 20)"` at `0.5` (`12/20` critical) and `"Exact matched ATU (7 pairs)"` at `0.429` (`3/7` critical)—every row yields `rd = 0` and `rr = 1` because `l` does not modify the effect of `a` on `y`. Only when covariates modify the causal effect do conditional, total-population, and matched estimates part ways.
+Every row has a risk difference of 0 and a risk ratio of 1, because `l` does not modify the effect of `a`. The adjustment methods give different answers only when the variables they adjust for also modify the effect.
 
 ### Exercise 2
 
-Compare the baseline covariate profiles of `"Continuing (qsmk = 0)"`, `"Quitters (qsmk = 1)"`, and `"Total cohort"` in `nhefs_complete` across the four adjustment variables `sex`, `age`, `race`, and `education`. Replace the code in the working chunk to summarize `n`, `female` (`sex == "1"`), mean `age` (one decimal place), `nonwhite` (`race == "1"`), `college` (`education` in `"4"` or `"5"`), and unadjusted mean weight change `wt_kg` (two decimal places). Render.
+Replace the code to compare continuing smokers, quitters, and the whole cohort in `nhefs_complete` on group size, share female, mean age, share nonwhite (`race` of 1), share with some college (`education` of 4 or 5), and mean weight change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -740,7 +765,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-2
 #| echo: false
 learnr2::question(
-  "Compare the baseline covariate profiles of \"Continuing (qsmk = 0)\", \"Quitters (qsmk = 1)\", and \"Total cohort\" in nhefs_complete across the four adjustment variables sex, age, race, and education. Replace the code in the working chunk to summarize n, female (sex == \"1\"), mean age (one decimal place), nonwhite (race == \"1\"), college (education in \"4\" or \"5\"), and unadjusted mean weight change wt_kg (two decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare continuing smokers, quitters, and the whole cohort in nhefs_complete on group size, share female, mean age, share nonwhite (race of 1), share with some college (education of 4 or 5), and mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -770,11 +795,11 @@ bind_rows(
 
 ###
 
-Compared with the `1,163` continuing smokers, the `403` quitters are `3.4` years older (`46.2` vs `42.8`), less often female (`0.454` vs `0.534`), less often nonwhite (`0.089` vs `0.146`), and more often college-educated (`0.226` vs `0.178`). Any adjustment method that reweights toward `"Total cohort"` versus `"Quitters (qsmk = 1)"` therefore averages over meaningfully different demographic profiles.
+Quitters are older than continuing smokers, 46.2 against 42.8 years, less often female, and more often college-educated. A method that targets the quitters averages over a different population than one that targets the whole cohort.
 
 ### Exercise 3
 
-Examine how both quitting propensity and weight-gain differences vary across the five levels of `education` in `nhefs_complete` (`"1: 8th grade or less"`, `"2: HS dropout"`, `"3: HS graduate"`, `"4: College dropout"`, and `"5: College graduate+"`). Replace the code in the working chunk to summarize `n_0`, `n_1`, quit rate `quit` (three decimal places), `wt_0`, `wt_1`, and `wt_diff = wt_1 - wt_0` (two decimal places) ordered by `edu_tier`. Render.
+Replace the code to show, for each of the five levels of `education`, labeled by what it means, the numbers of continuing smokers and quitters, the share who quit, the two mean weight changes, and their difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -782,7 +807,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-3
 #| echo: false
 learnr2::question(
-  "Examine how both quitting propensity and weight-gain differences vary across the five levels of education in nhefs_complete (\"1: 8th grade or less\", \"2: HS dropout\", \"3: HS graduate\", \"4: College dropout\", and \"5: College graduate+\"). Replace the code in the working chunk to summarize n_0, n_1, quit rate quit (three decimal places), wt_0, wt_1, and wt_diff = wt_1 - wt_0 (two decimal places) ordered by edu_tier. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to show, for each of the five levels of education, labeled by what it means, the numbers of continuing smokers and quitters, the share who quit, the two mean weight changes, and their difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -817,11 +842,11 @@ nhefs_complete |>
 
 ###
 
-Weight-gain contrasts vary more than twentyfold across `education` alone—from `0.25` kg in `"1: 8th grade or less"` to `5.34` kg in `"4: College dropout"` and `3.77` kg in `"5: College graduate+"`, where `35.0%` (`quit = 0.35`) quit smoking. Education alone cannot guarantee conditional exchangeability, however, because `"1: 8th grade or less"` smokers are also substantially older than college-educated smokers.
+The weight-gain difference ranges from 0.25 kg among smokers with an 8th-grade education or less to 5.34 kg among college dropouts. Education alone is not enough to adjust for, because the least-educated smokers are also older.
 
 ### Exercise 4
 
-Use stratification to adjust simultaneously for `sex`, four age bands (`"25-34"`, `"35-44"`, `"45-54"`, and `"55+"` via cutpoints `24`, `34`, `44`, `54`, `80`), `race`, and `education`, checking where empirical positivity holds or fails. Replace the code in the working chunk to classify every observed covariate cell into `"Both groups present"`, `"Zero quitters (n_1 = 0)"`, or `"Zero continuing (n_0 = 0)"`, reporting `strata`, `people`, and `share` of `nhefs_complete` (four decimal places). Render.
+Replace the code to cross `sex`, `race`, `education`, and four age bands (25-34, 35-44, 45-54, and 55 and older) into strata. Count the strata and people where both groups appear, where there are no quitters, and where there are no continuing smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -829,7 +854,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-4
 #| echo: false
 learnr2::question(
-  "Use stratification to adjust simultaneously for sex, four age bands (\"25-34\", \"35-44\", \"45-54\", and \"55+\" via cutpoints 24, 34, 44, 54, 80), race, and education, checking where empirical positivity holds or fails. Replace the code in the working chunk to classify every observed covariate cell into \"Both groups present\", \"Zero quitters (n_1 = 0)\", or \"Zero continuing (n_0 = 0)\", reporting strata, people, and share of nhefs_complete (four decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to cross sex, race, education, and four age bands (25-34, 35-44, 45-54, and 55 and older) into strata. Count the strata and people where both groups appear, where there are no quitters, and where there are no continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -865,11 +890,11 @@ nhefs_complete |>
 
 ###
 
-Cross-classifying four confounders fractures the cohort into `73` occupied cells: positivity holds in `57` strata covering `1,502` participants (`share = 0.9591`), while `15` sparse strata (`63` people) contain zero quitters and `1` cell (`1` person) contains zero continuing smokers. Nonparametric stratification forces *restriction* to those `57` positivity-satisfying strata and leaves `57` separate conditional estimates rather than one marginal effect.
+Positivity holds in 57 of the 73 occupied strata, which cover 1,502 people. A stratified analysis must *restrict* itself to those 57 strata, and it produces 57 separate effects rather than one.
 
 ### Exercise 5
 
-Contrast three ways of combining those `57` stratum-specific weight-gain differences: `"Population-share standardization"` (weighting by cell size `n_total`), `"Inverse-variance pooling (n >= 2)"` (weighting the `44` strata having at least `2` people per arm by `1 / (v_1 / n_1 + v_0 / n_0)`), and `"Unweighted stratum average"`. Replace the code in the working chunk to print `combining_rule`, `strata`, `people`, and `effect_kg` rounded to two decimal places. Render.
+Replace the code to combine the weight-change differences of those 57 strata in three ways: weighted by stratum size, weighted by inverse variance (using only strata with at least 2 people in each group), and unweighted. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -877,7 +902,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-5
 #| echo: false
 learnr2::question(
-  "Contrast three ways of combining those 57 stratum-specific weight-gain differences: \"Population-share standardization\" (weighting by cell size n_total), \"Inverse-variance pooling (n >= 2)\" (weighting the 44 strata having at least 2 people per arm by 1 / (v_1 / n_1 + v_0 / n_0)), and \"Unweighted stratum average\". Replace the code in the working chunk to print combining_rule, strata, people, and effect_kg rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to combine the weight-change differences of those 57 strata in three ways: weighted by stratum size, weighted by inverse variance (using only strata with at least 2 people in each group), and unweighted. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -925,11 +950,11 @@ tibble(
 
 ###
 
-`"Population-share standardization"` estimates a well-defined marginal causal effect of `3.11` kg across the `1,502` restricted participants, whereas `"Unweighted stratum average"` jumps to `3.96` kg by giving tiny cells the same weight as large ones. `"Inverse-variance pooling (n >= 2)"` (`3.01` kg) minimizes variance only under a strict homogeneity assumption of zero effect modification, leaving its target population ill-defined whenever true stratum effects differ.
+Weighting by stratum size gives 3.11 kg, a marginal effect in the restricted cohort, while the unweighted average jumps to 3.96 kg. Inverse-variance pooling gives 3.01 kg, but it describes no clear population unless the stratum effects are all equal.
 
 ### Exercise 6
 
-Use standardization across those `57` positivity-satisfying strata to compute three distinct marginal causal estimands: `"Total restricted (ATE)"` (weighted by `n_total`), `"Smoking quitters (ATT)"` (weighted by `n_1`), and `"Continuing smokers (ATU)"` (weighted by `n_0`). Replace the code in the working chunk to display `target_group`, `n`, standardized untreated mean `wt_0`, standardized treated mean `wt_1`, and `effect_kg` rounded to two decimal places. Render.
+Replace the code to standardize the 57 stratum effects to three populations: everyone in those strata (the ATE), the quitters (the ATT), and the continuing smokers (the ATU). Show each population's size, its mean weight change with and without quitting, and the effect. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -937,7 +962,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-6
 #| echo: false
 learnr2::question(
-  "Use standardization across those 57 positivity-satisfying strata to compute three distinct marginal causal estimands: \"Total restricted (ATE)\" (weighted by n_total), \"Smoking quitters (ATT)\" (weighted by n_1), and \"Continuing smokers (ATU)\" (weighted by n_0). Replace the code in the working chunk to display target_group, n, standardized untreated mean wt_0, standardized treated mean wt_1, and effect_kg rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to standardize the 57 stratum effects to three populations: everyone in those strata (the ATE), the quitters (the ATT), and the continuing smokers (the ATU). Show each population's size, its mean weight change with and without quitting, and the effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -988,11 +1013,11 @@ tibble(
 
 ###
 
-Because quitters (`n = 402` in positivity cells) are concentrated in college-educated and male strata with steeper cessation weight gain, `"Smoking quitters (ATT)"` reaches `3.27` kg (`4.51 - 1.24`), exceeding `"Total restricted (ATE)"` (`3.11` kg) and `"Continuing smokers (ATU)"` (`3.05` kg). Notice that `wt_1 = 4.51` kg in the ATT row equals the observed mean among those `402` quitters by consistency, so ATT identification requires only partial exchangeability $Y^{a=0} \perp\!\!\!\perp A \mid L$.
+The effect in the quitters, 3.27 kg, is larger than in everyone, 3.11 kg, because quitters are concentrated in strata where quitting adds more weight. The ATT needs exchangeability only for the outcome under no treatment, since the quitters' outcome under quitting is observed.
 
 ### Exercise 7
 
-Verify that inverse probability weighting over those exact `57` discrete strata reproduces all three standardization estimands when each participant receives $\Pr[A = a' \mid L] / f(A \mid L)$: ATE weights (`1 / p_quit` for quitters, `1 / (1 - p_quit)` for continuing smokers), ATT weights (`1` for quitters, odds `p_quit / (1 - p_quit)` for continuing smokers), and ATU weights (`(1 - p_quit) / p_quit` for quitters, `1` for continuing smokers). Replace the code in the working chunk to print `ipw_estimand`, `min_w`, `max_w`, `wt_0`, `wt_1`, and `effect_kg` rounded to two decimal places. Render.
+Replace the code to compute the same three effects by IP weighting within the 57 strata, with weights that make the pseudo-population look like everyone, the quitters, or the continuing smokers. Show each set's smallest and largest weight, the two weighted means, and the effect. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1000,7 +1025,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-7
 #| echo: false
 learnr2::question(
-  "Verify that inverse probability weighting over those exact 57 discrete strata reproduces all three standardization estimands when each participant receives Pr[A = a' | L] / f(A | L): ATE weights (1 / p_quit for quitters, 1 / (1 - p_quit) for continuing smokers), ATT weights (1 for quitters, odds p_quit / (1 - p_quit) for continuing smokers), and ATU weights ((1 - p_quit) / p_quit for quitters, 1 for continuing smokers). Replace the code in the working chunk to print ipw_estimand, min_w, max_w, wt_0, wt_1, and effect_kg rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute the same three effects by IP weighting within the 57 strata, with weights that make the pseudo-population look like everyone, the quitters, or the continuing smokers. Show each set's smallest and largest weight, the two weighted means, and the effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1049,11 +1074,11 @@ tibble(
 
 ###
 
-Nonparametric IP weighting recovers `3.11` kg for ATE (`w` in `[1.08, 14]`), `3.27` kg for ATT (`w` in `[0.08, 3]`), and `3.05` kg for ATU (`w` in `[0.33, 13]`), matching cell standardization identically on every counterfactual mean. Changing the numerator of the IP weight simply switches which target population's modifier distribution defines the pseudo-population.
+IP weighting gives 3.11, 3.27, and 3.05 kg, the same as standardization. Changing the numerator of the weight changes which population the pseudo-population resembles.
 
 ### Exercise 8
 
-Now adjust via 1-to-1 nearest-neighbor propensity-score matching without replacement in **MatchIt**, matching `qsmk` on `sex + age + race + education` in `nhefs_complete` without coarsening `age` into decade bins. Replace the code in the working chunk to extract the matched dataset and compare `n`, `female`, `age` (one decimal place), `nonwhite`, and `college` (three decimal places) across `"Unmatched continuing"`, `"Matched continuing"`, and `"Matched quitters"`. Render.
+Replace the code to match each quitter with one continuing smoker on a propensity score from `sex`, `age`, `race`, and `education`, using **MatchIt**. Compare unmatched continuing smokers, matched continuing smokers, and matched quitters on the covariate summaries from Exercise 2. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1061,7 +1086,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-8
 #| echo: false
 learnr2::question(
-  "Now adjust via 1-to-1 nearest-neighbor propensity-score matching without replacement in MatchIt, matching qsmk on sex + age + race + education in nhefs_complete without coarsening age into decade bins. Replace the code in the working chunk to extract the matched dataset and compare n, female, age (one decimal place), nonwhite, and college (three decimal places) across \"Unmatched continuing\", \"Matched continuing\", and \"Matched quitters\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to match each quitter with one continuing smoker on a propensity score from sex, age, race, and education, using MatchIt. Compare unmatched continuing smokers, matched continuing smokers, and matched quitters on the covariate summaries from Exercise 2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1097,11 +1122,11 @@ bind_rows(
 
 ###
 
-As Elizabeth Stuart (`2010`) explains in her *Statistical Science* review of matching methods, pairing each of the `403` quitters with one continuing smoker discards `760` unmatched controls and aligns `"Matched continuing"` closely with `"Matched quitters"`: `female` matches exactly (`0.454`), mean `age` shifts from `42.8` to `45.8` (vs `46.2`), `nonwhite` drops from `0.146` to `0.069` (vs `0.089`), and `college` rises from `0.178` to `0.223` (vs `0.226`). Because the `806`-person matched sample adopts the treated group's covariate distribution, matching estimates the **ATT** rather than the total-population ATE.
+Matching keeps all 403 quitters and discards 760 continuing smokers, so the matched sample has the quitters' covariate mix. A matched estimate is therefore the effect in the treated, the ATT, not in the whole cohort.
 
 ### Exercise 9
 
-Compare the unadjusted `qsmk` difference across all `1,566` cohort members against the `qsmk` difference in the `806`-person 1-to-1 matched dataset from **MatchIt** using **broom**. Replace the code in the working chunk to fit `wt82_71 ~ qsmk` on `"Unmatched cohort (n = 1,566)"` and `"1:1 Matched pairs (n = 806, ATT)"`, displaying `sample`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to two decimal places. Render.
+Replace the code to regress `wt82_71` on `qsmk`, first in the whole cohort and then in the matched sample, and use **broom** to show each estimate with its standard error and confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1109,7 +1134,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratification-standardization-and-matching-9
 #| echo: false
 learnr2::question(
-  "Compare the unadjusted qsmk difference across all 1,566 cohort members against the qsmk difference in the 806-person 1-to-1 matched dataset from MatchIt using broom. Replace the code in the working chunk to fit wt82_71 ~ qsmk on \"Unmatched cohort (n = 1,566)\" and \"1:1 Matched pairs (n = 806, ATT)\", displaying sample, estimate, std.error, conf.low, and conf.high rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to regress wt82_71 on qsmk, first in the whole cohort and then in the matched sample, and use broom to show each estimate with its standard error and confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1136,19 +1161,44 @@ bind_rows(
 
 ###
 
-Matching lifts the estimated cessation weight gain from `2.54` kg (`[1.66, 3.43]`) to `3.32` kg (`[2.2, 4.44]`) while widening `std.error` from `0.45` to `0.57` kg because `760` continuing smokers were excluded. Unmatched continuing smokers were `3.4` years younger and gained `1.98` kg naturally, whereas older matched continuing smokers gained only `1.21` kg (`4.53 - 3.32`), removing downward age confounding while targeting the `403` quitters (`ATT = 3.32` kg, right beside standardized `ATT = 3.27` kg).
+Matching raises the estimate from 2.54 kg to 3.32 kg, close to the standardized ATT of 3.27 kg. The standard error grows because many continuing smokers are no longer used.
 
 ### Exercise 10
 
-Assemble a ten-row comparison table placing all five education-stratum conditional effects (standardized over `sex`, `age_band`, and `race` within each `education` tier) alongside `"Unadjusted (all 1,566)"`, `"Standardized ATU (continuing)"`, `"Standardized ATE (total)"`, `"Standardized ATT (quitters)"`, and `"Matched ATT (403 pairs)"` with standard errors and `95%` confidence intervals (`estimate +/- 1.96 * se`). Replace the code in the working chunk to print `label`, `estimate`, `se`, `conf_low`, and `conf_high` rounded to two decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, which population does a matched estimate describe?
 
 ```{r}
 #| label: stratification-standardization-and-matching-10
 #| echo: false
 learnr2::question(
-  "Assemble a ten-row comparison table placing all five education-stratum conditional effects (standardized over sex, age_band, and race within each education tier) alongside \"Unadjusted (all 1,566)\", \"Standardized ATU (continuing)\", \"Standardized ATE (total)\", \"Standardized ATT (quitters)\", and \"Matched ATT (403 pairs)\" with standard errors and 95% confidence intervals (estimate +/- 1.96 * se). Replace the code in the working chunk to print label, estimate, se, conf_low, and conf_high rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, which population does a matched estimate describe?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Matching pairs each quitter with a similar continuing smoker, so the matched sample has the quitters' covariate mix. The matched estimate, 3.32 kg, is the effect in the quitters, the ATT.
+
+###
+
+Matching balances the covariates closely but not exactly: matched continuing smokers average 45.8 years of age, against 46.2 for the quitters.
+
+### Exercise 11
+
+Replace the code with a ten-row table of estimates, standard errors, and 95% confidence intervals: the five `education` strata, each standardized over `sex`, age band, and `race`, then the unadjusted difference, the standardized ATU, ATE, and ATT, and the matched ATT. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratification-standardization-and-matching-11
+#| echo: false
+learnr2::question(
+  "Replace the code with a ten-row table of estimates, standard errors, and 95% confidence intervals: the five education strata, each standardized over sex, age band, and race, then the unadjusted difference, the standardized ATU, ATE, and ATT, and the matched ATT. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1157,7 +1207,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stratification-standardization-and-matching-10-answer
+#| label: stratification-standardization-and-matching-11-answer
 #| echo: true
 var_0_pool <- var(nhefs_complete$wt82_71[nhefs_complete$qsmk == 0])
 var_1_pool <- var(nhefs_complete$wt82_71[nhefs_complete$qsmk == 1])
@@ -1228,19 +1278,19 @@ bind_rows(
 
 ###
 
-After adjusting for age, sex, and race within each education tier, conditional effects still span `1.63` kg (`"Stratum: 8th grade or less"`) to `5.85` kg (`"Stratum: College dropout"`). All four adjusted marginal estimates (`3.05`, `3.11`, `3.27`, and `3.32` kg) sit inside that conditional span, and investigators comparing standardization (`3.11` kg) with matching (`3.32` kg) are simply answering causal questions about two different target populations.
+Within education levels, effects range from 1.63 kg to 5.85 kg, and all four adjusted marginal estimates fall inside that range. Standardization and matching disagree because they answer questions about different populations, everyone and the quitters.
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in the working chunk to draw a rough horizontal point-and-interval chart of all `10` rows from Exercise 10 in table order from top to bottom, coloring by estimand category (`"Conditional Stratum"`, `"Unadjusted"`, `"Population / Untreated"`, and `"Treated Target (ATT)"`) and adding a dashed vertical reference line at the `3.11` kg standardized ATE. Render.
+Replace the code with a rough plot of the ten estimates and their confidence intervals, in table order from top to bottom, colored by the kind of estimate, with a dashed vertical line at the standardized ATE of 3.11 kg. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: stratification-standardization-and-matching-11
+#| label: stratification-standardization-and-matching-12
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to draw a rough horizontal point-and-interval chart of all 10 rows from Exercise 10 in table order from top to bottom, coloring by estimand category (\"Conditional Stratum\", \"Unadjusted\", \"Population / Untreated\", and \"Treated Target (ATT)\") and adding a dashed vertical reference line at the 3.11 kg standardized ATE. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the ten estimates and their confidence intervals, in table order from top to bottom, colored by the kind of estimate, with a dashed vertical line at the standardized ATE of 3.11 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1251,7 +1301,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stratification-standardization-and-matching-11-answer
+#| label: stratification-standardization-and-matching-12-answer
 #| echo: true
 #| fig-alt: "Horizontal point-and-interval chart comparing five education-stratum conditional weight-gain estimates (1.63 to 5.85 kg) at the top against the unadjusted contrast (2.54 kg), standardized ATU (3.05 kg), standardized ATE (3.11 kg, dashed vertical line), standardized ATT (3.27 kg), and nearest-neighbor matched ATT (3.32 kg) at the bottom, colored by estimand category."
 var_0_pool <- var(nhefs_complete$wt82_71[nhefs_complete$qsmk == 0])
@@ -1328,19 +1378,19 @@ bind_rows(
 
 ###
 
-Stacking conditional education strata above the marginal estimates makes both lessons immediate: single strata disperse widely with broad confidence bars, while the two ATT estimators (`3.27` and `3.32` kg) sit just right of the `3.11` kg dashed ATE line and well right of the confounded `2.54` kg unadjusted difference.
+The education strata spread widely, with wide intervals, while the two ATT estimates sit just right of the dashed line. The unadjusted difference, 2.54 kg, sits well to the left, pulled down by confounding.
 
-### Exercise 12
+### Exercise 13
 
-Polish that conditional-versus-marginal estimand comparison into a publication-ready graphic. Add a solid zero reference line alongside the dashed `3.11` kg ATE line, format horizontal tick labels with a `" kg"` suffix, apply a minimal theme with the legend on top and no legend title, and add a declarative title, a takeaway subtitle citing the `1.63` to `5.85` kg stratum span alongside matched ATT (`3.32` kg), standardized ATT (`3.27` kg), and standardized ATE (`3.11` kg), clear axis labels, and a source caption. Render.
+Improve the plot. Add a solid line at zero, show the axis in kg, and put the legend on top with no title. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: stratification-standardization-and-matching-12
+#| label: stratification-standardization-and-matching-13
 #| echo: false
 learnr2::question(
-  "Polish that conditional-versus-marginal estimand comparison into a publication-ready graphic. Add a solid zero reference line alongside the dashed 3.11 kg ATE line, format horizontal tick labels with a \" kg\" suffix, apply a minimal theme with the legend on top and no legend title, and add a declarative title, a takeaway subtitle citing the 1.63 to 5.85 kg stratum span alongside matched ATT (3.32 kg), standardized ATT (3.27 kg), and standardized ATE (3.11 kg), clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add a solid line at zero, show the axis in kg, and put the legend on top with no title. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1351,7 +1401,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: stratification-standardization-and-matching-12-answer
+#| label: stratification-standardization-and-matching-13-answer
 #| echo: true
 #| fig-alt: "Horizontal point-and-interval chart of estimated 11-year weight gain (in kg) from quitting smoking in NHEFS across five education strata and five summary estimands, with a solid zero line and a dashed line at the 3.11 kg standardized ATE. Education-stratum estimates span 1.63 to 5.85 kg, and higher quitting among college-educated smokers lifts standardized ATT (3.27 kg) and nearest-neighbor matched ATT (3.32 kg) above standardized ATE (3.11 kg) and ATU (3.05 kg)."
 var_0_pool <- var(nhefs_complete$wt82_71[nhefs_complete$qsmk == 0])
@@ -1440,13 +1490,38 @@ bind_rows(
 
 ###
 
-Well-defined interventions and a well-characterized target population stand side by side as prerequisites for observational causal inference: naming whether an estimate targets the total population, the treated, the untreated, or a restricted subgroup resolves apparent conflicts across adjustment methods before any debate begins.
+Before comparing estimates from different methods, name the population each one targets: everyone, the treated, the untreated, or a restricted group. Many apparent conflicts between methods disappear once the target is named.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: stratification-standardization-and-matching-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows estimates of the weight gained from quitting smoking: five education strata, from 1.63 to 5.85 kg, and five summary estimates. The two ATT estimates, 3.27 and 3.32 kg, sit just above the standardized ATE of 3.11 kg.
+
+###
+
+Every estimate on the plot is adjusted except one, the unadjusted difference of 2.54 kg. The adjusted marginal estimates differ from each other only because they describe different populations.
 
 ## Summary
 
-This tutorial covered Chapter 4: Effect Modification from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how causal effects vary across population subgroups, why additive and multiplicative scales disagree when baseline risk shifts, how modifier prevalence governs transportability across target populations, and why standardization and matching answer distinct causal questions.
+This tutorial covered Chapter 4: Effect Modification from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned that a causal effect can differ across subgroups, that whether it differs depends on the scale, and that standardization and matching can estimate effects in different populations.
 
-For deeper methodological perspectives on transporting causal estimates and designing matched observational studies, see Miguel A. Hernán and Tyler J. VanderWeele's `2011` *Epidemiology* article [*Compound Treatments and Transportability of Causal Inference*](https://doi.org/10.1097/EDE.0b013e3182109296), Elizabeth A. Stuart's `2010` *Statistical Science* review [*Matching Methods for Causal Inference: A Review and a Look Forward*](https://doi.org/10.1214/09-STS313), and the **MatchIt** vignette [*Estimating Effects After Matching*](https://kosukeimai.github.io/MatchIt/articles/estimating-effects.html).
+For more, see Hernán and VanderWeele's [*Compound Treatments and Transportability of Causal Inference*](https://doi.org/10.1097/EDE.0b013e3182109296), Stuart's [*Matching Methods for Causal Inference: A Review and a Look Forward*](https://doi.org/10.1214/09-STS313), and the **MatchIt** vignette [*Estimating Effects After Matching*](https://kosukeimai.github.io/MatchIt/articles/estimating-effects.html).
 
 ### Exercise 1
 
@@ -1470,7 +1545,7 @@ Your answer should look like `https://github.com/your-github-username/effect-mod
 
 ###
 
-Your completed Quarto report pairs eight-stratum effect-modification and transportability analyses (`2.66` to `3.59` kg across target populations) with conditional stratification (`1.63` to `5.85` kg across education tiers), total-population standardization (`3.11` kg), and nearest-neighbor matched ATT estimation (`3.32` kg) on the NHEFS cohort.
+Your report shows that one dataset supports several average effects of quitting smoking on weight, from 3.05 kg in continuing smokers to 3.32 kg in matched quitters. Each is correct for its own population.
 
 ### Exercise 2
 
@@ -1498,7 +1573,7 @@ Your answer should look like `https://your-github-username.github.io/effect-modi
 
 ###
 
-The next tutorial, "Interaction," distinguishes heterogeneity of a single treatment across baseline strata $V$ from joint causal interventions on two treatments $(A, E)$ and introduces counterfactual response types under sufficient-component causes.
+Effect modification concerns one treatment whose effect varies across levels of a variable that is not intervened on. Interaction, by contrast, concerns the joint effect of two treatments.
 
 ## Your Answers
 

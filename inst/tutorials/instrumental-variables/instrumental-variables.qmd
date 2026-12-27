@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 16: Instrumental Variable Estimation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how instrumental variable estimation targets causal effects when unmeasured confounders distort treatment-outcome comparisons, how to compute Wald ratios and two-stage least squares estimates on the NHEFS cohort using state cigarette prices, and why homogeneity, monotonicity, and weak first-stage adherence determine what an instrument actually identifies.
+This tutorial covers Chapter 16: Instrumental Variable Estimation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will estimate a causal effect with an instrument, a variable that shifts treatment but affects the outcome only through it, and see why a weak instrument gives unreliable answers. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Inverse probability weighting, standardization, g-estimation, outcome regression, and propensity score adjustment all require measuring enough covariates to block every backdoor path $A \leftarrow U \rightarrow Y$ between treatment $A$ and outcome $Y$. Instrumental variable estimation replaces treatment-outcome exchangeability with an external encouragement or access variable $Z$ that shifts $A$, affects $Y$ exclusively through $A$, and shares no unmeasured causes with $Y$.
+Every method in earlier chapters needed enough measured covariates to block all confounding. Instrumental variable estimation drops that need, and relies instead on an instrument that shifts treatment, affects the outcome only through treatment, and shares no causes with the outcome.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping simulations, tidying model tables, and formatting axes. Pairing **causaldata** with **AER** provides the `1971`–`1982` National Health and Nutrition Examination Survey Epidemiologic Follow-up Study (`nhefs_complete`) together with two-stage least squares instrumental-variable fitting and weak-instrument diagnostics.
+**causaldata** holds `nhefs_complete`, the NHEFS cohort of smokers followed from 1971 to 1982. **AER** fits two-stage least squares, the standard instrumental variable estimator.
 
 ## Estimating the Wald ratio and two-stage least squares with cigarette prices
 
-In a double-blind placebo-controlled trial with imperfect adherence, randomized assignment $Z$ naturally satisfies the three core instrumental conditions: relevance ($Z$ shifts treatment received $A$), the exclusion restriction ($Z$ has no direct pathway to $Y$ outside $A$), and instrument-outcome exchangeability ($Z$ shares no causes with $Y$). In observational cohorts like `nhefs_complete`, analysts propose candidate instruments such as state cigarette pack prices (`price82`) and must test relevance empirically while evaluating how severely a weak first stage inflates uncertainty.
+In a randomized trial, the assigned treatment is a natural instrument. This section asks whether the 1982 state cigarette price, `price82`, can serve as an instrument for the effect of quitting smoking on weight in `nhefs_complete`.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that summarizes `nhefs_complete` from **causaldata** in one row reporting total row count (`n_total`), missing count on `price82` (`n_missing_price`), non-missing count on `price82` (`n_observed_price`), and the minimum, median, mean, and maximum of observed `price82` (`1982` state average cigarette pack price in dollars). Render.
+Add a new chunk that summarizes `price82` in `nhefs_complete`: the number of rows, how many have no price, and the range and center of the observed prices. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that summarizes nhefs_complete from causaldata in one row reporting total row count (n_total), missing count on price82 (n_missing_price), non-missing count on price82 (n_observed_price), and the minimum, median, mean, and maximum of observed price82 (1982 state average cigarette pack price in dollars). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that summarizes price82 in nhefs_complete: the number of rows, how many have no price, and the range and center of the observed prices. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -142,11 +142,11 @@ nhefs_complete |>
 
 ###
 
-Out of `1,566` complete-outcome NHEFS smokers, `90` lack state price linkages, leaving `1,476` participants whose `1982` state pack prices range from `\$1.45` to `\$2.10` around a mean of `\$1.81`. Observational studies commonly draw candidate instruments from three domains: genetic variants in Mendelian randomization, provider prescribing preferences, and treatment cost or geographic access measures like `price82`.
+90 of the 1,566 smokers have no state price, leaving 1,476 to analyze. Prices, like genes and doctors' preferences, are a common source of candidate instruments in observational studies.
 
 ### Exercise 2
 
-Replace the code in that chunk to drop rows with missing `price82`, create a binary indicator `high_price` equal to `1` when `price82 >= 1.50` and `0` otherwise, and summarize sample size (`n`), smoking cessation proportion (`quit_rate`, the mean of `qsmk`), and the mean and standard deviation of `1971`–`1982` weight change (`wt82_71`, in kg) within each `high_price` group, sorted by `high_price`. Render.
+Change the code to drop rows with no `price82` and compare smokers in states where a pack cost at least \$1.50, marked by `high_price`, with the rest: group size, share who quit (`qsmk`), and mean and spread of weight change (`wt82_71`). Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -154,7 +154,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to drop rows with missing price82, create a binary indicator high_price equal to 1 when price82 >= 1.50 and 0 otherwise, and summarize sample size (n), smoking cessation proportion (quit_rate, the mean of qsmk), and the mean and standard deviation of 1971-1982 weight change (wt82_71, in kg) within each high_price group, sorted by high_price. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to drop rows with no price82 and compare smokers in states where a pack cost at least $1.50, marked by high_price, with the rest: group size, share who quit (qsmk), and mean and spread of weight change (wt82_71). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -180,11 +180,11 @@ nhefs_complete |>
 
 ###
 
-Relevance is the sole empirically testable core requirement: smokers facing pack prices of at least `\$1.50` quit at `25.8%` compared with `19.5%` in cheaper states, a modest `6.3` percentage point shift. Only `41` participants live in states below `\$1.50` versus `1,435` at or above `\$1.50`, making `high_price` both substantively weak and severely imbalanced.
+Smokers facing prices of at least \$1.50 quit at 25.8%, against 19.5% in cheaper states. That gap shows the instrument is relevant, the only one of its three conditions that the data can check.
 
 ### Exercise 3
 
-Replace the code in that chunk to evaluate observed baseline balance across `high_price` (`0` vs `1`) among the `1,476` participants by summarizing group count (`n`), proportion female (`sex == 1`), proportion nonwhite (`race == 1`), mean baseline age (`age`), mean `1971` weight (`wt71`), and mean `1971` daily cigarettes (`smokeintensity`), sorted by `high_price`. Render.
+Change the code to compare the two `high_price` groups on baseline traits: group size, share female, share nonwhite, mean age, mean 1971 weight, and mean cigarettes per day. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -192,7 +192,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to evaluate observed baseline balance across high_price (0 vs 1) among the 1,476 participants by summarizing group count (n), proportion female (sex == 1), proportion nonwhite (race == 1), mean baseline age (age), mean 1971 weight (wt71), and mean 1971 daily cigarettes (smokeintensity), sorted by high_price. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare the two high_price groups on baseline traits: group size, share female, share nonwhite, mean age, mean 1971 weight, and mean cigarettes per day. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -220,11 +220,11 @@ nhefs_complete |>
 
 ###
 
-Mean baseline age (`43.4` vs `43.5` years) and baseline weight (`71.0` vs `70.9` kg) look balanced across `high_price`, whereas racial composition (`26.8%` vs `13.0%` nonwhite) and sex (`61.0%` vs `51.4%` female) differ noticeably across state price regimes, warning that unmeasured state factors could violate Condition (iii). Analysts also cannot verify Condition (ii) (exclusion) by checking whether $Z$ predicts $Y$ within strata of $A$, because treatment $A$ is a collider on the path $Z \rightarrow A \leftarrow U \rightarrow Y$ and conditioning on $A$ induces spurious $Z\text{–}Y$ association even for a valid instrument.
+Age and weight look balanced, but 26.8% of the low-price group is nonwhite, against 13.0% of the high-price group. Differences like this warn that state factors may also affect weight, which would break the condition that the instrument shares no causes with the outcome.
 
 ### Exercise 4
 
-Replace the code in that chunk to compute the classical Wald instrumental-variable estimate on the `1,476` participants in two equivalent ways in one summary row: the reduced-form weight-change difference (`itt_wt_diff`), the first-stage cessation difference (`first_stage_diff`), the inverse-adherence multiplier (`1 / first_stage_diff`), the ratio of those two differences (`wald_ratio`), and the sample covariance ratio $\text{Cov}(Y, Z) / \text{Cov}(A, Z)$ (`cov_ratio`). Render.
+Change the code to compute the Wald estimate: the difference in mean weight change between the `high_price` groups, divided by the difference in their quit rates. Show both differences and the ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -232,7 +232,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compute the classical Wald instrumental-variable estimate on the 1,476 participants in two equivalent ways in one summary row: the reduced-form weight-change difference (itt_wt_diff), the first-stage cessation difference (first_stage_diff), the inverse-adherence multiplier (1 / first_stage_diff), the ratio of those two differences (wald_ratio), and the sample covariance ratio Cov(Y, Z) / Cov(A, Z) (cov_ratio). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute the Wald estimate: the difference in mean weight change between the high_price groups, divided by the difference in their quit rates. Show both differences and the ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -257,11 +257,11 @@ nhefs_complete |>
 
 ###
 
-Both formulas produce the exact same `2.40` kg estimate: dividing the `0.150` kg intention-to-treat weight difference ($2.686 - 2.536$) by the `0.0627` cessation-rate difference ($0.2578 - 0.1951$) inflates the numerator by a factor of `15.9`. Whereas Conditions (i)–(iii) alone only yield wide partial-identification bounds that span negative, zero, and positive weight changes, interpreting `2.40` kg as a point-identified causal effect requires a fourth structural assumption of homogeneity or monotonicity.
+The Wald estimate is 2.40 kg, a 0.150 kg difference in weight change divided by a quit-rate difference of only 0.0627. A denominator that small turns small noise in the numerator into large noise in the estimate.
 
 ### Exercise 5
 
-Replace the code in that chunk to carry out manual two-stage least squares on the `1,476` participants: fit a linear first-stage regression of `qsmk` on `high_price`, regress `wt82_71` on those fitted cessation probabilities in a second-stage linear model, and print a one-row summary containing the first-stage slope, first-stage standard error, first-stage $F$-statistic, two-stage `qsmk` point estimate, and naive second-stage standard error. Render.
+Change the code to carry out two-stage least squares by hand: predict quitting from `high_price`, then regress `wt82_71` on those predictions. Show the first stage's slope, standard error, and F-statistic, and the second stage's estimate and standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -269,7 +269,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to carry out manual two-stage least squares on the 1,476 participants: fit a linear first-stage regression of qsmk on high_price, regress wt82_71 on those fitted cessation probabilities in a second-stage linear model, and print a one-row summary containing the first-stage slope, first-stage standard error, first-stage F-statistic, two-stage qsmk point estimate, and naive second-stage standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to carry out two-stage least squares by hand: predict quitting from high_price, then regress wt82_71 on those predictions. Show the first stage's slope, standard error, and F-statistic, and the second stage's estimate and standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -301,11 +301,11 @@ tibble(
 
 ###
 
-Regressing `wt82_71` on predicted cessation reproduces the exact `2.40` kg Wald point estimate, while the first-stage $F$-statistic of `0.822` (`p = 0.365`) sits an order of magnitude below the standard `F > 10` benchmark for a statistically strong instrument. Naive second-stage OLS standard errors (`20.1` kg) are algebraically incorrect in general because residual variance must be evaluated around observed treatment $A$ rather than first-stage predictions $\widehat{A}$.
+The second stage reproduces the 2.40 kg Wald estimate. The first-stage F-statistic of 0.822 is far below 10, the usual benchmark for a strong instrument.
 
 ### Exercise 6
 
-Replace the code in that chunk to fit a proper two-stage least squares model for `wt82_71` on `qsmk` instrumented by `high_price` using **AER** and stack its tidied `qsmk` estimate, standard error, and `95%` confidence interval in a three-row table alongside unadjusted OLS and multivariable OLS (adjusting for `sex`, `race`, quadratic `age`, categorical `education`, quadratic `smokeintensity`, quadratic `smokeyrs`, categorical `exercise`, categorical `active`, and quadratic `wt71`). Render.
+Change the code to fit two-stage least squares with **AER**, using `high_price` as the instrument. Show its `qsmk` estimate and 95% confidence interval in one table with two ordinary regressions, one unadjusted and one adjusted for baseline confounders. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -313,7 +313,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit a proper two-stage least squares model for wt82_71 on qsmk instrumented by high_price using AER and stack its tidied qsmk estimate, standard error, and 95% confidence interval in a three-row table alongside unadjusted OLS and multivariable OLS (adjusting for sex, race, quadratic age, categorical education, quadratic smokeintensity, quadratic smokeyrs, categorical exercise, categorical active, and quadratic wt71). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit two-stage least squares with AER, using high_price as the instrument. Show its qsmk estimate and 95% confidence interval in one table with two ordinary regressions, one unadjusted and one adjusted for baseline confounders. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -352,11 +352,11 @@ bind_rows(
 
 ###
 
-Multivariable regression estimates a `3.55` kg weight gain with a `0.456` kg standard error (`95%` CI `[2.66, 4.45]` kg), whereas two-stage least squares using `high_price` yields `2.40` kg with a `19.8` kg standard error (`95%` CI `[-36.5, 41.3]` kg). Because dividing by a `6.3` percentage point first stage inflates sampling noise nearly sixteen-fold, the `77.8` kg wide IV confidence interval cannot distinguish massive weight loss from massive weight gain.
+Adjusted regression estimates 3.55 kg, with a narrow interval. The instrumental variable interval runs from -36.5 to 41.3 kg, so it cannot tell weight loss from weight gain.
 
 ### Exercise 7
 
-Replace the code in that chunk to check whether conditioning on pre-exposure covariates or using continuous `price82` sharpens inference: compare unadjusted binary IV (`high_price`), covariate-adjusted binary IV (conditioning both stages on `sex`, `race`, `age`, `smokeintensity`, `smokeyrs`, categorical `exercise`, categorical `active`, and `wt71`), and unadjusted continuous-price IV (`price82`) in a three-row summary of `qsmk` estimates, standard errors, and `95%` confidence bounds. Render.
+Change the code to see whether a different instrument sharpens the estimate. Compare three instrumental variable fits: `high_price` alone, `high_price` with the baseline covariates in both stages, and continuous `price82`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -364,7 +364,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to check whether conditioning on pre-exposure covariates or using continuous price82 sharpens inference: compare unadjusted binary IV (high_price), covariate-adjusted binary IV (conditioning both stages on sex, race, age, smokeintensity, smokeyrs, categorical exercise, categorical active, and wt71), and unadjusted continuous-price IV (price82) in a three-row summary of qsmk estimates, standard errors, and 95% confidence bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to see whether a different instrument sharpens the estimate. Compare three instrumental variable fits: high_price alone, high_price with the baseline covariates in both stages, and continuous price82. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -404,11 +404,11 @@ bind_rows(
 
 ###
 
-Adjusting both stages for baseline covariates relaxes marginal Condition (iii) to conditional instrument exchangeability within covariate strata, yet here it flips the `qsmk` estimate to `-1.04` kg and widens the `95%` confidence interval to `[-59.8, 57.7]` kg (`SE = 30.0` kg). Replacing binary `high_price` with continuous `price82` performs even worse (`-26.9` kg, `95%` CI `[-136.3, 82.6]` kg) because `price82` barely predicts cessation linearly across states.
+Neither change helps. Adjusting for covariates gives -1.04 kg with a wider interval, and continuous `price82` gives -26.9 kg, because price barely predicts quitting.
 
 ### Exercise 8
 
-Replace the code in that chunk to inspect a substantive threat to Condition (ii) caused by dichotomizing smoking intensity into binary `qsmk`: on the `1,476` participants with observed `price82`, group by `qsmk` and `high_price` and summarize count (`n`), mean `1971`–`1982` change in cigarettes smoked per day (`smkintensity82_71`), and its standard deviation, sorted by `qsmk` and `high_price`. Render.
+Change the code to show, for each combination of `qsmk` and `high_price`, the number of smokers and the mean and standard deviation of the change in cigarettes per day (`smkintensity82_71`). Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -416,7 +416,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to inspect a substantive threat to Condition (ii) caused by dichotomizing smoking intensity into binary qsmk: on the 1,476 participants with observed price82, group by qsmk and high_price and summarize count (n), mean 1971-1982 change in cigarettes smoked per day (smkintensity82_71), and its standard deviation, sorted by qsmk and high_price. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to show, for each combination of qsmk and high_price, the number of smokers and the mean and standard deviation of the change in cigarettes per day (smkintensity82_71). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -441,11 +441,11 @@ nhefs_complete |>
 
 ###
 
-Replacing a continuous exposure $A$ (daily cigarette consumption) with a coarsened binary indicator $A^*$ (`qsmk`) can break Condition (ii) whenever cigarette prices cause continuing smokers (`qsmk == 0`, `1,098` people) to cut back daily cigarettes without quitting altogether, creating an unblocked pathway $Z \rightarrow A \rightarrow Y$ that bypasses $A^*$. Unlike IP weighting or outcome regression—where coarsening mainly poses consistency questions—coarsening treatment in an IV analysis channels non-cessation dose reductions straight into the Wald numerator and multiplies them by `15.9`.
+Treatment here is quitting, but higher prices may also make the 1,098 smokers who kept smoking cut back. That would let price affect weight through a path other than `qsmk`, which breaks the condition that the instrument acts only through treatment.
 
 ### Exercise 9
 
-Replace the code in that chunk to reproduce the chapter's threshold sensitivity experiment across five pack-price cutoffs (`1.50`, `1.60`, `1.70`, `1.80`, and `1.90` dollars): for each threshold, define a binary instrument indicating `price82` at or above that cutoff and return a five-row table reporting `price_cutoff`, `n_above`, `first_stage_diff`, `first_stage_F`, `iv_estimate`, `std_error`, `conf_low`, and `conf_high`. Render.
+Change the code to repeat the instrumental variable fit with the price cutoff set to \$1.50, \$1.60, \$1.70, \$1.80, and \$1.90. For each cutoff, show the first stage's strength and the estimate with its interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -453,7 +453,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to reproduce the chapter's threshold sensitivity experiment across five pack-price cutoffs (1.50, 1.60, 1.70, 1.80, and 1.90 dollars): for each threshold, define a binary instrument indicating price82 at or above that cutoff and return a five-row table reporting price_cutoff, n_above, first_stage_diff, first_stage_F, iv_estimate, std_error, conf_low, and conf_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to repeat the instrumental variable fit with the price cutoff set to $1.50, $1.60, $1.70, $1.80, and $1.90. For each cutoff, show the first stage's strength and the estimate with its interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -489,11 +489,11 @@ map(c(1.50, 1.60, 1.70, 1.80, 1.90), \(cutoff) {
 
 ###
 
-Shifting the pack-price cutoff in `10`-cent steps swings the two-stage least squares estimate wildly across `+2.40`, `+41.3`, `-40.9`, `-21.1`, and `-12.8` kg while every first-stage $F$-statistic stays between `0.063` and `1.10`. At `\$1.60` and `\$1.70`, the empirical first-stage differences (`-1.04` and `-0.74` percentage points) are indistinguishable from zero, turning the Wald ratio into pure noise divided by near-zero sample fluctuations.
+Moving the cutoff by 10 cents swings the estimate from 41.3 kg to -40.9 kg, while every F-statistic stays below 1.10. With a weak instrument, the answer depends on arbitrary choices.
 
 ### Exercise 10
 
-Replace the code in that chunk to build and print a six-row comparison tibble (`estimator`, `family`, `estimate`, `conf.low`, `conf.high`) stacking `"Unadjusted OLS"` and `"Multivariable OLS"` under `"Outcome Regression"` alongside `"Binary IV (Price >= $1.50)"`, `"Binary IV (Price >= $1.80)"`, `"Binary IV (Price >= $1.90)"`, and `"Adjusted Binary IV (>= $1.50)"` under `"Cigarette-Price IV"`. Render.
+Change the code to stack six estimates and their confidence intervals in one table: the two regressions, and the instrumental variable fits at cutoffs of \$1.50, \$1.80, and \$1.90 plus the adjusted fit at \$1.50. Mark each row as regression or instrumental variable. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -501,7 +501,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to build and print a six-row comparison tibble (estimator, family, estimate, conf.low, conf.high) stacking \"Unadjusted OLS\" and \"Multivariable OLS\" under \"Outcome Regression\" alongside \"Binary IV (Price >= $1.50)\", \"Binary IV (Price >= $1.80)\", \"Binary IV (Price >= $1.90)\", and \"Adjusted Binary IV (>= $1.50)\" under \"Cigarette-Price IV\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to stack six estimates and their confidence intervals in one table: the two regressions, and the instrumental variable fits at cutoffs of $1.50, $1.80, and $1.90 plus the adjusted fit at $1.50. Mark each row as regression or instrumental variable. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -569,11 +569,11 @@ bind_rows(
 
 ###
 
-Placing outcome regression and cigarette-price IV rows side by side highlights a forty-fold precision gap: multivariable OLS pins cessation weight gain inside a `1.79` kg wide interval (`[2.66, 4.45]` kg), whereas even the tightest cigarette-price IV specification (`>= \$1.90`) spans `92.8` kg (`[-59.2, 33.6]` kg). Omitting the near-zero `\$1.60` and `\$1.70` denominators (`±350` kg intervals) keeps the remaining four IV specifications readable on a shared kilogram scale.
+The interval from multivariable regression is 1.79 kg wide. The narrowest instrumental variable interval, at \$1.90, is 92.8 kg wide.
 
 ### Exercise 11
 
-Replace the code in that chunk to draw a rough horizontal point-and-interval chart of those six `estimate`, `conf.low`, and `conf.high` rows mapped to `estimator` on the vertical axis and colored by `family`, adding a dashed vertical reference line at `0`. Render.
+Change the code to plot the six estimates as points with interval bars, one row per estimate, colored by family, with a reference line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -581,7 +581,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to draw a rough horizontal point-and-interval chart of those six estimate, conf.low, and conf.high rows mapped to estimator on the vertical axis and colored by family, adding a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot the six estimates as points with interval bars, one row per estimate, colored by family, with a reference line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -655,11 +655,11 @@ bind_rows(
 
 ###
 
-On the raw kilogram axis, the `95%` confidence bars for `Unadjusted OLS` (`[1.75, 3.59]`) and `Multivariable OLS` (`[2.66, 4.45]`) are narrower than the plotted point symbols, whereas every cigarette-price IV bar crosses `0` by more than `30` kg in both directions. Default alphabetical ordering scrambles the rows vertically, placing `Adjusted Binary IV` at the bottom and separating the two regression benchmarks.
+The regression intervals are narrower than their points, while every instrumental variable interval crosses zero by more than 30 kg in both directions. The rows appear in alphabetical order, which splits up the two regressions.
 
 ### Exercise 12
 
-Polish that six-estimator comparison chart in the same chunk into a publication-ready figure. Preserve top-to-bottom table order so `"Unadjusted OLS"` and `"Multivariable OLS"` appear at the top above the four IV rows, format horizontal tick labels with a `" kg"` suffix, apply `theme_minimal()` with the legend on top, and add a declarative title, a two-line subtitle citing `+3.55 kg [2.66, 4.45]` for multivariable OLS versus `-36.5 to +41.3 kg` for binary IV at `\$1.50`, a clear horizontal axis title, and a source caption noting `n = 1,476`. Render.
+Improve the plot. Keep the rows in table order, with the two regressions on top, and show the axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption with the source and sample size. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -667,7 +667,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-12
 #| echo: false
 learnr2::question(
-  "Polish that six-estimator comparison chart in the same chunk into a publication-ready figure. Preserve top-to-bottom table order so \"Unadjusted OLS\" and \"Multivariable OLS\" appear at the top above the four IV rows, format horizontal tick labels with a \" kg\" suffix, apply theme_minimal() with the legend on top, and add a declarative title, a two-line subtitle citing +3.55 kg [2.66, 4.45] for multivariable OLS versus -36.5 to +41.3 kg for binary IV at $1.50, a clear horizontal axis title, and a source caption noting n = 1,476. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Keep the rows in table order, with the two regressions on top, and show the axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption with the source and sample size. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -753,9 +753,34 @@ bind_rows(
 
 ###
 
-Triangulating causal estimates across methods with distinct assumptions works only when each method carries enough empirical signal to narrow plausible values. State cigarette pack price in `1982` shifts cessation by so little (`F = 0.82`) that the resulting IV intervals add almost no practical constraint alongside the `+3.55` kg regression estimate (`+3.4` to `+3.5` kg across IP weighting, standardization, and g-estimation in earlier chapters).
+Comparing methods that rest on different assumptions helps only when each one narrows the plausible values. Here the price instrument adds almost nothing to the 3.55 kg regression estimate, which is close to the IP weighting, standardization, and g-estimation results of earlier chapters.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares six estimates of the weight change caused by quitting smoking. The two regression estimates sit near 3.5 kg with narrow intervals, while the four cigarette-price intervals stretch tens of kilograms on both sides of zero.
+
+###
+
+A weak instrument tells us almost nothing about the effect. The subtitle's interval, from -36.5 to 41.3 kg, includes both large weight loss and large weight gain.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -766,7 +791,7 @@ Estimate NHEFS cigarette-price IV models and compare precision
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-13
+#| label: estimating-the-wald-ratio-and-two-stage-least-squares-with-cigarette-prices-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Estimate NHEFS cigarette-price IV models and compare precision In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -785,15 +810,15 @@ instrumental-variables $ git log --oneline -3
 
 ###
 
-Even when an instrument has a strong first stage and narrow confidence intervals, Conditions (i)–(iii) still do not pinpoint who the Wald ratio applies to without a fourth structural condition. Distinguishing population-wide effect homogeneity from principal-strata monotonicity reveals why strong instruments can estimate a local subgroup effect that differs from the overall population average.
+The three instrumental conditions alone do not say whose effect the Wald ratio measures. That takes a fourth assumption, either that the effect is the same for everyone or that no one does the opposite of what the instrument encourages.
 
 ## Principal strata, monotonicity, and weak-instrument bias
 
-Under a binary instrument $Z \in \{0, 1\}$ and binary treatment $A \in \{0, 1\}$, counterfactual treatment values $(A^{z=0}, A^{z=1})$ partition the population into four latent compliance types: always-takers $(1, 1)$, never-takers $(0, 0)$, compliers $(0, 1)$, and defiers $(1, 0)$. Simulating populations where we know every individual's counterfactuals lets us verify when the Wald ratio recovers the complier average causal effect, how defiers or post-treatment sample restrictions break identification, and why weak instruments magnify tiny exclusion or exchangeability flaws past confounded OLS.
+A binary instrument sorts people into four types by how their treatment responds to it: always-takers, never-takers, compliers, and defiers. This section simulates populations in which each person's type is known, to see what the Wald ratio estimates and when it fails.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` with `set.seed(1)` that simulates `n_pop = 20000` individuals with standard normal confounder `u` and random assignment `z` (`0` or `1` with probability `0.5`) across three monotonic strata (`20%` `"Always-taker"`, `55%` `"Never-taker"`, and `25%` `"Complier"`): set true treatment effects to `+1.0`, `+5.0`, and `+3.0` kg respectively, generate $Y^{a=0}$ as `2.0` plus `4.0` for always-takers plus `1.5 * u` plus unit-SD normal noise, set $Y^{a=1} = Y^{a=0} + \tau$, and summarize stratum count (`n`), population share (`share`), mean $Y^{a=0}$, and mean true causal effect sorted from largest to smallest share. Render.
+Start a new chunk. With `set.seed(1)`, simulate 20,000 people who are 20% always-takers, 55% never-takers, and 25% compliers, with treatment effects of 1, 5, and 3 kg. Give each a standard normal confounder `u` and a coin-flip instrument `z`. For each type, show its count, share, mean untreated outcome, and mean effect. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -801,7 +826,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: principal-strata-monotonicity-and-weak-instrument-bias-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd with set.seed(1) that simulates n_pop = 20000 individuals with standard normal confounder u and random assignment z (0 or 1 with probability 0.5) across three monotonic strata (20% \"Always-taker\", 55% \"Never-taker\", and 25% \"Complier\"): set true treatment effects to +1.0, +5.0, and +3.0 kg respectively, generate Y^(a=0) as 2.0 plus 4.0 for always-takers plus 1.5 * u plus unit-SD normal noise, set Y^(a=1) = Y^(a=0) + tau, and summarize stratum count (n), population share (share), mean Y^(a=0), and mean true causal effect sorted from largest to smallest share. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk. With set.seed(1), simulate 20,000 people who are 20% always-takers, 55% never-takers, and 25% compliers, with treatment effects of 1, 5, and 3 kg. Give each a standard normal confounder u and a coin-flip instrument z. For each type, show its count, share, mean untreated outcome, and mean effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -845,11 +870,11 @@ tibble(
 
 ###
 
-Never-takers make up `54.4%` of the simulated cohort with a `+5.0` kg effect, compliers make up `25.3%` with a `+3.0` kg effect, and always-takers make up `20.4%` with a `+1.0` kg effect and a much higher untreated baseline (`5.96` vs `2.00` kg). In real data, principal strata remain latent at the individual level because an observed participant with $Z = 1$ and $A = 1$ could be either a complier or an always-taker.
+Never-takers are 54.4% of this population, compliers 25.3%, and always-takers 20.4%. In real data these types are hidden, because a person who was encouraged and treated could be either a complier or an always-taker.
 
 ### Exercise 2
 
-Replace the code in that chunk (keeping `set.seed(1)` and the exact `20,000`-person monotonic setup) to generate observed treatment $A = Z A^{z=1} + (1 - Z) A^{z=0}$ and observed outcome $Y = A Y^{a=1} + (1 - A) Y^{a=0}$, summarizing in one row the true population average causal effect (`true_ate`), the true complier average causal effect (`true_cace`), the first-stage difference in $A$, the intention-to-treat difference in $Y$, the Wald estimate, and the naive unadjusted difference in $Y$ between $A = 1$ and $A = 0$ (`naive_ols`). Render.
+Change the code, keeping the same setup, to give each person an observed treatment and outcome based on `z`. Show in one row the true average effect, the true effect among compliers, the first-stage difference, the intention-to-treat difference, the Wald estimate, and the naive treated-minus-untreated difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -857,7 +882,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: principal-strata-monotonicity-and-weak-instrument-bias-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (keeping set.seed(1) and the exact 20,000-person monotonic setup) to generate observed treatment A = Z * A^(z=1) + (1 - Z) * A^(z=0) and observed outcome Y = A * Y^(a=1) + (1 - A) * Y^(a=0), summarizing in one row the true population average causal effect (true_ate), the true complier average causal effect (true_cace), the first-stage difference in A, the intention-to-treat difference in Y, the Wald estimate, and the naive unadjusted difference in Y between A = 1 and A = 0 (naive_ols). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, keeping the same setup, to give each person an observed treatment and outcome based on z. Show in one row the true average effect, the true effect among compliers, the first-stage difference, the intention-to-treat difference, the Wald estimate, and the naive treated-minus-untreated difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -903,19 +928,44 @@ tibble(
 
 ###
 
-Under monotonicity ($A^{z=1} \ge A^{z=0}$ for everyone, so zero defiers exist), the first-stage difference (`0.257`) estimates the `25.3%` complier share and the Wald ratio (`2.86` kg) targets the `+3.00` kg complier average causal effect rather than the `+3.68` kg population average or the confounded `+4.18` kg naive contrast. Because always-takers and never-takers never change treatment when $Z$ flips, their `+1.0` and `+5.0` kg effects contribute zero to the intention-to-treat numerator (`0.734` kg), leaving policymakers blind to how `74.7%` of the population responds.
+The Wald estimate of 2.86 kg is close to the 3.00 kg effect among compliers, not the 3.68 kg average for everyone. Under monotonicity, which means there are no defiers, the Wald ratio estimates the effect in compliers only.
 
 ### Exercise 3
 
-Replace the code in that chunk with `set.seed(1)` to break monotonicity by introducing `15%` `"Defier"` individuals ($A^{z=0} = 1, A^{z=1} = 0$) alongside `20%` `"Always-taker"`, `40%` `"Never-taker"`, and `25%` `"Complier"` in `n_pop = 20000`: assign strictly positive causal effects to every group (`+1.0` for always-takers, `+2.0` for compliers, `+4.0` for never-takers, and `+6.0` for defiers, keeping the same baseline $Y^{a=0}$ formula) and summarize `true_ate`, `true_cace`, `first_stage`, `itt_effect`, and `wald_estimate`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, whose effect does the Wald ratio estimate under monotonicity?
 
 ```{r}
 #| label: principal-strata-monotonicity-and-weak-instrument-bias-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with set.seed(1) to break monotonicity by introducing 15% \"Defier\" individuals (A^(z=0) = 1, A^(z=1) = 0) alongside 20% \"Always-taker\", 40% \"Never-taker\", and 25% \"Complier\" in n_pop = 20000: assign strictly positive causal effects to every group (+1.0 for always-takers, +2.0 for compliers, +4.0 for never-takers, and +6.0 for defiers, keeping the same baseline Y^(a=0) formula) and summarize true_ate, true_cace, first_stage, itt_effect, and wald_estimate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, whose effect does the Wald ratio estimate under monotonicity?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Under monotonicity there are no defiers, and the Wald ratio estimates the average effect among compliers, the people whose treatment follows the instrument. In our simulation it gave 2.86 kg, close to the compliers' 3.00 kg, not the 3.68 kg average for everyone.
+
+###
+
+Always-takers and never-takers take the same treatment whatever the instrument says, so they add nothing to the intention-to-treat difference. Here that leaves the response of 74.7% of the population unseen.
+
+### Exercise 4
+
+Change the code, with `set.seed(1)`, to add defiers, who take treatment only when not encouraged. Make the population 20% always-takers, 40% never-takers, 25% compliers, and 15% defiers, with effects of 1, 4, 2, and 6 kg. Show the same summary, without the naive difference. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-4
+#| echo: false
+learnr2::question(
+  "Change the code, with set.seed(1), to add defiers, who take treatment only when not encouraged. Make the population 20% always-takers, 40% never-takers, 25% compliers, and 15% defiers, with effects of 1, 4, 2, and 6 kg. Show the same summary, without the naive difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -924,7 +974,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-3-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-4-answer
 #| echo: true
 set.seed(1)
 n_pop <- 20000
@@ -961,19 +1011,19 @@ tibble(
 
 ###
 
-Every person in this population experiences a positive causal gain (`+1.0` to `+6.0` kg, population average `+3.21` kg, complier average `+2.00` kg), yet `15%` defiers flip the intention-to-treat difference to `-0.444` kg (`0.25 * 2.0 - 0.15 * 6.0 = -0.40`), shrink the first stage to `0.0956`, and drive the Wald estimate to `-4.65` kg. Defiers arise naturally in observational physician-preference designs whenever clinicians weigh multiple countervailing criteria—such as diabetic contraindications versus physical-activity benefits—that invert prescribing across patient subgroups.
+Everyone here gains weight from treatment, yet the Wald estimate is -4.65 kg. Defiers move opposite to compliers, so their effects cancel and can even reverse the intention-to-treat difference.
 
-### Exercise 4
+### Exercise 5
 
-Replace the code in that chunk with `set.seed(1)` to verify the general additive homogeneity condition $\text{Cov}(e(U), t(U)) = 0$ across two `20,000`-person scenarios (`"Uncorrelated"` vs `"Correlated"`): draw standard normal `u1`, set individual causal effects to `3.0 + 2.0 * u1`, draw `u2` independently in `"Uncorrelated"` or equal to `u1` in `"Correlated"`, set each person's compliance indicator with probability $1 / (1 + \exp(-(-0.8 + 0.9 u_2)))$ and always-taker probability `0.25` among non-compliers, generate coin-flip $Z$, realized $A$, and $Y = 2.0 + 2.5 u_1 + A \tau + \text{unit-SD noise}$, and report `regime`, `true_ate`, `first_stage`, `wald_estimate`, and `bias_vs_ate`. Render.
+Change the code, with `set.seed(1)`, to simulate two populations of 20,000 whose individual effects vary around 3 kg. In the first, a person's chance of complying is unrelated to her effect. In the second, it rises with her effect. For each, show the true average effect, the Wald estimate, and its bias. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-4
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with set.seed(1) to verify the general additive homogeneity condition Cov(e(U), t(U)) = 0 across two 20,000-person scenarios (\"Uncorrelated\" vs \"Correlated\"): draw standard normal u1, set individual causal effects to 3.0 + 2.0 * u1, draw u2 independently in \"Uncorrelated\" or equal to u1 in \"Correlated\", set each person's compliance indicator with probability 1 / (1 + exp(-(-0.8 + 0.9 * u2))) and always-taker probability 0.25 among non-compliers, generate coin-flip Z, realized A, and Y = 2.0 + 2.5 * u1 + A * tau + unit-SD noise, and report regime, true_ate, first_stage, wald_estimate, and bias_vs_ate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate two populations of 20,000 whose individual effects vary around 3 kg. In the first, a person's chance of complying is unrelated to her effect. In the second, it rises with her effect. For each, show the true average effect, the Wald estimate, and its bias. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -982,7 +1032,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-4-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-5-answer
 #| echo: true
 set.seed(1)
 n_pop <- 20000
@@ -1010,19 +1060,19 @@ map(c("Uncorrelated", "Correlated"), \(regime) {
 
 ###
 
-Individual causal effects vary widely (`SD = 2.0` kg around `+3.00` kg) in both regimes, violating strict constant-effect rank preservation, yet when effect modification $e(U)$ and compliance modification $t(U)$ are uncorrelated the Wald estimate (`2.89` kg) tracks the `+2.99` kg population average within `-0.10` kg of Monte Carlo error. Once higher-benefit individuals are also more responsive to encouragement (`"Correlated"`), compliers over-represent large treatment gains and the Wald ratio shifts to `4.20` kg (`+1.20` kg above the global population average).
+When compliance is unrelated to the effect, the Wald estimate of 2.89 kg is close to the 2.99 kg average. When people with bigger effects also comply more, it rises to 4.20 kg, because compliers no longer represent everyone.
 
-### Exercise 5
+### Exercise 6
 
-Replace the code in that chunk with `set.seed(1)` to demonstrate selection bias from excluding a treatment category in an IV study: simulate `20,000` people with standard normal `u`, coin-flip `z`, latent treatment score `0.8 * z + 1.2 * u + unit-SD normal noise` binned into three levels (`a = 0` below `-0.5`, `a = 1` from `-0.5` to `< 0.8`, `a = 2` at or above `0.8`), and outcome `y = 2.0 * u + unit-SD normal noise` (so the true effect of `a` is `0` everywhere), then report `true_effect`, full-sample $Z\text{–}Y$ difference (`full_itt`), and—after restricting to `a %in% c(1, 2)` and comparing `a == 2` against `a == 1`—the subsample size, restricted $Z\text{–}Y$ difference, restricted first-stage difference, and `spurious_wald_est`. Render.
+Change the code, with `set.seed(1)`, to simulate 20,000 people with three treatment levels and no treatment effect at all. Compare the instrument-outcome difference in everyone with the Wald estimate after dropping the untreated and comparing level 2 with level 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-5
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with set.seed(1) to demonstrate selection bias from excluding a treatment category in an IV study: simulate 20,000 people with standard normal u, coin-flip z, latent treatment score 0.8 * z + 1.2 * u + unit-SD normal noise binned into three levels (a = 0 below -0.5, a = 1 from -0.5 to < 0.8, a = 2 at or above 0.8), and outcome y = 2.0 * u + unit-SD normal noise (so the true effect of a is 0 everywhere), then report true_effect, full-sample Z-Y difference (full_itt), and—after restricting to a %in% c(1, 2) and comparing a == 2 against a == 1—the subsample size, restricted Z-Y difference, restricted first-stage difference, and spurious_wald_est. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate 20,000 people with three treatment levels and no treatment effect at all. Compare the instrument-outcome difference in everyone with the Wald estimate after dropping the untreated and comparing level 2 with level 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1031,7 +1081,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-5-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-6-answer
 #| echo: true
 set.seed(1)
 sim_sel <- tibble(
@@ -1062,19 +1112,19 @@ tibble(
 
 ###
 
-In the full `20,000`-person cohort, randomized $Z$ is independent of $Y$ (`full_itt = -0.020`), confirming Condition (iii) when everyone remains in the risk set. Dropping untreated individuals (`a == 0`) to compare two active treatments (`14,168` rows) conditions on a collider of $Z$ and $U$, creating a `-0.390` restricted $Z\text{–}Y$ deficit that the `0.133` first stage amplifies into a `-2.94` spurious causal estimate when the true effect is `0`.
+In everyone, the instrument has almost no association with the outcome (-0.020). Dropping the untreated selects on treatment, a collider between instrument and confounder, and the Wald estimate becomes -2.94 when the true effect is 0.
 
-### Exercise 6
+### Exercise 7
 
-Replace the code in that chunk with `set.seed(1)` to simulate weak-instrument bias amplification across all `12` combinations of `first_stage` (`0.05`, `0.10`, `0.25`, `0.50`) and `direct_bias` (`0.00`, `0.15`, `0.30`): in each cell, simulate `20,000` observations with standard normal `u`, coin-flip `z`, binary `a` drawn with probability `0.25 + first_stage * z + 0.20 * u` clamped to `[0.01, 0.99]`, and `y = 1.0 + 2.0 * a + direct_bias * z + 3.0 * u + normal noise (SD = 1.5)`, printing `first_stage`, `direct_bias`, `asymptotic_iv_bias` (`direct_bias / first_stage`), `sim_iv_bias` (Wald estimate minus `2.0`), and `sim_ols_bias` (unadjusted OLS slope minus `2.0`). Render.
+Change the code, with `set.seed(1)`, to simulate 20,000 people in each of 12 settings: first-stage strengths of 0.05, 0.10, 0.25, and 0.50, crossed with direct effects of the instrument on the outcome of 0, 0.15, and 0.30. The true effect is 2. Show the expected and simulated instrumental variable bias and the bias of simple regression. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-6
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with set.seed(1) to simulate weak-instrument bias amplification across all 12 combinations of first_stage (0.05, 0.10, 0.25, 0.50) and direct_bias (0.00, 0.15, 0.30): in each cell, simulate 20,000 observations with standard normal u, coin-flip z, binary a drawn with probability 0.25 + first_stage * z + 0.20 * u clamped to [0.01, 0.99], and y = 1.0 + 2.0 * a + direct_bias * z + 3.0 * u + normal noise (SD = 1.5), printing first_stage, direct_bias, asymptotic_iv_bias (direct_bias / first_stage), sim_iv_bias (Wald estimate minus 2.0), and sim_ols_bias (unadjusted OLS slope minus 2.0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate 20,000 people in each of 12 settings: first-stage strengths of 0.05, 0.10, 0.25, and 0.50, crossed with direct effects of the instrument on the outcome of 0, 0.15, and 0.30. The true effect is 2. Show the expected and simulated instrumental variable bias and the bias of simple regression. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1083,7 +1133,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-6-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-7-answer
 #| echo: true
 set.seed(1)
 expand_grid(
@@ -1111,19 +1161,19 @@ expand_grid(
 
 ###
 
-When `first_stage` is `0.50`, a `0.30` exclusion or $Z\text{–}Y$ confounding flaw adds only `+0.60` asymptotic bias (`+0.53` simulated), well below the `+2.29` unadjusted OLS bias. Shrinking `first_stage` to `0.05` multiplies that exact same `0.30` numerator flaw twenty-fold into `+6.00` asymptotic bias (`+6.62` simulated), making weak IV more than twice as biased as doing no adjustment at all.
+The bias from a flawed instrument is the flaw divided by the first stage. At a first stage of 0.05, a flaw of 0.30 becomes a bias of 6.00, more than twice the bias of simple regression.
 
-### Exercise 7
+### Exercise 8
 
-Replace the code in that chunk with `set.seed(1)` to demonstrate finite-sample weak-instrument distortion even when $Z$ is completely valid (`0` direct $Z\text{–}Y$ effect and randomized $Z$): across four encouragement strengths (`0.00`, `0.08`, `0.25`, and `0.70`), simulate `250` datasets of `500` observations each with standard normal `u`, coin-flip `z`, binary `a` indicating `-0.3 + strength * z + 0.9 * u + unit-SD normal noise > 0`, and `y = 1.0 + 2.0 * a + 2.5 * u + unit-SD normal noise`, reporting `strength`, `mean_F`, `share_F_below_10`, `median_wald`, `iqr_wald`, and `mean_ols`. Render.
+Change the code, with `set.seed(1)`, to show weak-instrument bias with a perfectly valid instrument. For strengths of 0, 0.08, 0.25, and 0.70, simulate 250 datasets of 500 people with a true effect of 2. Show the mean F-statistic, the share below 10, the median and spread of the Wald estimates, and the mean regression estimate. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-7
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with set.seed(1) to demonstrate finite-sample weak-instrument distortion even when Z is completely valid (0 direct Z-Y effect and randomized Z): across four encouragement strengths (0.00, 0.08, 0.25, and 0.70), simulate 250 datasets of 500 observations each with standard normal u, coin-flip z, binary a indicating -0.3 + strength * z + 0.9 * u + unit-SD normal noise > 0, and y = 1.0 + 2.0 * a + 2.5 * u + unit-SD normal noise, reporting strength, mean_F, share_F_below_10, median_wald, iqr_wald, and mean_ols. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to show weak-instrument bias with a perfectly valid instrument. For strengths of 0, 0.08, 0.25, and 0.70, simulate 250 datasets of 500 people with a true effect of 2. Show the mean F-statistic, the share below 10, the median and spread of the Wald estimates, and the mean regression estimate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1132,7 +1182,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-7-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-8-answer
 #| echo: true
 set.seed(1)
 map(c(0.00, 0.08, 0.25, 0.70), \(strength) {
@@ -1166,19 +1216,19 @@ map(c(0.00, 0.08, 0.25, 0.70), \(strength) {
 
 ###
 
-When `strength` is `0.00` or `0.08` (`mean_F` near `1.2`, `100%` of samples with `F < 10`), random finite-sample correlation between coin-flip $Z$ and confounder $U$ pulls the median Wald estimate (`3.98` and `4.04`) straight toward confounded OLS (`4.67`) instead of the true `+2.00` effect, with an interquartile spread above `8.5` units. Only at `strength = 0.70` (`mean_F = 23.3`, `93.6%` of samples above `F = 10`) does the median Wald estimate settle at `2.07` (`IQR = 1.74`), confirming why weak-instrument definitions check both population adherence and sample $F$-statistics.
+With a weak instrument, chance correlation between instrument and confounder pulls the median Wald estimate to about 4, near the confounded regression's 4.67 rather than the true 2. Only the strongest instrument, with a mean F-statistic of 23.3, gets close to the truth.
 
-### Exercise 8
+### Exercise 9
 
-Replace the code in that chunk to construct an analytical grid of `first_stage` values from `0.04` to `0.50` (in steps of `0.02`) crossed with three $Z\text{–}Y$ violation magnitudes `zy_violation` (`0.00`, `0.12`, and `0.25` kg), computing `iv_bias = zy_violation / first_stage` alongside a constant `ols_bias = 2.50` kg benchmark, and print the `12` rows at `first_stage` equal to `0.04`, `0.10`, `0.20`, and `0.50`. Render.
+Change the code to compute, without simulation, the instrumental variable bias for first-stage strengths from 0.04 to 0.50 in steps of 0.02 and flaws of 0, 0.12, and 0.25 kg, next to a regression bias of 2.50 kg. Print the rows for strengths 0.04, 0.10, 0.20, and 0.50. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-8
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to construct an analytical grid of first_stage values from 0.04 to 0.50 (in steps of 0.02) crossed with three Z-Y violation magnitudes zy_violation (0.00, 0.12, and 0.25 kg), computing iv_bias = zy_violation / first_stage alongside a constant ols_bias = 2.50 kg benchmark, and print the 12 rows at first_stage equal to 0.04, 0.10, 0.20, and 0.50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, without simulation, the instrumental variable bias for first-stage strengths from 0.04 to 0.50 in steps of 0.02 and flaws of 0, 0.12, and 0.25 kg, next to a regression bias of 2.50 kg. Print the rows for strengths 0.04, 0.10, 0.20, and 0.50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1187,7 +1237,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-8-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-9-answer
 #| echo: true
 expand_grid(
   first_stage = seq(0.04, 0.50, by = 0.02),
@@ -1203,19 +1253,19 @@ expand_grid(
 
 ###
 
-Hyperbolic division by `first_stage` means bias grows slowly when adherence is strong (`0.50` kg vs `1.25` kg as `first_stage` drops from `0.50` to `0.20` under a `0.25` kg violation) and then explodes below `0.10` (`2.50` kg at `0.10` and `6.25` kg at `0.04`). Checking measured covariate balance across $Z$ can therefore create false reassurance when `first_stage` is small, because residual unmeasured imbalances of a quarter kilogram blow up into multi-kilogram errors.
+Bias grows slowly while the first stage is strong and explodes as it nears zero. A 0.25 kg flaw becomes 6.25 kg of bias at a first stage of 0.04.
 
-### Exercise 9
+### Exercise 10
 
-Replace the code in that chunk to summarize the exact crossover adherence thresholds where weak-instrument bias surpasses the `+2.50` kg confounded OLS benchmark for `zy_violation_kg` values `0.12` and `0.25` kg, alongside each violation's amplified bias at NHEFS's `0.0627` cigarette-price first stage (`bias_at_nhefs_strength`). Render.
+Change the code to find, for flaws of 0.12 and 0.25 kg, the first-stage strength below which instrumental variable bias exceeds the 2.50 kg regression bias, and the bias each flaw would cause at the NHEFS first stage of 0.0627. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-9
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize the exact crossover adherence thresholds where weak-instrument bias surpasses the +2.50 kg confounded OLS benchmark for zy_violation_kg values 0.12 and 0.25 kg, alongside each violation's amplified bias at NHEFS's 0.0627 cigarette-price first stage (bias_at_nhefs_strength). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to find, for flaws of 0.12 and 0.25 kg, the first-stage strength below which instrumental variable bias exceeds the 2.50 kg regression bias, and the bias each flaw would cause at the NHEFS first stage of 0.0627. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1224,7 +1274,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-9-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-10-answer
 #| echo: true
 tibble(
   zy_violation_kg = c(0.12, 0.25),
@@ -1237,19 +1287,19 @@ tibble(
 
 ###
 
-A modest `0.25` kg unmeasured state-level weight difference between high-price and low-price states beats `+2.50` kg OLS bias only when first-stage adherence exceeds `10.0%` (`0.100`), whereas at NHEFS's `6.27%` adherence it produces `+3.99` kg of asymptotic bias. Even a `0.12` kg violation inflates to `+1.91` kg at `6.27%` adherence (`crossover_first_stage = 4.8%`), explaining why a strong instrument with minor flaws often outperforms a weak instrument with tiny ones.
+A 0.25 kg flaw does less harm than regression's confounding only when the first stage is above 0.10. At the much weaker NHEFS first stage, it would add 3.99 kg of bias.
 
-### Exercise 10
+### Exercise 11
 
-Replace the code in that chunk to draw a rough line chart of `iv_bias` across `first_stage` from `0.04` to `0.50` (step `0.02`), colored by categorical `zy_violation` (`0`, `0.12`, `0.25`), with a horizontal dashed reference line at `2.50`. Render.
+Change the code to plot instrumental variable bias against first-stage strength, with one line for each flaw size and a dashed line at the 2.50 kg regression bias. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-10
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to draw a rough line chart of iv_bias across first_stage from 0.04 to 0.50 (step 0.02), colored by categorical zy_violation (0, 0.12, 0.25), with a horizontal dashed reference line at 2.50. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot instrumental variable bias against first-stage strength, with one line for each flaw size and a dashed line at the 2.50 kg regression bias. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1260,7 +1310,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-10-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-11-answer
 #| echo: true
 #| fig-alt: "Line chart of asymptotic IV bias on the vertical axis against first-stage adherence from 0.04 to 0.50 on the horizontal axis for three Z-Y violation levels, crossed by a dashed horizontal line at 2.50. The 0 violation curve stays flat at zero, while the 0.12 and 0.25 curves bend sharply upward above the 2.50 dashed line at small first-stage values."
 expand_grid(
@@ -1278,19 +1328,19 @@ expand_grid(
 
 ###
 
-Both nonzero curves shoot upward on the left side of the plot where `first_stage` approaches zero, visually separating the safe strong-instrument regime (`> 25%` adherence) from the steep amplification cliff below `10%` adherence. Raw decimal tick marks, cryptic legend codes (`0`, `0.12`, `0.25`), and an unlabeled dashed line still force the reader to guess what the `2.50` threshold represents.
+Both flawed curves shoot up as the first stage nears zero. The bare legend codes and the unlabeled dashed line still leave the reader guessing.
 
-### Exercise 11
+### Exercise 12
 
-Polish that weak-instrument amplification chart in the same chunk into a publication-ready graphic. Give the three curves clear legend labels (`"Valid Instrument (0.00 kg Z-Y Bias)"`, `"Small Violation (0.12 kg Z-Y Bias)"`, `"Modest Violation (0.25 kg Z-Y Bias)"`), label the dashed `+2.50` kg line as `"Confounded OLS Bias (+2.50 kg)"`, format horizontal ticks as percentages and vertical ticks with a `" kg"` suffix, apply `theme_minimal()` with the legend on top, and add a declarative title, a two-line takeaway subtitle citing the `10%` crossover and `15.9-fold` NHEFS amplification, readable axis labels, and a source caption. Render.
+Improve the plot. Label each line, and the dashed line, in plain words. Show the horizontal axis as percentages and the vertical axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-11
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-12
 #| echo: false
 learnr2::question(
-  "Polish that weak-instrument amplification chart in the same chunk into a publication-ready graphic. Give the three curves clear legend labels (\"Valid Instrument (0.00 kg Z-Y Bias)\", \"Small Violation (0.12 kg Z-Y Bias)\", \"Modest Violation (0.25 kg Z-Y Bias)\"), label the dashed +2.50 kg line as \"Confounded OLS Bias (+2.50 kg)\", format horizontal ticks as percentages and vertical ticks with a \" kg\" suffix, apply theme_minimal() with the legend on top, and add a declarative title, a two-line takeaway subtitle citing the 10% crossover and 15.9-fold NHEFS amplification, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label each line, and the dashed line, in plain words. Show the horizontal axis as percentages and the vertical axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1301,7 +1351,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: principal-strata-monotonicity-and-weak-instrument-bias-11-answer
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-12-answer
 #| echo: true
 #| fig-alt: "Line chart of asymptotic estimator bias in kilograms against first-stage adherence difference from 4% to 50% across valid (0.00 kg), small-violation (0.12 kg), and modest-violation (0.25 kg) instruments, compared with a labeled dashed horizontal benchmark for Confounded OLS Bias at +2.50 kg. The 0.25 kg violation curve rises above the +2.50 kg OLS benchmark below 10% adherence and reaches 6.25 kg at 4% adherence."
 expand_grid(
@@ -1344,13 +1394,38 @@ expand_grid(
 
 ###
 
-Standard IV estimation is best suited to point interventions with severe unmeasured $A\text{–}Y$ confounding, a genuinely binary exposure, and a strong causal encouragement—such as double-blind randomized assignment—where either uncorrelated homogeneity or complier monotonicity is scientifically credible. When longitudinal treatments and time-varying confounders evolve together over follow-up, sustained treatment strategies require g-methods rather than single-threshold ratios.
+Instrumental variable estimation suits a single treatment with strong unmeasured confounding and a strong instrument, such as random assignment in a trial. Even then, it needs either the same effect for everyone or no defiers.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: principal-strata-monotonicity-and-weak-instrument-bias-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows how the bias of an instrumental variable estimate grows as the first stage gets weaker, for three sizes of flaw. A valid instrument has no bias, but a 0.25 kg flaw rises above the 2.50 kg bias of confounded regression once the first stage falls below 10%.
+
+###
+
+A weak first stage hurts twice. It widens the confidence interval, as in the NHEFS analysis, and it magnifies any small flaw in the instrument into large bias.
 
 ## Summary
 
-This tutorial covered Chapter 16: Instrumental Variable Estimation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how instrumental variables replace backdoor exchangeability with relevance, exclusion, and instrument-outcome exchangeability, how to compute Wald ratios and two-stage least squares estimates on NHEFS cigarette-price data (`+2.40` kg, `95%` CI `[-36.5, 41.3]` kg), and why monotonicity identifies the local complier effect while weak first-stage adherence (`6.3%`, `F = 0.82`) triggers severe imprecision, finite-sample pull toward OLS, and bias amplification.
+This tutorial covered Chapter 16: Instrumental Variable Estimation from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You used state cigarette prices as an instrument for quitting smoking, and saw that a weak instrument gives intervals too wide to use and turns small flaws into large bias.
 
-For deeper reading on principal-strata local average treatment effects and transparent reporting of observational instrumental-variable studies, see Guido W. Imbens and Joshua D. Angrist's `1994` *Econometrica* paper ["Identification and Estimation of Local Average Treatment Effects"](https://doi.org/10.2307/2951620) and Sonja A. Swanson and Miguel A. Hernán's `2013` *Epidemiology* guide ["Commentary: How to Report Instrumental Variable Analyses (Suggestions Welcome)"](https://doi.org/10.1097/EDE.0b013e31828d0590).
+For more, see Guido W. Imbens and Joshua D. Angrist's paper ["Identification and Estimation of Local Average Treatment Effects"](https://doi.org/10.2307/2951620) and Sonja A. Swanson and Miguel A. Hernán's ["Commentary: How to Report Instrumental Variable Analyses (Suggestions Welcome)"](https://doi.org/10.1097/EDE.0b013e31828d0590).
 
 ### Exercise 1
 
@@ -1372,7 +1447,7 @@ Your answer should look like `https://github.com/your-github-username/instrument
 
 ###
 
-Your finished Quarto report pairs empirical cigarette-price two-stage least squares estimates on `1,476` NHEFS smokers against counterfactual principal-strata and weak-instrument amplification curves showing why a `6.3%` first stage inflates both noise and minor exclusion violations by `15.9`.
+Your report shows that state cigarette prices are a weak instrument for quitting smoking in NHEFS. Its simulations show why weakness inflates both noise and any small flaw in the instrument.
 
 ### Exercise 2
 
@@ -1400,7 +1475,7 @@ Your answer should look like `https://your-github-username.github.io/instrumenta
 
 ###
 
-The next tutorial, "Causal Survival Analysis," extends inverse probability weighting, standardization, and instrumental-variable reasoning to time-to-event outcomes with censoring and competing risks.
+An instrumental variable estimate is only as good as its instrument. Report the first stage's strength next to the estimate, so readers can judge how much to trust it.
 
 ## Your Answers
 

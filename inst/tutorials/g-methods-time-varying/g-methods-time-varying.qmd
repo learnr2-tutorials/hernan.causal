@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 21: G-Methods for Time-Varying Treatments" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to estimate the causal effects of sustained treatment strategies under treatment-confounder feedback using the longitudinal g-formula, time-varying inverse probability weighting of marginal structural models, longitudinal doubly robust estimation, and sequential g-estimation of structural nested mean models.
+This tutorial covers "Chapter 21: G-Methods for Time-Varying Treatments" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to estimate the effect of a sustained treatment strategy when treatment and confounders affect each other over time, using the g-formula, IP weighting, doubly robust estimation, and g-estimation. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-When an earlier treatment alters an evolving clinical biomarker that subsequently guides later prescribing, standard regression adjustment cannot separate confounding from mediation and collider bias. Robins's family of *g-methods* solves treatment-confounder feedback under sequential exchangeability, positivity, and consistency across sustained longitudinal regimens.
+When an earlier treatment changes a confounder that guides later treatment, ordinary regression adjustment cannot separate confounding from mediation. The *g-methods* handle this *treatment-confounder feedback* under sequential exchangeability, positivity, and consistency.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping longitudinal tables, tidying parameter intervals, and labeling axes. Combining **geepack** and **boot** provides sandwich and resampling variance estimates for weighted marginal structural models and parametric standardization, complementing specialized propensity tools such as **[WeightIt](https://ngreifer.github.io/WeightIt/)**.
+**geepack** fits weighted models with robust (sandwich) standard errors, and **boot** runs the bootstrap. **[WeightIt](https://ngreifer.github.io/WeightIt/)** is an alternative package that estimates the weights themselves.
 
 ## Longitudinal g-formula and IP weighting of marginal structural models
 
-Evaluating a sustained static strategy $\bar a = (a_0, a_1)$ such as always treating $(1, 1)$ versus never treating $(0, 0)$ requires adjusting for time-varying confounders $L_1$ without conditioning away prior treatment pathways or opening collider paths through unmeasured prognostic factors $U$. Starting from the `32,000`-person null-effect benchmark and moving to a `2,500`-patient two-period hypertension cohort, we implement the longitudinal g-formula and time-varying inverse probability weighting of marginal structural models.
+To compare always treating with never treating over two periods, we must adjust for the time-varying confounder $L_1$ without blocking the effect of earlier treatment or opening a collider path. This section uses a 32,000-person table with no treatment effect and a simulated 2,500-patient blood-pressure cohort.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that builds the `8`-row, `32,000`-participant two-period null-effect benchmark table across all binary combinations of `(a0, l1, a1)` in lexicographic order: for `a0 = 0`, counts `n` are `2400` and `1600` when `l1 = 0` (`a1 = 0, 1`) and `2400` and `9600` when `l1 = 1`, while for `a0 = 1`, counts `n` are `4800` and `3200` when `l1 = 0` and `1600` and `6400` when `l1 = 1`, with cell outcome `mean_y` equal to `84` for `(a0 = 0, l1 = 0)`, `52` for `(0, 1)`, `76` for `(1, 0)`, and `44` for `(1, 1)` regardless of `a1`. Fit two cell-count-weighted linear regressions of `mean_y`—an unadjusted model on `a0 + a1` and an `l1`-adjusted model on `a0 + a1 + l1`—and print a two-row tibble with `model`, `est_a0`, `est_a1`, cumulative sum `est_cum = est_a0 + est_a1`, and `true_cum` (`0`), rounded to `2` decimals. Render.
+Add a new chunk with an 8-row table of a 32,000-person study in which treatment has no effect, one row per combination of `a0`, `l1`, and `a1`. In that order, the counts `n` are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400. The mean outcome `mean_y` is 84, 52, 76, and 44 for the four combinations of `a0` and `l1`, whatever `a1` is. Fit two regressions of `mean_y`, weighted by `n`, one on `a0` and `a1` and one that also adjusts for `l1`, and show the estimates for `a0`, `a1`, and their sum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that builds the 8-row, 32,000-participant two-period null-effect benchmark table across all binary combinations of (a0, l1, a1) in lexicographic order: for a0 = 0, counts n are 2400 and 1600 when l1 = 0 (a1 = 0, 1) and 2400 and 9600 when l1 = 1, while for a0 = 1, counts n are 4800 and 3200 when l1 = 0 and 1600 and 6400 when l1 = 1, with cell outcome mean_y equal to 84 for (a0 = 0, l1 = 0), 52 for (0, 1), 76 for (1, 0), and 44 for (1, 1) regardless of a1. Fit two cell-count-weighted linear regressions of mean_y—an unadjusted model on a0 + a1 and an l1-adjusted model on a0 + a1 + l1—and print a two-row tibble with model, est_a0, est_a1, cumulative sum est_cum = est_a0 + est_a1, and true_cum (0), rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk with an 8-row table of a 32,000-person study in which treatment has no effect, one row per combination of a0, l1, and a1. In that order, the counts n are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400. The mean outcome mean_y is 84, 52, 76, and 44 for the four combinations of a0 and l1, whatever a1 is. Fit two regressions of mean_y, weighted by n, one on a0 and a1 and one that also adjusts for l1, and show the estimates for a0, a1, and their sum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -151,11 +151,11 @@ tibble(
 
 ###
 
-Neither regression recovers the true zero effect: omitting `l1` confounds follow-up treatment (`est_a1 = -12.44`, `est_cum = -13.69`) because sicker `l1 = 1` subjects receive `a1 = 1` twice as often (`80%` versus `40%`), whereas conditioning on `l1` removes `a1` confounding (`est_a1 = 0.00`) at the price of opening collider bias on `a0` (`est_a0 = -8.00`) along $A_0 \rightarrow L_1 \leftarrow U_1 \rightarrow Y$.
+Neither regression finds the true effect of 0. Leaving out `l1` leaves confounding, and adjusting for it conditions on a collider, $A_0 \rightarrow L_1 \leftarrow U \rightarrow Y$, which gives `a0` a false estimate of -8.
 
 ### Exercise 2
 
-Replace the code in that chunk to apply the nonparametric longitudinal g-formula $\sum_{l_1} E[Y \mid A_0 = a_0, L_1 = l_1, A_1 = a_1] \Pr[L_1 = l_1 \mid A_0 = a_0]$ to the `8`-row `32,000`-person benchmark across all four static strategies `(0, 0)`, `(0, 1)`, `(1, 0)`, and `(1, 1)`. Display a four-row tibble with `strategy`, conditional probability `prob_l1_eq_1` ($\Pr[L_1 = 1 \mid A_0 = a_0]$), standardized mean `gform_mean`, and contrast `diff_vs_00` relative to `(0, 0)`. Render.
+Replace the code to apply the g-formula to that table for the four strategies (0, 0), (0, 1), (1, 0), and (1, 1). For each, show the probability that `l1` is 1 given `a0`, the standardized mean outcome, and its difference from (0, 0). Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -163,7 +163,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to apply the nonparametric longitudinal g-formula sum_{l1} E[Y | A0 = a0, L1 = l1, A1 = a1] Pr[L1 = l1 | A0 = a0] to the 8-row 32,000-person benchmark across all four static strategies (0, 0), (0, 1), (1, 0), and (1, 1). Display a four-row tibble with strategy, conditional probability prob_l1_eq_1 (Pr[L1 = 1 | A0 = a0]), standardized mean gform_mean, and contrast diff_vs_00 relative to (0, 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to apply the g-formula to that table for the four strategies (0, 0), (0, 1), (1, 0), and (1, 1). For each, show the probability that l1 is 1 given a0, the standardized mean outcome, and its difference from (0, 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -202,11 +202,11 @@ tab_null |>
 
 ###
 
-Standardizing over the intervention-specific distribution $\Pr[L_1 = l_1 \mid A_0 = a_0]$ weights `(84, 52)` by `(0.25, 0.75)` when `a0 = 0` and weights `(76, 44)` by `(0.50, 0.50)` when `a0 = 1`, recovering `gform_mean = 60` for all four strategies and `diff_vs_00 = 0`. Under static sequential exchangeability with unmeasured $U_1 \rightarrow L_1$ and $U_1 \rightarrow Y$, neither $E[Y \mid A_0, A_1, L_1]$ nor $\Pr[L_1 \mid A_0]$ is causal by itself, yet their g-formula product identifies $E[Y^{a_0, a_1}]$ exactly.
+The g-formula averages the mean outcome over the distribution of `l1` under each value of `a0`, and it gives 60 for every strategy. It recovers the true null effect even though neither of its pieces is causal on its own.
 
 ### Exercise 3
 
-Verify nonparametric equivalence between the g-formula and time-varying inverse probability weighting on that same `32,000`-person benchmark. Replace the code in that chunk to compute unstabilized weights $W = 1 / [f(A_0) f(A_1 \mid A_0, L_1)]$ and stabilized weights $SW = [f(A_0) f(A_1 \mid A_0)] / [f(A_0) f(A_1 \mid A_0, L_1)]$, summarizing observed count `n_obs`, pseudo-population counts `pseudo_n_w` and `pseudo_n_sw`, and weighted means `ipw_mean_w` and `ipw_mean_sw` for each `(a0, a1)` pair. Render.
+Replace the code to compute unstabilized and stabilized IP weights for that table. For each combination of `a0` and `a1`, show the observed count, the size of each pseudo-population, and the weighted mean outcome. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -214,7 +214,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-3
 #| echo: false
 learnr2::question(
-  "Verify nonparametric equivalence between the g-formula and time-varying inverse probability weighting on that same 32,000-person benchmark. Replace the code in that chunk to compute unstabilized weights W = 1 / [f(A0) f(A1 | A0, L1)] and stabilized weights SW = [f(A0) f(A1 | A0)] / [f(A0) f(A1 | A0, L1)], summarizing observed count n_obs, pseudo-population counts pseudo_n_w and pseudo_n_sw, and weighted means ipw_mean_w and ipw_mean_sw for each (a0, a1) pair. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute unstabilized and stabilized IP weights for that table. For each combination of a0 and a1, show the observed count, the size of each pseudo-population, and the weighted mean outcome. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -256,11 +256,20 @@ tab_null |>
 
 ###
 
-Unstabilized weights expand the `32,000` participants into a `128,000`-person pseudo-population (`32,000` copies per static strategy, setting $\Pr_{\text{ps}}[A_k = 1 \mid \bar A_{k-1}, \bar L_k] = 0.50$), whereas stabilized weights preserve each strategy's observed sample size (`4,800` to `11,200`, totaling `32,000`). Both pseudo-populations sever the $L_1 \rightarrow A_1$ arrow and yield `60` across every cell, matching the nonparametric g-formula identically.
+Unstabilized weights create a 128,000-person pseudo-population, while stabilized weights keep the original 32,000. Both remove the arrow from `l1` to `a1`, and both give a mean of 60 in every cell, the same as the g-formula.
 
 ### Exercise 4
 
-Move from discrete cell tables to an individual-level two-period hypertension cohort with continuous confounders. Replace the code in that chunk to set `set.seed(1)` and simulate `n = 2500` patients (`id = 1:2500`) sequentially in exact order: standard normal baseline risk `l0` and latent vascular severity `u`, binary baseline therapy `a0` with probability $\text{expit}(-0.1 + 0.6 L_0)$, 6-month biomarker $L_1 = 0.4 L_0 - 0.8 A_0 + 0.8 U + \varepsilon_1$ ($\text{SD} = 0.8$), binary 6-month therapy `a1` with probability $\text{expit}(-0.1 + 0.3 L_0 + 0.4 A_0 + 0.8 L_1)$, sharp-null systolic blood pressure $Y_{\text{null}} = 140 + 2.0 L_0 + 4.0 U + \varepsilon_0$ ($\text{SD} = 3.0$), and clinical systolic blood pressure $Y_{\text{sbp}} = 140 + 2.0 L_0 + 2.5 L_1 + 3.0 U - 3.0 A_0 - 5.0 A_1 + \varepsilon_y$ ($\text{SD} = 3.0$). Summarize `n`, `mean_l0`, `mean_l1`, `mean_y_null`, and `mean_y_sbp` sorted by `(a0, a1)`, rounded to `2` decimals. Render.
+Replace the code with a simulated cohort of 2,500 patients, using `set.seed(1)`, with an `id` column and these variables, generated in this order:
+
+- `l0` and `u`, standard normal
+- `a0`, binary, with log-odds -0.1 + 0.6 `l0`
+- `l1` = 0.4 `l0` - 0.8 `a0` + 0.8 `u` + normal noise with SD 0.8
+- `a1`, binary, with log-odds -0.1 + 0.3 `l0` + 0.4 `a0` + 0.8 `l1`
+- `y_null` = 140 + 2 `l0` + 4 `u` + normal noise with SD 3
+- `y_sbp` = 140 + 2 `l0` + 2.5 `l1` + 3 `u` - 3 `a0` - 5 `a1` + normal noise with SD 3
+
+Show the count and the means of `l0`, `l1`, `y_null`, and `y_sbp` for each combination of `a0` and `a1`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -268,7 +277,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-4
 #| echo: false
 learnr2::question(
-  "Move from discrete cell tables to an individual-level two-period hypertension cohort with continuous confounders. Replace the code in that chunk to set set.seed(1) and simulate n = 2500 patients (id = 1:2500) sequentially in exact order: standard normal baseline risk l0 and latent vascular severity u, binary baseline therapy a0 with probability expit(-0.1 + 0.6 * L0), 6-month biomarker L1 = 0.4 * L0 - 0.8 * A0 + 0.8 * U + e1 (SD = 0.8), binary 6-month therapy a1 with probability expit(-0.1 + 0.3 * L0 + 0.4 * A0 + 0.8 * L1), sharp-null systolic blood pressure Y_null = 140 + 2.0 * L0 + 4.0 * U + e0 (SD = 3.0), and clinical systolic blood pressure Y_sbp = 140 + 2.0 * L0 + 2.5 * L1 + 3.0 * U - 3.0 * A0 - 5.0 * A1 + ey (SD = 3.0). Summarize n, mean_l0, mean_l1, mean_y_null, and mean_y_sbp sorted by (a0, a1), rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a simulated cohort of 2,500 patients, using set.seed(1), with an id column and these variables, generated in this order: - l0 and u, standard normal - a0, binary, with log-odds -0.1 + 0.6 l0 - l1 = 0.4 l0 - 0.8 a0 + 0.8 u + normal noise with SD 0.8 - a1, binary, with log-odds -0.1 + 0.3 l0 + 0.4 a0 + 0.8 l1 - y_null = 140 + 2 l0 + 4 u + normal noise with SD 3 - y_sbp = 140 + 2 l0 + 2.5 l1 + 3 u - 3 a0 - 5 a1 + normal noise with SD 3 Show the count and the means of l0, l1, y_null, and y_sbp for each combination of a0 and a1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -305,13 +314,15 @@ cohort |>
   mutate(across(where(is.double), \(x) round(x, 2)))
 ```
 
+The rest of this section uses this cohort. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-In `y_sbp`, baseline therapy `a0` lowers blood pressure by `-3.0` mmHg directly and by `2.5 * (-0.8) = -2.0` mmHg indirectly through `l1` (`-5.0` mmHg total), while `a1` adds `-5.0` mmHg for a true always-versus-never effect of `-10.00` mmHg. Because high `l0` and `l1` drive treatment (`mean_l0 = 0.54` in `(1, 1)` versus `-0.51` in `(0, 0)`), raw `mean_y_sbp` differs by only `133.24 - 136.86 = -3.62` mmHg and `mean_y_null` rises from `137.90` to `141.90` mmHg.
+Always treating versus never treating truly lowers `y_sbp` by 10 mmHg, and `y_null` has no treatment effect at all. The raw means differ by only 3.62 mmHg, because patients with high `l0` and `l1` are treated more often.
 
 ### Exercise 5
 
-Quantify how traditional linear regressions distort both outcomes in that `2,500`-patient cohort (`set.seed(1)`). Replace the code in that chunk to fit unadjusted (`A0 + A1`) and covariate-adjusted (`A0 + A1 + L0 + L1`) linear models to `y_null` (true cumulative effect `0.00` mmHg) and `y_sbp` (true cumulative effect `-10.00` mmHg), printing `outcome`, `spec`, `est_a0`, `est_a1`, `est_cum = est_a0 + est_a1`, and `bias` (`est_cum` minus truth), rounded to `2` decimals. Render.
+Replace the code to fit two linear regressions to each outcome in that cohort, one on `a0` and `a1` and one that also adjusts for `l0` and `l1`. Show each model's estimates for `a0` and `a1`, their sum, and its bias against the truth of 0 for `y_null` and -10 for `y_sbp`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -319,7 +330,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-5
 #| echo: false
 learnr2::question(
-  "Quantify how traditional linear regressions distort both outcomes in that 2,500-patient cohort (set.seed(1)). Replace the code in that chunk to fit unadjusted (A0 + A1) and covariate-adjusted (A0 + A1 + L0 + L1) linear models to y_null (true cumulative effect 0.00 mmHg) and y_sbp (true cumulative effect -10.00 mmHg), printing outcome, spec, est_a0, est_a1, est_cum = est_a0 + est_a1, and bias (est_cum minus truth), rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit two linear regressions to each outcome in that cohort, one on a0 and a1 and one that also adjusts for l0 and l1. Show each model's estimates for a0 and a1, their sum, and its bias against the truth of 0 for y_null and -10 for y_sbp. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -365,19 +376,44 @@ list(
 
 ###
 
-Adjusting for `l0` and `l1` estimates the final-period effect `est_a1 = -5.01` mmHg accurately (`+0.07` on `y_null`), yet severely distorts `est_a0`: on `y_null`, collider conditioning fabricates a `+2.04` mmHg baseline harm (`est_cum = +2.10`), and on `y_sbp`, blocking the `-2.00` mmHg `A0 -> L1 -> Y` mediation path plus collider bias shrinks `est_a0` from `-5.00` to `-1.28` mmHg (`est_cum = -6.28`, `bias = +3.72` mmHg).
+Adjusting for `l1` estimates the effect of `a1` well, -5.01 mmHg, but it distorts the effect of `a0`. On `y_sbp`, it blocks the part of the effect of `a0` that passes through `l1` and opens a collider path, so the sum is -6.28 instead of -10.
 
 ### Exercise 6
 
-Implement the parametric longitudinal g-formula via Monte Carlo standardization on that `2,500`-patient cohort (`set.seed(1)`). Fit linear models for $L_1$ given $A_0 + L_0$ and for $Y_{\text{null}}$ and $Y_{\text{sbp}}$ given $A_0 \times A_1 + L_0 + L_1$, then reset `set.seed(1)` and iterate over `(0, 0)`, `(0, 1)`, `(1, 0)`, and `(1, 1)` in row-major order (`a0` outer, `a1` inner), simulating $L_1^{a_0}$ with normal residuals of scale $\hat\sigma_{L_1}$ and averaging predicted outcomes across all `2,500` baseline `l0` values to display `strategy`, `mean_l1`, `mean_ynull`, `mean_ysbp`, `diff_null`, and `diff_sbp` (rounded to `2` decimals). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what goes wrong when a regression adjusts for `l1`?
 
 ```{r}
 #| label: longitudinal-g-formula-and-ip-weighting-6
 #| echo: false
 learnr2::question(
-  "Implement the parametric longitudinal g-formula via Monte Carlo standardization on that 2,500-patient cohort (set.seed(1)). Fit linear models for L1 given A0 + L0 and for Y_null and Y_sbp given A0 * A1 + L0 + L1, then reset set.seed(1) and iterate over (0, 0), (0, 1), (1, 0), and (1, 1) in row-major order (a0 outer, a1 inner), simulating L1^(a0) with normal residuals of scale sigma_hat_L1 and averaging predicted outcomes across all 2,500 baseline l0 values to display strategy, mean_l1, mean_ynull, mean_ysbp, diff_null, and diff_sbp (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what goes wrong when a regression adjusts for l1?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Adjusting for `l1` removes the confounding of `a1`, but it blocks the part of the effect of `a0` that passes through `l1`. It also opens a collider path through `u`, so the estimate for `a0` is biased.
+
+###
+
+The g-methods use `l1` when estimating the effect of `a1`, but they average over it, rather than hold it fixed, when estimating the effect of `a0`.
+
+### Exercise 7
+
+Replace the code to apply the parametric g-formula to the same cohort by simulation. Fit a linear model for `l1` given `a0` and `l0`, and a model for each outcome given `a0`, `a1`, their interaction, `l0`, and `l1`. Then reset `set.seed(1)` and, for the strategies (0, 0), (0, 1), (1, 0), and (1, 1) in that order, simulate `l1` and average the predicted outcomes. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: longitudinal-g-formula-and-ip-weighting-7
+#| echo: false
+learnr2::question(
+  "Replace the code to apply the parametric g-formula to the same cohort by simulation. Fit a linear model for l1 given a0 and l0, and a model for each outcome given a0, a1, their interaction, l0, and l1. Then reset set.seed(1) and, for the strategies (0, 0), (0, 1), (1, 0), and (1, 1) in that order, simulate l1 and average the predicted outcomes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -386,7 +422,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-6-answer
+#| label: longitudinal-g-formula-and-ip-weighting-7-answer
 #| echo: true
 set.seed(1)
 n <- 2500
@@ -427,19 +463,19 @@ expand_grid(a0_s = c(0, 1), a1_s = c(0, 1)) |>
 
 ###
 
-Simulating `l1` under `a0 = 1` shifts `mean_l1` down from `0.01` to `-0.88`, allowing the plug-in g-formula to propagate `a0`'s indirect path and recover `diff_null = -0.04` mmHg on `y_null` alongside `diff_sbp = -10.21` mmHg (`-5.08` for `(0, 1)` and `-5.37` for `(1, 0)`) on `y_sbp`. When discrete confounders and nonlinear links replace normal linear models, variation-independent parametric specifications can conflict with the sharp null, a theoretical pitfall known as the *g-null paradox*.
+Simulating `l1` under each value of `a0` lets the g-formula carry the effect of `a0` through `l1`, and it recovers -0.04 mmHg on `y_null` and -10.21 on `y_sbp`. With nonlinear models, the parametric g-formula can find an effect where none exists, a problem called the *g-null paradox*.
 
-### Exercise 7
+### Exercise 8
 
-Now build time-varying inverse probability weights for the same `2,500`-patient cohort (`set.seed(1)`). Fit logistic models for $\Pr[A_0 = 1 \mid L_0]$, marginal $\Pr[A_0 = 1]$ (sample mean), $\Pr[A_1 = 1 \mid A_0, L_0, L_1]$, and numerator $\Pr[A_1 = 1 \mid A_0]$, form period stabilized weights `sw0` and `sw1`, cumulative stabilized weight `sw = sw0 * sw1`, and cumulative unstabilized weight `w = w0 * w1`, and summarize `min`, `median`, `mean`, `sd`, and `max` for `sw0`, `sw1`, `sw`, and `w` (rounded to `3` decimals). Render.
+Replace the code to compute time-varying IP weights for the same cohort. Model `a0` given `l0`, and `a1` given `a0`, `l0`, and `l1`, with numerators that leave out the confounders. Summarize the stabilized weights for each period, their product, and the unstabilized product. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-7
+#| label: longitudinal-g-formula-and-ip-weighting-8
 #| echo: false
 learnr2::question(
-  "Now build time-varying inverse probability weights for the same 2,500-patient cohort (set.seed(1)). Fit logistic models for Pr[A0 = 1 | L0], marginal Pr[A0 = 1] (sample mean), Pr[A1 = 1 | A0, L0, L1], and numerator Pr[A1 = 1 | A0], form period stabilized weights sw0 and sw1, cumulative stabilized weight sw = sw0 * sw1, and cumulative unstabilized weight w = w0 * w1, and summarize min, median, mean, sd, and max for sw0, sw1, sw, and w (rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute time-varying IP weights for the same cohort. Model a0 given l0, and a1 given a0, l0, and l1, with numerators that leave out the confounders. Summarize the stabilized weights for each period, their product, and the unstabilized product. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -448,7 +484,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-7-answer
+#| label: longitudinal-g-formula-and-ip-weighting-8-answer
 #| echo: true
 set.seed(1)
 n <- 2500
@@ -492,19 +528,19 @@ cohort |>
 
 ###
 
-Multiplying weights across follow-up periods compounds dispersion (`sd` climbs from `0.313` in `sw0` and `0.616` in `sw1` to `0.913` in `sw`), yet stabilization keeps `mean(sw) = 1.000` and compresses the maximum weight more than fourfold from `139.242` (`w`) down to `29.936` (`sw`). Checking that estimated stabilized weights average near `1.00` is a routine diagnostic against gross propensity misspecification or near-nonpositivity.
+Multiplying weights across periods spreads them out, but stabilization keeps their mean at 1 and cuts the largest weight from 139.242 to 29.936. A mean far from 1 would warn of a misspecified treatment model or near-violations of positivity.
 
-### Exercise 8
+### Exercise 9
 
-Fit marginal structural mean models on that `2,500`-patient cohort (`set.seed(1)`) weighted by `sw` with participant-clustered independence generalized estimating equations (`id = id`). Compare three models—`"Null Cumulative MSM"` (`y_null` on `cum_a = a0 + a1`), `"SBP Cumulative MSM"` (`y_sbp` on `cum_a`), and `"SBP Saturated MSM"` (`y_sbp` on `a0 * a1`)—displaying `model`, `term`, `estimate`, `std.error`, `conf.low`, `conf.high`, and `p.value` rounded to `3` decimals. Render.
+Replace the code to fit marginal structural models weighted by the stabilized weights, using GEE clustered on `id`. Fit `y_null` and `y_sbp` on the number of treated periods, `a0` + `a1`, and `y_sbp` on `a0`, `a1`, and their interaction. Show each term's estimate, standard error, confidence interval, and p-value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-8
+#| label: longitudinal-g-formula-and-ip-weighting-9
 #| echo: false
 learnr2::question(
-  "Fit marginal structural mean models on that 2,500-patient cohort (set.seed(1)) weighted by sw with participant-clustered independence generalized estimating equations (id = id). Compare three models—\"Null Cumulative MSM\" (y_null on cum_a = a0 + a1), \"SBP Cumulative MSM\" (y_sbp on cum_a), and \"SBP Saturated MSM\" (y_sbp on a0 * a1)—displaying model, term, estimate, std.error, conf.low, conf.high, and p.value rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit marginal structural models weighted by the stabilized weights, using GEE clustered on id. Fit y_null and y_sbp on the number of treated periods, a0 + a1, and y_sbp on a0, a1, and their interaction. Show each term's estimate, standard error, confidence interval, and p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -513,7 +549,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-8-answer
+#| label: longitudinal-g-formula-and-ip-weighting-9-answer
 #| echo: true
 set.seed(1)
 n <- 2500
@@ -555,19 +591,19 @@ bind_rows(
 
 ###
 
-Unlike parametric g-formula models, marginal structural models are immune to the g-null paradox (`cum_a = -0.155` mmHg, `p = 0.687` on `y_null`) because $\beta_1 = 0$ makes $E[Y^{\bar a}] = \beta_0 + \beta_1 \text{cum}(\bar a)$ exact under the sharp null. On `y_sbp`, the saturated interaction is negligible (`a0:a1 = -0.535`, `p = 0.671`), and the parsimonious cumulative slope `-5.310` mmHg per period (`-10.620` mmHg for two periods) cuts the contrast's standard error below the saturated `a0 * a1` model.
+On `y_null`, the estimated effect is close to zero, because a marginal structural model does not suffer from the g-null paradox. On `y_sbp`, the interaction is negligible, and the slope of -5.310 mmHg per treated period gives a more precise estimate than the saturated model.
 
-### Exercise 9
+### Exercise 10
 
-Compare the saturated stabilized IP-weighted MSM against the parametric plug-in g-formula on `y_sbp` using a `200`-replicate nonparametric bootstrap (`set.seed(1)` for cohort generation and `set.seed(1)` before resampling) to test whether their estimates of $E[Y^{1,1}] - E[Y^{0,0}]$ diverge beyond sampling variability. Print a three-row tibble for `"Stabilized IPW MSM"`, `"Parametric G-Formula"`, and `"Difference (G-Formula - IPW)"` showing `quantity`, `estimate`, `boot_se`, `conf.low`, and `conf.high` rounded to `3` decimals. Render.
+Replace the code to bootstrap the saturated IP-weighted model and the parametric g-formula on `y_sbp`, with 200 resamples, using `set.seed(1)` both for the cohort and before resampling. Show each method's always-versus-never effect, the difference between them, and their bootstrap standard errors and intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-9
+#| label: longitudinal-g-formula-and-ip-weighting-10
 #| echo: false
 learnr2::question(
-  "Compare the saturated stabilized IP-weighted MSM against the parametric plug-in g-formula on y_sbp using a 200-replicate nonparametric bootstrap (set.seed(1) for cohort generation and set.seed(1) before resampling) to test whether their estimates of E[Y^(1,1)] - E[Y^(0,0)] diverge beyond sampling variability. Print a three-row tibble for \"Stabilized IPW MSM\", \"Parametric G-Formula\", and \"Difference (G-Formula - IPW)\" showing quantity, estimate, boot_se, conf.low, and conf.high rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to bootstrap the saturated IP-weighted model and the parametric g-formula on y_sbp, with 200 resamples, using set.seed(1) both for the cohort and before resampling. Show each method's always-versus-never effect, the difference between them, and their bootstrap standard errors and intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -576,7 +612,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-9-answer
+#| label: longitudinal-g-formula-and-ip-weighting-10-answer
 #| echo: true
 set.seed(1)
 n <- 2500
@@ -626,19 +662,19 @@ tibble(
 
 ###
 
-Whenever the parametric g-formula (`-10.207` mmHg) and IP weighting (`-10.658` mmHg) are both correctly specified, their difference (`0.451` mmHg, `95%` CI `[-1.536, 2.438]`) reflects pure sampling noise, whereas a statistically large discrepancy guarantees that at least one set of parametric models is misspecified. Notice also the efficiency gap: parametric standardization (`boot_se = 0.316`) is more than three times as precise as saturated IP weighting (`boot_se = 1.067`).
+The two estimates, -10.207 and -10.658 mmHg, differ by less than their sampling error. A large difference would mean that at least one set of models is misspecified.
 
-### Exercise 10
+### Exercise 11
 
-Verify why effect-modification terms in a marginal structural model may condition on baseline variables $V_0 \subseteq L_0$ (`v0_high = as.integer(l0 > 0)`) using numerator-conditioned weights $SW(V_0)$, but must never condition on post-treatment variables (`l1_high = as.integer(l1 > 0)`). On `y_null` (`n = 2,500`, `set.seed(1)`), fit `y_null ~ a0 * v0_high + a1` weighted by `sw_v0` alongside `y_null ~ a0 * l1_high + a1` weighted by `sw`, and display the `a0` main and interaction rows (`spec`, `term`, `estimate`, `std.error`, `conf.low`, `conf.high`, `p.value`, rounded to `3` decimals). Render.
+Replace the code to fit two weighted models of `y_null` in which the effect of `a0` varies: by whether `l0` is above 0, with weights whose numerators include it, and by whether `l1` is above 0, with the usual stabilized weights. Show the rows for `a0` and its interaction. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-10
+#| label: longitudinal-g-formula-and-ip-weighting-11
 #| echo: false
 learnr2::question(
-  "Verify why effect-modification terms in a marginal structural model may condition on baseline variables V0 <= L0 (v0_high = as.integer(l0 > 0)) using numerator-conditioned weights SW(V0), but must never condition on post-treatment variables (l1_high = as.integer(l1 > 0)). On y_null (n = 2,500, set.seed(1)), fit y_null ~ a0 * v0_high + a1 weighted by sw_v0 alongside y_null ~ a0 * l1_high + a1 weighted by sw, and display the a0 main and interaction rows (spec, term, estimate, std.error, conf.low, conf.high, p.value, rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit two weighted models of y_null in which the effect of a0 varies: by whether l0 is above 0, with weights whose numerators include it, and by whether l1 is above 0, with the usual stabilized weights. Show the rows for a0 and its interaction. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -647,7 +683,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-10-answer
+#| label: longitudinal-g-formula-and-ip-weighting-11-answer
 #| echo: true
 set.seed(1)
 n <- 2500
@@ -695,19 +731,19 @@ bind_rows(
 
 ###
 
-Conditioning on baseline `v0_high` keeps both `a0` (`-0.567`, `p = 0.295`) and `a0:v0_high` (`0.886`, `p = 0.169`) consistent with zero on `y_null`. Entering post-treatment `l1_high` into the weighted regression re-opens the $A_0 \rightarrow L_1 \leftarrow U \rightarrow Y_{\text{null}}$ collider inside the pseudo-population, yielding a spurious `+1.165` mmHg baseline effect (`p = 0.018`) when no treatment effect exists.
+A marginal structural model may include baseline effect modifiers but not post-treatment ones. Modifying by `l1` reopens the collider path and gives a false effect of 1.165 mmHg for `a0` (p-value 0.018).
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in that chunk with an exploratory two-panel dot-and-interval forest plot on the `2,500`-patient cohort (`set.seed(1)`) comparing estimated cumulative contrasts $E[Y^{1,1}] - E[Y^{0,0}]$ and `95%` confidence intervals across four estimators—`"Unadjusted OLS"`, `"L0/L1-Adjusted OLS"`, `"Stabilized IPW MSM"` (`2 * cum_a`), and `"Parametric G-Formula"`—faceted with free horizontal scales across `"Sharp-Null Benchmark (True = 0 mmHg)"` and `"Clinical SBP Cohort (True = -10 mmHg)"`, adding dashed vertical lines at `0` and `-10`. Render.
+Replace the code with a rough plot, one panel per outcome, of the always-versus-never estimates and 95% intervals from unadjusted regression, regression adjusted for `l0` and `l1`, the IP-weighted model, and the parametric g-formula. Mark the truths of 0 and -10 with dashed lines. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-11
+#| label: longitudinal-g-formula-and-ip-weighting-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory two-panel dot-and-interval forest plot on the 2,500-patient cohort (set.seed(1)) comparing estimated cumulative contrasts E[Y^(1,1)] - E[Y^(0,0)] and 95% confidence intervals across four estimators—\"Unadjusted OLS\", \"L0/L1-Adjusted OLS\", \"Stabilized IPW MSM\" (2 * cum_a), and \"Parametric G-Formula\"—faceted with free horizontal scales across \"Sharp-Null Benchmark (True = 0 mmHg)\" and \"Clinical SBP Cohort (True = -10 mmHg)\", adding dashed vertical lines at 0 and -10. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot, one panel per outcome, of the always-versus-never estimates and 95% intervals from unadjusted regression, regression adjusted for l0 and l1, the IP-weighted model, and the parametric g-formula. Mark the truths of 0 and -10 with dashed lines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -718,7 +754,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-11-answer
+#| label: longitudinal-g-formula-and-ip-weighting-12-answer
 #| echo: true
 #| fig-alt: "Two-panel horizontal dot-and-interval forest plot comparing Unadjusted OLS, L0/L1-Adjusted OLS, Stabilized IPW MSM, and Parametric G-Formula across the Sharp-Null Benchmark (dashed line at 0) and Clinical SBP Cohort (dashed line at -10). In both panels, both OLS intervals miss the dashed truth line completely while Stabilized IPW MSM and Parametric G-Formula straddle the true causal contrast."
 set.seed(1)
@@ -799,19 +835,19 @@ bind_rows(
 
 ###
 
-Placing both outcomes side by side exposes how deceptively narrow traditional regression intervals are: `L0/L1-Adjusted OLS` produces tight intervals (`[1.62, 2.58]` on `y_null` and `[-6.72, -5.85]` on `y_sbp`) that sit many standard errors to the right of the truth in both panels.
+The adjusted regression has narrow intervals that sit far to the right of the truth in both panels. Narrow intervals make a biased estimate look precise.
 
-### Exercise 12
+### Exercise 13
 
-Polish that two-panel comparison figure into a publication-ready graphic. Color-code `"Traditional Regression"` versus `"Longitudinal G-Method"`, format horizontal axis ticks with `" mmHg"` suffixes, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing `0.0` and `-10.0` mmHg g-method recovery versus `+2.10` and `-6.28` mmHg `L1`-adjusted OLS estimates, clear axis labels, and a source caption. Render.
+Improve the plot. Color the methods by whether they are traditional regressions or g-methods, and show the x-axis in mmHg. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme with the legend on top. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-12
+#| label: longitudinal-g-formula-and-ip-weighting-13
 #| echo: false
 learnr2::question(
-  "Polish that two-panel comparison figure into a publication-ready graphic. Color-code \"Traditional Regression\" versus \"Longitudinal G-Method\", format horizontal axis ticks with \" mmHg\" suffixes, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing 0.0 and -10.0 mmHg g-method recovery versus +2.10 and -6.28 mmHg L1-adjusted OLS estimates, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Color the methods by whether they are traditional regressions or g-methods, and show the x-axis in mmHg. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme with the legend on top. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -822,7 +858,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-12-answer
+#| label: longitudinal-g-formula-and-ip-weighting-13-answer
 #| echo: true
 #| fig-alt: "Two-panel horizontal forest plot of estimated cumulative blood pressure contrasts in mmHg across 2,500 simulated patients, comparing red Traditional Regression estimates (Unadjusted OLS and L0/L1-Adjusted OLS) against blue Longitudinal G-Method estimates (Stabilized IPW MSM and Parametric G-Formula). Both blue g-methods capture 0 mmHg in the Sharp-Null Benchmark and -10 mmHg in the Clinical SBP Cohort within their 95% intervals, while L0/L1-Adjusted OLS is biased upward at +2.10 mmHg and -6.28 mmHg."
 set.seed(1)
@@ -920,9 +956,34 @@ bind_rows(
 
 ###
 
-Time-varying IP weighting (`-0.31` and `-10.62` mmHg) and the parametric g-formula (`-0.05` and `-10.21` mmHg) solve treatment-confounder feedback from opposite ends: weighting models conditional treatment probabilities $f(A_k \mid \bar A_{k-1}, \bar L_k)$, whereas standardization models the conditional outcome and evolving confounder laws.
+IP weighting models treatment given the past, while the parametric g-formula models the confounder and the outcome. Both reach the truth here, -10.62 and -10.21 mmHg, from opposite ends.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: longitudinal-g-formula-and-ip-weighting-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot compares four estimates of the effect of always versus never treating, for an outcome with no effect and for blood pressure with a true effect of -10 mmHg. The two g-methods land near the truth in both panels, while the regression adjusted for `l1` gives 2.10 and -6.28 mmHg.
+
+###
+
+Both regressions miss the truth, but for different reasons. The unadjusted one is confounded, and the adjusted one conditions on a collider.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -933,7 +994,7 @@ Compare longitudinal g-formula and IP-weighted MSMs
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: longitudinal-g-formula-and-ip-weighting-13
+#| label: longitudinal-g-formula-and-ip-weighting-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare longitudinal g-formula and IP-weighted MSMs In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -952,15 +1013,15 @@ g-methods-time-varying $ git log --oneline -3
 
 ###
 
-Because IP weighting relies entirely on correct treatment models and the parametric g-formula relies entirely on correct outcome and covariate models, combining both mechanisms or modeling time-specific treatment blips offers protection against misspecification and extreme weights.
+IP weighting needs correct treatment models, and the parametric g-formula needs correct outcome and confounder models. Doubly robust estimators combine the two, so only one set has to be right.
 
 ## Doubly robust estimation and sequential g-estimation
 
-Observational cohorts with many confounders face two distinct threats: parametric model misspecification and near-violations of positivity where certain biomarker profiles almost always receive treatment. This section implements longitudinal doubly robust estimation, sequential g-estimation of structural nested mean models, joint censoring weights, and the big g-formula, concluding with a head-to-head comparison across escalating confounding strengths.
+Real cohorts risk two problems: misspecified models and near-violations of positivity. This section tries doubly robust estimation, sequential g-estimation, censoring weights, and the big g-formula, and ends by comparing the methods as positivity weakens.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that generates the same `2,500`-patient cohort (`set.seed(1)`) and implements the longitudinal doubly robust estimator for static strategy $(a_0, a_1)$: fit logistic propensity models $\hat\pi_0 = \widehat{\Pr}[A_0 = a_0 \mid L_0]$ and $\hat\pi_1 = \widehat{\Pr}[A_1 = a_1 \mid A_0 = a_0, L_0, L_1]$, fit sequential outcome regressions $\hat b_1(L_0, L_1)$ among patients with $(A_0 = a_0, A_1 = a_1)$ and $\hat b_0(L_0)$ regressing $\hat b_1$ on $L_0$ among patients with $A_0 = a_0$, and average the individual augmented scores $\hat U_{\text{DR}} = \hat b_0 + \frac{I(A_0 = a_0, A_1 = a_1)}{\hat\pi_0 \hat\pi_1}(Y - \hat b_1) + \frac{I(A_0 = a_0)}{\hat\pi_0}(\hat b_1 - \hat b_0)$. Print `outcome`, `mu_00`, `mu_11`, `dr_contrast`, analytic influence-function `se`, `conf.low`, and `conf.high` (rounded to `2` decimals) for `y_null` and `y_sbp`. Render.
+Start a new chunk that regenerates the same cohort and computes the doubly robust estimate of the always-versus-never effect for both outcomes. Combine logistic treatment models for each period with sequential outcome regressions, and show the two strategy means, their contrast, and its influence-function standard error and 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -968,7 +1029,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that generates the same 2,500-patient cohort (set.seed(1)) and implements the longitudinal doubly robust estimator for static strategy (a0, a1): fit logistic propensity models pi0_hat = Pr[A0 = a0 | L0] and pi1_hat = Pr[A1 = a1 | A0 = a0, L0, L1], fit sequential outcome regressions b1_hat(L0, L1) among patients with (A0 = a0, A1 = a1) and b0_hat(L0) regressing b1_hat on L0 among patients with A0 = a0, and average the individual augmented scores U_DR = b0_hat + [I(A0 = a0, A1 = a1) / (pi0_hat * pi1_hat)] * (Y - b1_hat) + [I(A0 = a0) / pi0_hat] * (b1_hat - b0_hat). Print outcome, mu_00, mu_11, dr_contrast, analytic influence-function se, conf.low, and conf.high (rounded to 2 decimals) for y_null and y_sbp. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that regenerates the same cohort and computes the doubly robust estimate of the always-versus-never effect for both outcomes. Combine logistic treatment models for each period with sequential outcome regressions, and show the two strategy means, their contrast, and its influence-function standard error and 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1041,11 +1102,11 @@ map_dfr(
 
 ###
 
-Iterative conditional expectation ($\mathbb{P}_n[\hat b_0(L_0)]$) is an algebraic representation of the longitudinal g-formula, and adding the two inverse-probability residual terms turns it into Robins et al.'s augmented IPW estimator (closely allied to Bang and Robins's clever-covariate plug-in TMLE). On our cohort, it recovers `-0.09` mmHg (`[-0.88, 0.69]`) on `y_null` and `-10.28` mmHg (`[-10.99, -9.58]`, `se = 0.36`) on `y_sbp`.
+The estimator starts from the iterated outcome regressions, which are a form of the g-formula, and adds two inverse-probability correction terms. It gives -0.09 mmHg on `y_null` and -10.28 on `y_sbp`.
 
 ### Exercise 2
 
-Test longitudinal *multiple ($K + 2$) robustness* on `y_sbp` (`n = 2,500`, `set.seed(1)`, true contrast `-10.00` mmHg) by comparing unstabilized `ipw`, sequential iterated `gformula`, and `doubly_robust` across five specification scenarios where misspecified models drop `l0` and `l1` (intercept-only): (1) all models correct, (2) treatment models correct and outcome models wrong, (3) treatment models wrong and outcome models correct, (4) mixed $K + 2$ (`k = 0` treatment correct and `k = 1` outcome correct, while `k = 1` treatment and `k = 0` outcome are wrong), and (5) all models wrong. Print the five-row comparison rounded to `2` decimals. Render.
+Replace the code to compare IP weighting, the iterated g-formula, and the doubly robust estimator on `y_sbp` in five scenarios, where a wrong model leaves out `l0` and `l1`: all models right, only the treatment models right, only the outcome models right, the first-period treatment and second-period outcome models right, and all wrong. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1053,7 +1114,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-2
 #| echo: false
 learnr2::question(
-  "Test longitudinal multiple (K + 2) robustness on y_sbp (n = 2,500, set.seed(1), true contrast -10.00 mmHg) by comparing unstabilized ipw, sequential iterated gformula, and doubly_robust across five specification scenarios where misspecified models drop l0 and l1 (intercept-only): (1) all models correct, (2) treatment models correct and outcome models wrong, (3) treatment models wrong and outcome models correct, (4) mixed K + 2 (k = 0 treatment correct and k = 1 outcome correct, while k = 1 treatment and k = 0 outcome are wrong), and (5) all models wrong. Print the five-row comparison rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare IP weighting, the iterated g-formula, and the doubly robust estimator on y_sbp in five scenarios, where a wrong model leaves out l0 and l1: all models right, only the treatment models right, only the outcome models right, the first-period treatment and second-period outcome models right, and all wrong. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1139,11 +1200,11 @@ tibble(
 
 ###
 
-Row `4` illustrates $K + 2$ (`3`-way) robustness with $K = 1$: when baseline propensity $\hat\pi_0$ is right (`k = 0`) and final outcome regression $\hat b_1$ is right (`k = 1`), singly robust `ipw` (`-4.86`) and `gformula` (`-8.48`) both fail, yet `doubly_robust` stays unbiased at `-10.23` mmHg! Only in row `5`, where every component is wrong, does `doubly_robust` revert to the unadjusted `-3.61` mmHg association.
+In the fourth scenario, IP weighting (-4.86) and the g-formula (-8.48) both fail, but the doubly robust estimate stays near the truth at -10.23 mmHg. The doubly robust estimator is correct in more combinations of right and wrong models than either method alone.
 
 ### Exercise 3
 
-Turn to structural nested mean models (SNMMs) and g-estimation at follow-up time $k = 1$ on `y_sbp` (`n = 2,500`, `set.seed(1)`). Across integer candidate blips `psi1_cand` from `-8` to `-2`, form candidate untreated-at-`1` outcomes $H_1(\psi_1^\dagger) = Y_{\text{sbp}} - \psi_1^\dagger A_1$, fit a logistic model of `a1` on `h1 + a0 + l0 + l1`, and print `psi1_cand`, `alpha1_hat` (`4` decimals), `z_stat` (`2` decimals), and `p_value` (`3` decimals) for the `h1` term. Render.
+Replace the code to g-estimate the effect of `a1` on `y_sbp` by grid search. For each candidate from -8 to -2, subtract the candidate times `a1` from the outcome, add the result to a logistic model of `a1` on `a0`, `l0`, and `l1`, and show its coefficient, z statistic, and p-value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1151,7 +1212,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-3
 #| echo: false
 learnr2::question(
-  "Turn to structural nested mean models (SNMMs) and g-estimation at follow-up time k = 1 on y_sbp (n = 2,500, set.seed(1)). Across integer candidate blips psi1_cand from -8 to -2, form candidate untreated-at-1 outcomes H1(psi1_cand) = Y_sbp - psi1_cand * A1, fit a logistic model of a1 on h1 + a0 + l0 + l1, and print psi1_cand, alpha1_hat (4 decimals), z_stat (2 decimals), and p_value (3 decimals) for the h1 term. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to g-estimate the effect of a1 on y_sbp by grid search. For each candidate from -8 to -2, subtract the candidate times a1 from the outcome, add the result to a logistic model of a1 on a0, l0, and l1, and show its coefficient, z statistic, and p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1189,11 +1250,11 @@ map_dfr(-8:-2, \(psi1_cand) {
 
 ###
 
-Under sequential exchangeability $Y^{a_0, 0} \perp\!\!\!\perp A_1 \mid A_0, L_0, L_1$, the true potential outcome with time-`1` treatment removed cannot predict `a1` once `(a0, l0, l1)` are controlled. As `psi1_cand` sweeps from `-8` to `-2`, `alpha1_hat` crosses zero cleanly at `psi1_cand = -5` (`alpha1_hat = -0.0015`, `p_value = 0.899`), pinpointing the true `-5.00` mmHg time-`1` blip.
+Under sequential exchangeability, the outcome with time-1 treatment removed cannot predict `a1` once `a0`, `l0`, and `l1` are known. The coefficient crosses zero at -5, the true effect of `a1`.
 
 ### Exercise 4
 
-Replace the grid search with closed-form sequential g-estimation on both `y_null` and `y_sbp` (`n = 2,500`, `set.seed(1)`). First peel off time-`1` treatment via $\hat\psi_1 = \frac{\sum (A_1 - \hat p_1) Y}{\sum (A_1 - \hat p_1) A_1}$ where $\hat p_1 = \widehat{\Pr}[A_1 = 1 \mid A_0, L_0, L_1]$ and set $\hat H_1 = Y - \hat\psi_1 A_1$, then peel off baseline treatment via $\hat\psi_0 = \frac{\sum (A_0 - \hat p_0) \hat H_1}{\sum (A_0 - \hat p_0) A_0}$ where $\hat p_0 = \widehat{\Pr}[A_0 = 1 \mid L_0]$, printing `outcome`, untreated baseline mean `mean_y00` ($\overline{\hat H_1 - \hat\psi_0 A_0}$), `psi0_hat`, `psi1_hat`, and `cum_effect = psi0_hat + psi1_hat` rounded to `2` decimals. Render.
+Replace the code to run closed-form sequential g-estimation on both outcomes. Estimate the effect of `a1` first and remove it from the outcome, then estimate the effect of `a0` using only `l0`. Show the mean outcome under no treatment, both effects, and their sum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1201,7 +1262,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-4
 #| echo: false
 learnr2::question(
-  "Replace the grid search with closed-form sequential g-estimation on both y_null and y_sbp (n = 2,500, set.seed(1)). First peel off time-1 treatment via psi1_hat = sum((A1 - p1_hat) * Y) / sum((A1 - p1_hat) * A1) where p1_hat = Pr[A1 = 1 | A0, L0, L1] and set H1_hat = Y - psi1_hat * A1, then peel off baseline treatment via psi0_hat = sum((A0 - p0_hat) * H1_hat) / sum((A0 - p0_hat) * A0) where p0_hat = Pr[A0 = 1 | L0], printing outcome, untreated baseline mean mean_y00 (mean of H1_hat - psi0_hat * A0), psi0_hat, psi1_hat, and cum_effect = psi0_hat + psi1_hat rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to run closed-form sequential g-estimation on both outcomes. Estimate the effect of a1 first and remove it from the outcome, then estimate the effect of a0 using only l0. Show the mean outcome under no treatment, both effects, and their sum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1255,11 +1316,11 @@ bind_rows(
 
 ###
 
-Peeling backward reconstructs $\hat H_1 \approx Y^{A_0, 0}$ at time `1` using `l1`, then estimates $\hat\psi_0 = -5.22$ mmHg (`E[Y^{1,0} - Y^{0,0}]`) at time `0` conditioning only on `l0`—never conditioning on collider `l1` when estimating `a0`'s effect! Both `y_null` (`cum_effect = -0.09`) and `y_sbp` (`cum_effect = -10.24`, `mean_y00 = 140.10`) match the truth without requiring local rank preservation to hold at the individual level.
+Working backward, g-estimation uses `l1` to estimate the effect of `a1`, but never conditions on `l1` when estimating the effect of `a0`. The sums are -0.09 on `y_null` and -10.24 on `y_sbp`, both close to the truth.
 
 ### Exercise 5
 
-Unlike marginal structural models, structural nested mean models can estimate effect modification by time-varying covariates $L_1$, at the cost of bias if that modification is omitted. Create `y_het = y_sbp - 6.0 * a1 * l1` on the `2,500`-patient cohort (`set.seed(1)`), so true $E[Y_{\text{het}}^{1,1} - Y_{\text{het}}^{0,0}] = -10.00 - 6.0 \times (-0.80) = -5.20$ mmHg, and compare three estimators of that cumulative contrast: (1) an effect-modified SNMM with $\gamma_1(L_1) = \psi_{10} + \psi_{11} L_1$ combined with $\hat\psi_0 + \hat\psi_{10} + \hat\psi_{11} \hat E[L_1^1]$, (2) a misspecified constant-blip SNMM ignoring $A_1 \times L_1$, and (3) a saturated stabilized IPW MSM (`y_het ~ a0 * a1`), rounding columns to `2` decimals. Render.
+Replace the code to add `y_het`, equal to `y_sbp` minus 6 times `a1` times `l1`, whose true always-versus-never effect is -5.20 mmHg. Compare a structural nested mean model whose effect of `a1` varies with `l1`, one with a constant effect, and the saturated IP-weighted model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1267,7 +1328,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-5
 #| echo: false
 learnr2::question(
-  "Unlike marginal structural models, structural nested mean models can estimate effect modification by time-varying covariates L1, at the cost of bias if that modification is omitted. Create y_het = y_sbp - 6.0 * a1 * l1 on the 2,500-patient cohort (set.seed(1)), so true E[Y_het^(1,1) - Y_het^(0,0)] = -10.00 - 6.0 * (-0.80) = -5.20 mmHg, and compare three estimators of that cumulative contrast: (1) an effect-modified SNMM with gamma1(L1) = psi10 + psi11 * L1 combined with psi0_hat + psi10_hat + psi11_hat * E_hat[L1^1], (2) a misspecified constant-blip SNMM ignoring A1 * L1, and (3) a saturated stabilized IPW MSM (y_het ~ a0 * a1), rounding columns to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to add y_het, equal to y_sbp minus 6 times a1 times l1, whose true always-versus-never effect is -5.20 mmHg. Compare a structural nested mean model whose effect of a1 varies with l1, one with a constant effect, and the saturated IP-weighted model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1331,11 +1392,11 @@ tibble(
 
 ###
 
-Because baseline treatment lowers `l1` (`mean_l1_a1 = -0.89`) and `a1` works best when `l1` is high (`psi11_l1 = -6.06`), sustained `(1, 1)` weakens `a1`'s marginal punch to `-5.20` mmHg: both the `L1`-modified SNMM (`-4.99`) and the `L1`-agnostic IPW MSM (`-4.94`) capture that attenuation, whereas the misspecified constant-blip SNMM (`-6.17`) overstates benefit by nearly `1` mmHg. Modeling time-varying effect modification directly in an SNMM buys precision when specified accurately while risking bias that a marginal structural model avoids.
+The model whose effect varies with `l1` gives -4.99 mmHg and the IP-weighted model -4.94, but the constant-effect model overstates the benefit at -6.17. Structural nested mean models can model effect modification by a time-varying confounder, but they are biased if they leave it out.
 
 ### Exercise 6
 
-Treat loss to follow-up before blood-pressure measurement as a time-varying intervention $\bar c = \bar 0$. Generate the `2,500`-patient cohort (`set.seed(1)`), then reset `set.seed(1)` to draw dropout indicator `c1` with probability $\text{expit}(-2.0 + 1.8 A_1 + 1.4 A_1 L_1 - 0.5 L_0)$, compute stabilized censoring weights $SW^C = \frac{\widehat{\Pr}[C_1 = 0 \mid A_0 \times A_1]}{\widehat{\Pr}[C_1 = 0 \mid A_0 + A_1 \times L_1 + L_0]}$, and among uncensored patients (`c1 == 0`) compare saturated `a0 * a1` cumulative contrasts on `y_null` and `y_sbp` under `"Complete-Case Unweighted"`, `"Treatment IPW Only (SW_A)"`, and `"Joint Treatment + Censoring IPW (SW_A * SW_C)"` (rounded to `2` decimals). Render.
+Replace the code to add loss to follow-up. After generating the cohort, reset `set.seed(1)` and draw a binary dropout `c1` with log-odds -2 + 1.8 `a1` + 1.4 times `a1` times `l1` - 0.5 `l0`. Among those who stay, compare the saturated contrast on both outcomes with no weights, treatment weights only, and treatment times stabilized censoring weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1343,7 +1404,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-6
 #| echo: false
 learnr2::question(
-  "Treat loss to follow-up before blood-pressure measurement as a time-varying intervention c_bar = 0. Generate the 2,500-patient cohort (set.seed(1)), then reset set.seed(1) to draw dropout indicator c1 with probability expit(-2.0 + 1.8 * A1 + 1.4 * A1 * L1 - 0.5 * L0), compute stabilized censoring weights SW_C = Pr[C1 = 0 | A0 * A1] / Pr[C1 = 0 | A0 + A1 * L1 + L0], and among uncensored patients (c1 == 0) compare saturated a0 * a1 cumulative contrasts on y_null and y_sbp under \"Complete-Case Unweighted\", \"Treatment IPW Only (SW_A)\", and \"Joint Treatment + Censoring IPW (SW_A * SW_C)\" (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to add loss to follow-up. After generating the cohort, reset set.seed(1) and draw a binary dropout c1 with log-odds -2 + 1.8 a1 + 1.4 times a1 times l1 - 0.5 l0. Among those who stay, compare the saturated contrast on both outcomes with no weights, treatment weights only, and treatment times stabilized censoring weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1416,11 +1477,11 @@ tibble(
 
 ###
 
-Because `28.8%` of patients drop out and high-`l1` recipients of `a1 = 1` leave preferentially, restricting to `c1 == 0` under `SW_A` alone overstates blood-pressure reduction through collider selection (`est_null = -1.42`, `est_sbp = -12.80` mmHg). Multiplying by `SW_C` makes censoring independent of covariate history in the pseudo-population, pulling `est_null` back to `-0.35` mmHg and `est_sbp` to `-11.00` mmHg for the joint estimand $E[Y^{1,1,\bar c = \bar 0}] - E[Y^{0,0,\bar c = \bar 0}]$.
+Dropout affects 28.8% of patients, mostly treated patients with high `l1`, so treatment weights alone overstate the benefit at -12.80 mmHg. Adding censoring weights pulls the estimate back to -11.00.
 
 ### Exercise 7
 
-Illustrate the *big g-formula* over factuals $(A, L, Y, U)$ when unmeasured severity $U$ directly confounds treatment assignment. Set `set.seed(1)` for `n = 2500` and generate the same cohort except add `+ 1.0 * u` inside both the `a0` and `a1` treatment logits, then compare `"Observed-Data IPW (L0, L1)"`, `"Observed-Data G-Formula (L0, L1)"`, `"Observed-Data Sequential G-Estimation (L0, L1)"`, and `"Oracle Big G-Formula (L0, L1, U)"` (which includes `u` in both g-formula regressions), reporting `method`, `conditioning_set`, `estimate`, and `bias_vs_neg10` rounded to `2` decimals. Render.
+Replace the code with a new cohort in which `u` also affects treatment: `set.seed(1)`, the same variables without `y_null`, and 1.0 `u` added to the log-odds of both `a0` and `a1`. Compare IP weighting, the g-formula, and sequential g-estimation, all using `l0` and `l1`, with a g-formula that also uses `u`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1428,7 +1489,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-7
 #| echo: false
 learnr2::question(
-  "Illustrate the big g-formula over factuals (A, L, Y, U) when unmeasured severity U directly confounds treatment assignment. Set set.seed(1) for n = 2500 and generate the same cohort except add + 1.0 * u inside both the a0 and a1 treatment logits, then compare \"Observed-Data IPW (L0, L1)\", \"Observed-Data G-Formula (L0, L1)\", \"Observed-Data Sequential G-Estimation (L0, L1)\", and \"Oracle Big G-Formula (L0, L1, U)\" (which includes u in both g-formula regressions), reporting method, conditioning_set, estimate, and bias_vs_neg10 rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a new cohort in which u also affects treatment: set.seed(1), the same variables without y_null, and 1.0 u added to the log-odds of both a0 and a1. Compare IP weighting, the g-formula, and sequential g-estimation, all using l0 and l1, with a g-formula that also uses u. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1488,11 +1549,11 @@ tibble(
 
 ###
 
-Adding direct $U \rightarrow A_k$ arrows breaks sequential exchangeability given $L = (L_0, L_1)$, causing all three observed-data g-methods to agree closely around the same biased functional (`-4.33` to `-4.96` mmHg, `bias > +5.0` mmHg) while only the oracle *big g-formula* over $X = (L_0, L_1, U)$ recovers `-10.53` mmHg. Nonparametric identification asks a purely graphical d-separation question: whether the big g-formula reduces to a functional of observed $(A, L, Y)$ alone, as in our main cohort where $U$ enters $L_1$ and $Y$ without pointing into $A_0$ or $A_1$.
+Once `u` affects treatment, sequential exchangeability fails, and the three methods agree on a biased answer between -4.33 and -4.96 mmHg. Only the *big g-formula*, which includes the unmeasured `u`, comes close to the truth, at -10.53.
 
 ### Exercise 8
 
-Return to our main `2,500`-patient clinical cohort (`set.seed(1)`, sequential exchangeability satisfied, true effect `-10.00` mmHg) and benchmark all five methods—`"L0/L1-Adjusted OLS"`, `"Stabilized IPW MSM"` (saturated), `"Longitudinal Doubly Robust"`, `"Sequential G-Estimation"`, and `"Parametric G-Formula"`—across `200` nonparametric bootstrap resamples (`set.seed(1)`). Display `method`, `estimate`, `bias`, `boot_se`, `conf.low`, and `conf.high` rounded to `2` decimals. Render.
+Return to the main cohort and compare five methods on `y_sbp`: regression adjusted for `l0` and `l1`, the saturated IP-weighted model, the doubly robust estimator, sequential g-estimation, and the parametric g-formula. Use 200 bootstrap resamples with `set.seed(1)`, and show each method's estimate, bias, standard error, and interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1500,7 +1561,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-8
 #| echo: false
 learnr2::question(
-  "Return to our main 2,500-patient clinical cohort (set.seed(1), sequential exchangeability satisfied, true effect -10.00 mmHg) and benchmark all five methods—\"L0/L1-Adjusted OLS\", \"Stabilized IPW MSM\" (saturated), \"Longitudinal Doubly Robust\", \"Sequential G-Estimation\", and \"Parametric G-Formula\"—across 200 nonparametric bootstrap resamples (set.seed(1)). Display method, estimate, bias, boot_se, conf.low, and conf.high rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Return to the main cohort and compare five methods on y_sbp: regression adjusted for l0 and l1, the saturated IP-weighted model, the doubly robust estimator, sequential g-estimation, and the parametric g-formula. Use 200 bootstrap resamples with set.seed(1), and show each method's estimate, bias, standard error, and interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1598,11 +1659,11 @@ tibble(
 
 ###
 
-All four g-methods center tightly near `-10.00` mmHg (`-10.66` to `-10.21`), whereas `L0/L1-Adjusted OLS` sits `+3.72` mmHg off target (`[-6.70, -5.87]`). Augmenting IP weighting with outcome regressions in `Longitudinal Doubly Robust` slashes `boot_se` nearly threefold from `1.07` mmHg down to `0.37` mmHg, approaching the `0.32` mmHg precision of `Sequential G-Estimation` and `Parametric G-Formula`.
+All four g-methods land near -10 mmHg, while the adjusted regression is 3.72 mmHg off. Adding outcome models to IP weighting cuts the standard error from 1.07 to 0.37 mmHg.
 
 ### Exercise 9
 
-Now stress-test positivity by scaling the `a0` and `a1` logistic linear predictors by `k_mult` across `{0.5, 1.5, 2.5}` (setting `set.seed(1)` inside each `2,000`-patient cohort so underlying `l0`, `u`, and outcome errors stay matched). For each `k_mult`, compute maximum stabilized weight `max_sw`, minimum propensity probability `min_ps`, and analytic point estimates and standard errors for all five methods, printing all `15` rows rounded to `2` decimals. Render.
+Replace the code to weaken positivity. Multiply the log-odds of both `a0` and `a1` by 0.5, 1.5, and 2.5, generating a 2,000-patient cohort with `set.seed(1)` and no `y_null` for each. For each multiplier, show the largest stabilized weight, the smallest propensity score, and the estimate and standard error of all five methods. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1610,7 +1671,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-9
 #| echo: false
 learnr2::question(
-  "Now stress-test positivity by scaling the a0 and a1 logistic linear predictors by k_mult across {0.5, 1.5, 2.5} (setting set.seed(1) inside each 2,000-patient cohort so underlying l0, u, and outcome errors stay matched). For each k_mult, compute maximum stabilized weight max_sw, minimum propensity probability min_ps, and analytic point estimates and standard errors for all five methods, printing all 15 rows rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to weaken positivity. Multiply the log-odds of both a0 and a1 by 0.5, 1.5, and 2.5, generating a 2,000-patient cohort with set.seed(1) and no y_null for each. For each multiplier, show the largest stabilized weight, the smallest propensity score, and the estimate and standard error of all five methods. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1731,11 +1792,11 @@ map_dfr(c(0.5, 1.5, 2.5), eval_positivity) |>
 
 ###
 
-As `k_mult` climbs from `0.5` to `2.5`, `max_sw` surges from `7.00` to `131.32` and `se` quadruples for `Stabilized IPW MSM` (`0.56` to `2.26` mmHg) and quintuples for `Longitudinal Doubly Robust` (`0.33` to `1.73` mmHg) because both divide by $\hat\pi_0 \hat\pi_1$. `Sequential G-Estimation` (`se = 0.33` to `0.41` mmHg) weights by bounded residuals $(A_k - \hat p_k)$ rather than inverse probabilities, remaining stable under near-nonpositivity.
+As the multiplier rises, the largest weight grows to 131.32, and the standard errors of IP weighting and the doubly robust estimator grow fourfold or more. Sequential g-estimation stays stable, because it weights by residuals rather than dividing by probabilities.
 
 ### Exercise 10
 
-Expand that positivity evaluation across all five multipliers `k_mult` in `{0.5, 1.0, 1.5, 2.0, 2.5}` (`n = 2,000`, `set.seed(1)` per multiplier), adding `conf.low = estimate - 1.96 * se`, `conf.high = estimate + 1.96 * se`, and `ci_width = conf.high - conf.low`, and print a five-column wide summary of `ci_width` by `k_mult` and `max_sw` across the five estimators (rounded to `2` decimals). Render.
+Replace the code to run all five multipliers, 0.5, 1.0, 1.5, 2.0, and 2.5, and show a wide table of each method's 95% interval width by multiplier, alongside the largest stabilized weight. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1743,7 +1804,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-and-sequential-g-estimation-10
 #| echo: false
 learnr2::question(
-  "Expand that positivity evaluation across all five multipliers k_mult in {0.5, 1.0, 1.5, 2.0, 2.5} (n = 2,000, set.seed(1) per multiplier), adding conf.low = estimate - 1.96 * se, conf.high = estimate + 1.96 * se, and ci_width = conf.high - conf.low, and print a five-column wide summary of ci_width by k_mult and max_sw across the five estimators (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to run all five multipliers, 0.5, 1.0, 1.5, 2.0, and 2.5, and show a wide table of each method's 95% interval width by multiplier, alongside the largest stabilized weight. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1856,11 +1917,11 @@ map_dfr(c(0.5, 1.0, 1.5, 2.0, 2.5), eval_positivity) |>
 
 ###
 
-Across the five regimes, `max_sw` climbs monotonically (`7.0`, `8.4`, `18.2`, `42.0`, `131.3`), expanding `IPW_MSM` interval width from `2.18` to `8.86` mmHg and `Doubly_Robust` width from `1.30` to `6.79` mmHg. Meanwhile, `Seq_GEst` (`1.29` to `1.59` mmHg) and `G_Formula` (`1.30` to `1.57` mmHg) widen by barely `0.3` mmHg because unsaturated structural models extrapolate smoothly across sparse propensity cells.
+The interval for IP weighting widens from 2.18 to 8.86 mmHg, while those for sequential g-estimation and the g-formula widen by only about 0.3 mmHg. Their models smooth over sparse groups of patients instead of dividing by tiny probabilities.
 
 ### Exercise 11
 
-Replace the code in that chunk with an exploratory line-and-interval plot of `estimate` and `95%` confidence intervals (`conf.low` to `conf.high`) against `k_mult` (`0.5` to `2.5`) colored by `method` across all five estimators, dodging intervals horizontally so none overlap and adding a dashed horizontal truth line at `-10` mmHg. Render.
+Replace the code with a rough plot of each method's estimate and 95% interval against the multiplier, colored by method, with the intervals dodged so they do not overlap and a dashed line at the truth of -10. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1868,7 +1929,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: doubly-robust-and-sequential-g-estimation-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory line-and-interval plot of estimate and 95% confidence intervals (conf.low to conf.high) against k_mult (0.5 to 2.5) colored by method across all five estimators, dodging intervals horizontally so none overlap and adding a dashed horizontal truth line at -10 mmHg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of each method's estimate and 95% interval against the multiplier, colored by method, with the intervals dodged so they do not overlap and a dashed line at the truth of -10. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1995,11 +2056,11 @@ map_dfr(c(0.5, 1.0, 1.5, 2.0, 2.5), eval_positivity) |>
 
 ###
 
-Even on default axes, two contrasting failure modes jump out: `L0/L1-Adjusted OLS` hovers around `-6.1` mmHg with deceptively tiny error bars across every regime, whereas inverse-probability methods preserve unbiasedness at the cost of rapidly ballooning uncertainty once `k_mult` reaches `2.0` and `2.5`.
+The adjusted regression sits near -6.1 mmHg with tiny intervals at every multiplier. The inverse-probability methods stay centered on the truth, but their intervals balloon at 2.0 and 2.5.
 
 ### Exercise 12
 
-Polish that positivity-sensitivity graphic into a publication-ready figure. Label each horizontal tick with its multiplier and maximum stabilized weight (`0.5x` with `Max SW = 7.0` up to `2.5x` with `Max SW = 131.3`), format the vertical axis with `" mmHg"` labels, apply a clear five-method palette and `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle contrasting OLS bias (`-6.1` mmHg) and IPW/DR interval blowup (`8.9` and `6.8` mmHg wide at `2.5x`) against `Sequential G-Estimation` and `Parametric G-Formula` (`1.6` mmHg wide), readable axis titles, and a source caption. Render.
+Improve the plot. Label each multiplier with its largest stabilized weight, and show the y-axis in mmHg. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme with the legend on top. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -2007,7 +2068,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: doubly-robust-and-sequential-g-estimation-12
 #| echo: false
 learnr2::question(
-  "Polish that positivity-sensitivity graphic into a publication-ready figure. Label each horizontal tick with its multiplier and maximum stabilized weight (0.5x with Max SW = 7.0 up to 2.5x with Max SW = 131.3), format the vertical axis with \" mmHg\" labels, apply a clear five-method palette and theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle contrasting OLS bias (-6.1 mmHg) and IPW/DR interval blowup (8.9 and 6.8 mmHg wide at 2.5x) against Sequential G-Estimation and Parametric G-Formula (1.6 mmHg wide), readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label each multiplier with its largest stabilized weight, and show the y-axis in mmHg. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme with the legend on top. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -2174,13 +2235,38 @@ pos_df |>
 
 ###
 
-No single g-method dominates every longitudinal problem: IP weighting and doubly robust plug-in estimators avoid modeling time-varying effect modification, whereas sequential g-estimation and the parametric g-formula retain sharp precision (`1.6` mmHg intervals) when deterministic clinical rules push propensity scores close to `0` or `1`.
+No g-method is best for every problem. IP weighting and doubly robust estimators avoid modeling time-varying effect modification, while sequential g-estimation and the g-formula stay precise when positivity is nearly violated.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: doubly-robust-and-sequential-g-estimation-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the estimates of five methods as positivity weakens, from a multiplier of 0.5 to 2.5. The adjusted regression stays biased near -6.1 mmHg, the IP-weighted and doubly robust intervals grow to 8.9 and 6.8 mmHg wide, and sequential g-estimation and the g-formula stay about 1.6 mmHg wide.
+
+###
+
+Weak positivity shows up first as very large weights. Checking the largest weights is a cheap way to spot it before trusting an IP-weighted estimate.
 
 ## Summary
 
-This tutorial covered "Chapter 21: G-Methods for Time-Varying Treatments" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to estimate the causal effects of sustained treatment strategies under treatment-confounder feedback using the longitudinal g-formula, time-varying inverse probability weighting of marginal structural models, longitudinal doubly robust estimation, and sequential g-estimation of structural nested mean models.
+This tutorial covered "Chapter 21: G-Methods for Time-Varying Treatments" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how the g-formula, IP weighting, doubly robust estimation, and sequential g-estimation estimate the effect of a sustained treatment strategy under treatment-confounder feedback.
 
-For foundational derivations of longitudinal doubly robust and structural nested estimators, see Heejung Bang and James M. Robins's `2005` *Biometrics* paper [*Doubly Robust Estimation in Missing Data and Causal Inference Models*](https://doi.org/10.1111/j.1541-0420.2005.00377.x) and Stijn Vansteelandt and Marshall Joffe's `2014` *Statistical Science* review [*Structural Nested Models and G-Estimation: The Partially Realized Promise*](https://doi.org/10.1214/14-STS493).
+For more, see Bang and Robins's [*Doubly Robust Estimation in Missing Data and Causal Inference Models*](https://doi.org/10.1111/j.1541-0420.2005.00377.x) and Vansteelandt and Joffe's [*Structural Nested Models and G-Estimation: The Partially Realized Promise*](https://doi.org/10.1214/14-STS493).
 
 ### Exercise 1
 
@@ -2204,7 +2290,7 @@ Your answer should look like `https://github.com/your-github-username/g-methods-
 
 ###
 
-Your completed Quarto analysis demonstrates why naive `L1`-adjusted regression fails on both the sharp-null (`+2.10` mmHg) and `-10.00` mmHg clinical (`-6.28` mmHg) feedback cohorts while longitudinal standardization (`-10.21`), stabilized IP-weighted MSMs (`-10.66`), $K + 2$ doubly robust estimation (`-10.28`), and sequential g-estimation (`-10.24`) recover the true cumulative effect.
+Your analysis shows that regression adjusted for `l1` misses the -10 mmHg effect, giving -6.28, while every g-method recovers it.
 
 ### Exercise 2
 
@@ -2232,7 +2318,7 @@ Your answer should look like `https://your-github-username.github.io/g-methods-t
 
 ###
 
-The next tutorial, "Target Trial Emulation," pairs these longitudinal g-methods with explicit eligibility, treatment-assignment, and time-zero alignment rules to emulate randomized clinical trials from observational health records.
+The g-methods here compare strategies fixed in advance, such as always treating versus never treating. A strategy could instead depend on a patient's evolving `l1`, a *dynamic* strategy, and the same methods apply.
 
 ## Your Answers
 

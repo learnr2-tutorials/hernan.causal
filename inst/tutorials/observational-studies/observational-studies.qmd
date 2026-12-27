@@ -31,7 +31,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 3: Observational Studies from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how conditional exchangeability, positivity, and consistency anchor observational analyses to a hypothetical target trial, and how nonparametric standardization and inverse probability weighting estimate the effect of smoking cessation on weight gain in the NHANES I Epidemiologic Follow-Up Study.
+This tutorial covers Chapter 3: Observational Studies from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn the three conditions an observational study needs in order to stand in for a randomized experiment, and use standardization and inverse probability weighting to estimate the effect of quitting smoking on weight gain. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -69,7 +69,7 @@ analysis_files
 
 ###
 
-Randomized experiments establish causal effects by design because investigators control treatment assignment, whereas observational studies record treatments chosen in everyday life. Treating an observational dataset as a conditionally randomized experiment requires pairing observed records with explicit untestable assumptions about how treatment was selected and defined.
+In a randomized experiment, the investigators assign treatment. In an observational study, people choose their own treatment, so any causal claim rests on assumptions about how that choice was made.
 
 ### Exercise 2
 
@@ -99,11 +99,11 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for stratified summaries and graphics alongside **scales** and **boot** for axis formatting and bootstrap uncertainty. The **causaldata** package ships both the `20`-row `greek_data` heart-transplant cohort from Part I of the textbook and `nhefs_complete`, the `1,566`-person smoking-cessation follow-up cohort analyzed throughout Parts I and II.
+The **causaldata** package holds both datasets in this tutorial: `greek_data`, with 20 heart-transplant patients, and `nhefs_complete`, with 1,566 smokers followed from the early 1970s to 1982.
 
 ## Identifiability conditions and target trials
 
-An observational study emulates a conditionally randomized target trial when three identifiability conditions hold: conditional exchangeability ($Y^a \perp\!\!\!\perp A \mid L$), positivity ($\Pr[A = a \mid L = l] > 0$), and consistency ($Y^a = Y$ when $A = a$). Using `greek_data` and fine age-by-smoking strata of `nhefs_complete`, this section tests why conditional exchangeability cannot be verified empirically, uncovers real positivity zeros that break standardization and bias inverse probability weighting, and examines how multiple smoking trajectories challenge consistency.
+An observational study can stand in for a randomized target trial when three conditions hold: exchangeability, positivity, and consistency. This section checks each one, first in `greek_data` and then in `nhefs_complete`.
 
 ### Exercise 1
 
@@ -132,11 +132,11 @@ greek_data |>
 
 ###
 
-Table 3.1 of *Causal Inference: What If* reinterprets these `20` heart-transplant records (`l` for critical baseline condition, `a` for heart transplant, and `y` for five-year death) as an observational clinical registry rather than a randomized trial. Although every number matches the conditionally randomized dataset from Chapter 2, causal identification here depends on assumptions external to the table rather than a known randomization protocol.
+These are the 20 heart-transplant patients from Chapter 2, with `l` for critical condition, `a` for a transplant, and `y` for death. This time we treat them as an observational registry, so nobody knows how treatment was assigned.
 
 ### Exercise 2
 
-Replace the code in that chunk to group `greek_data` by transplant receipt `a` (`0` vs `1`) and summarize group size `n`, the proportion in critical condition (`prop_critical`), total `deaths`, and five-year mortality `risk` rounded to `3` decimal places. Render.
+Replace the code in that chunk so that it compares transplant recipients with everyone else: the number of patients, the share in critical condition, the number of deaths, and the risk of death. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -144,7 +144,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to group greek_data by transplant receipt a (0 vs 1) and summarize group size n, the proportion in critical condition (prop_critical), total deaths, and five-year mortality risk rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares transplant recipients with everyone else: the number of patients, the share in critical condition, the number of deaths, and the risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -168,11 +168,11 @@ greek_data |>
 
 ###
 
-Unconditional exchangeability ($Y^a \perp\!\!\!\perp A$) fails because clinicians directed scarce organs to sicker candidates, placing `69.2%` of transplant recipients (`9` of `13`) versus `42.9%` of untreated individuals (`3` of `7`) in critical condition `l = 1`. That baseline prognostic gap lifts observed mortality among transplant recipients to `0.538` versus `0.429` among untreated patients (an associational risk ratio of `1.26`).
+Doctors gave the scarce hearts to sicker patients, so 69.2% of recipients were in critical condition, against 42.9% of everyone else. The two groups are not exchangeable, and their crude risks of death cannot be compared directly.
 
 ### Exercise 3
 
-Replace the code in that chunk to stratify `greek_data` by baseline prognostic status `l` (`0` vs `1`), summarizing stratum count `n`, treatment probability `prop_a1`, untreated mortality `risk_a0`, treated mortality `risk_a1` (risks rounded to `3` decimals), and each stratum's share of the `20`-person cohort (`pop_share`). Render.
+Replace the code in that chunk so that, within each level of `l`, it shows the number of patients, the share treated, the risk of death with and without a transplant, and the stratum's share of all patients. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -180,7 +180,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to stratify greek_data by baseline prognostic status l (0 vs 1), summarizing stratum count n, treatment probability prop_a1, untreated mortality risk_a0, treated mortality risk_a1 (risks rounded to 3 decimals), and each stratum's share of the 20-person cohort (pop_share). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, within each level of l, it shows the number of patients, the share treated, the risk of death with and without a transplant, and the stratum's share of all patients. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -205,11 +205,11 @@ greek_data |>
 
 ###
 
-Within both `l = 0` (`0.250` vs `0.250`) and `l = 1` (`0.667` vs `0.667`), treated and untreated death risks match while treatment probabilities stay strictly positive (`0.50` and `0.75`), yielding standardized counterfactual risks of `0.25 * 0.4 + 0.667 * 0.6 = 0.50` under both arms (`RR = 1.00`). Notice also that treatment predictors unrelated to mortality within levels of `l` and `a`, such as tissue-compatibility genes, need not enter `l` for conditional exchangeability to hold.
+Within each level of `l`, the risk of death is the same with or without a transplant: 0.250 when `l` is 0 and 0.667 when it is 1. If treated and untreated patients are alike within levels of `l`, which is conditional exchangeability, the transplant has no effect.
 
 ### Exercise 4
 
-Demonstrate why conditional exchangeability ($Y^a \perp\!\!\!\perp A \mid L$) is non-identifiable from observed data alone when an unmeasured risk factor $U$ (such as smoking) alters transplant selection within `l = 1`. Replace the code in that chunk to construct a `3`-row comparison table holding `greek_data`'s observed `l = 1` deaths fixed (`6` of `9` treated and `2` of `3` untreated) plus `2` deaths under each arm in `l = 0`, while varying the unobserved counterfactual deaths among the `9` treated (`9`, `6`, or `3` deaths under `a = 0`) and `3` untreated (`1`, `2`, or `3` deaths under `a = 1`) in `l = 1` to compute true population risks `risk_a1`, `risk_a0`, and `causal_rr` (rounded to `2` decimals). Render.
+Replace the code in that chunk with a table of three made-up scenarios that all fit `greek_data`. Assume 2 deaths under either treatment in `l = 0`. In `l = 1`, the 9 recipients would have had 9, 6, or 3 deaths without a transplant, and the 3 others 1, 2, or 3 deaths with one. Show each causal risk ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -217,7 +217,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-4
 #| echo: false
 learnr2::question(
-  "Demonstrate why conditional exchangeability (Y^a independent of A given L) is non-identifiable from observed data alone when an unmeasured risk factor U (such as smoking) alters transplant selection within l = 1. Replace the code in that chunk to construct a 3-row comparison table holding greek_data's observed l = 1 deaths fixed (6 of 9 treated and 2 of 3 untreated) plus 2 deaths under each arm in l = 0, while varying the unobserved counterfactual deaths among the 9 treated (9, 6, or 3 deaths under a = 0) and 3 untreated (1, 2, or 3 deaths under a = 1) in l = 1 to compute true population risks risk_a1, risk_a0, and causal_rr (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a table of three made-up scenarios that all fit greek_data. Assume 2 deaths under either treatment in l = 0. In l = 1, the 9 recipients would have had 9, 6, or 3 deaths without a transplant, and the 3 others 1, 2, or 3 deaths with one. Show each causal risk ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -247,11 +247,11 @@ tibble(
 
 ###
 
-Every row produces the exact same `greek_data` registry (`6/9` treated and `2/3` untreated deaths in `l = 1`), yet the true causal risk ratio swings from protective (`0.69` when unmeasured severity favors transplant) to null (`1.00` under $Y^a \perp\!\!\!\perp A \mid L$) to harmful (`1.57` when surgeons avoid transplanting smokers). Because counterfactual outcomes under unreceived treatments are permanently missing, subject-matter knowledge rather than any statistical test must justify conditional exchangeability.
+All three scenarios produce the same observed data, yet the causal risk ratio runs from 0.69 to 1.57. No test on the data can tell them apart, so the case for conditional exchangeability must come from subject-matter knowledge.
 
 ### Exercise 5
 
-Move from that `20`-row illustration to the real epidemiological cohort in `nhefs_complete` from **causaldata**. Replace the code in that chunk to select `9` core target-trial columns (`qsmk`, `wt82_71`, `sex`, `age`, `race`, `smokeintensity`, `smokeyrs`, `active`, and `exercise`) and print the tibble. Render.
+Replace the code in that chunk so that it prints `nhefs_complete` from **causaldata**, keeping only `qsmk`, `wt82_71`, `sex`, `age`, `race`, `smokeintensity`, `smokeyrs`, `active`, and `exercise`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -259,7 +259,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-5
 #| echo: false
 learnr2::question(
-  "Move from that 20-row illustration to the real epidemiological cohort in nhefs_complete from causaldata. Replace the code in that chunk to select 9 core target-trial columns (qsmk, wt82_71, sex, age, race, smokeintensity, smokeyrs, active, and exercise) and print the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it prints nhefs_complete from causaldata, keeping only qsmk, wt82_71, sex, age, race, smokeintensity, smokeyrs, active, and exercise. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -276,11 +276,11 @@ nhefs_complete |>
 
 ###
 
-`nhefs_complete` tracks `1,566` U.S. adult cigarette smokers aged `25` to `74` at baseline (`1971`–`1975`) with measured weight change in kilograms by `1982` (`wt82_71`) and binary smoking cessation (`qsmk = 1` for quitting before `1982`, `0` for continuing). Selecting relevant columns first avoids dumping all `67` survey variables onto the page while defining the eligibility, treatment, baseline covariate, and outcome elements of a target trial.
+Each row is one of 1,566 adult smokers, first seen in the early 1970s. The treatment `qsmk` is 1 for those who quit before 1982, and the outcome `wt82_71` is their weight change in kilograms from 1971 to 1982.
 
 ### Exercise 6
 
-Check baseline covariate balance and unadjusted weight gain across `qsmk` (`0` vs `1`) in `nhefs_complete`. Replace the code in that chunk to summarize sample size `n`, mean baseline `age_yr` (`1` decimal), female share `female` (`sex == 1`, `3` decimals), mean daily cigarettes `cigs_day` (`1` decimal), mean smoking duration `smoke_yr` (`1` decimal), and mean weight change `wt_gain` in kg (`2` decimals) by `qsmk`. Render.
+Replace the code in that chunk so that it compares quitters with continuing smokers: the number in each group, mean age, share female (`sex` is 1 for women), mean cigarettes per day, mean years of smoking, and mean weight change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -288,7 +288,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-6
 #| echo: false
 learnr2::question(
-  "Check baseline covariate balance and unadjusted weight gain across qsmk (0 vs 1) in nhefs_complete. Replace the code in that chunk to summarize sample size n, mean baseline age_yr (1 decimal), female share female (sex == 1, 3 decimals), mean daily cigarettes cigs_day (1 decimal), mean smoking duration smoke_yr (1 decimal), and mean weight change wt_gain in kg (2 decimals) by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares quitters with continuing smokers: the number in each group, mean age, share female (sex is 1 for women), mean cigarettes per day, mean years of smoking, and mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -314,11 +314,11 @@ nhefs_complete |>
 
 ###
 
-The `403` smokers who quit (`25.7%` of the cohort) gained an unadjusted `4.53` kg versus `1.98` kg among the `1,163` continuing smokers (`+2.54` kg crude difference). Quitters were not marginally exchangeable with continuing smokers: quitters averaged `3.4` years older (`46.2` vs `42.8`), included fewer women (`0.454` vs `0.534`), and smoked `2.6` fewer cigarettes per day at baseline (`18.6` vs `21.2`).
+Quitters gained 4.53 kg on average, against 1.98 kg for those who kept smoking. But quitters were also older and smoked less, so this crude difference mixes the effect of quitting with those baseline differences.
 
 ### Exercise 7
 
-Unlike exchangeability, positivity ($\Pr[A = a \mid L = l] > 0$) can be audited empirically in observed data. Replace the code in that chunk to cross exact baseline `age` (`25` to `74`) with `5` daily cigarette bands (`1-10`, `11-20`, `21-30`, `31-40`, and `41+` cigarettes/day from `smokeintensity`), then summarize in a `1`-row table the count of occupied `strata`, strata with `both_arms` present, `zero_quit` strata, `zero_cont` strata, total positivity `violations`, and total `smokers_lost` inside violating strata. Render.
+Replace the code in that chunk so that it crosses exact `age` with five bands of `smokeintensity`: 1-10, 11-20, 21-30, 31-40, and 41+. In one row, count the strata, the strata missing quitters or continuing smokers, and the people in those strata. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -326,7 +326,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-7
 #| echo: false
 learnr2::question(
-  "Unlike exchangeability, positivity (Pr[A = a | L = l] > 0) can be audited empirically in observed data. Replace the code in that chunk to cross exact baseline age (25 to 74) with 5 daily cigarette bands (1-10, 11-20, 21-30, 31-40, and 41+ cigarettes/day from smokeintensity), then summarize in a 1-row table the count of occupied strata, strata with both_arms present, zero_quit strata, zero_cont strata, total positivity violations, and total smokers_lost inside violating strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it crosses exact age with five bands of smokeintensity: 1-10, 11-20, 21-30, 31-40, and 41+. In one row, count the strata, the strata missing quitters or continuing smokers, and the people in those strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -363,11 +363,11 @@ nhefs_complete |>
 
 ###
 
-Stratifying on exact age and `5` smoking-intensity bands produces `211` occupied cells, and empirical positivity breaks down in `69` of them (`32.7%`): `55` cells contain zero quitters and `14` contain zero continuing smokers, stranding `171` participants (`10.9%` of the `1,566` cohort) without an untreated or treated counterpart. Measuring more finely grained confounders improves exchangeability plausibility while multiplying random positivity zeros in finite samples.
+Positivity means that every stratum contains both treated and untreated people, and unlike exchangeability it can be checked in the data. Here it fails in 69 of the 211 strata.
 
 ### Exercise 8
 
-Test Technical Point 3.1's warning about what happens to inverse probability weighting when positivity fails across those same `211` exact-age-by-cigarette-band strata. Replace the code in that chunk to compute each person's stratum inverse probability weight (`1 / prop_quit` for quitters, `1 / (1 - prop_quit)` for continuing smokers) and summarize by `qsmk` the observed count `n_obs`, total IP weight `sum_ipw`, covered cohort fraction `pop_share` (`sum_ipw / 1566`, `3` decimals), normalized Hájek weighted mean `hajek_kg` (`2` decimals), and unnormalized Horvitz-Thompson mean `ht_kg` (the sum of weighted weight changes divided by `1,566`, `2` decimals). Render.
+Replace the code in that chunk so that each person gets an inverse probability weight from the share of quitters in their stratum. For each `qsmk` group, show the sum of the weights and the weighted mean weight change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -375,7 +375,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: identifiability-conditions-and-target-trials-8
 #| echo: false
 learnr2::question(
-  "Test Technical Point 3.1's warning about what happens to inverse probability weighting when positivity fails across those same 211 exact-age-by-cigarette-band strata. Replace the code in that chunk to compute each person's stratum inverse probability weight (1 / prop_quit for quitters, 1 / (1 - prop_quit) for continuing smokers) and summarize by qsmk the observed count n_obs, total IP weight sum_ipw, covered cohort fraction pop_share (sum_ipw / 1566, 3 decimals), normalized Hajek weighted mean hajek_kg (2 decimals), and unnormalized Horvitz-Thompson mean ht_kg (the sum of weighted weight changes divided by 1,566, 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that each person gets an inverse probability weight from the share of quitters in their stratum. For each qsmk group, show the sum of the weights and the weighted mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -413,19 +413,44 @@ nhefs_complete |>
 
 ###
 
-Whereas nonparametric standardization across all `211` cells returns `NaN` openly, empirical IP weighting silently omits empty-arm strata because an observed person's own treatment probability is never zero: `sum_ipw` reaches only `1,414` (`0.903` of the cohort) for quitters versus `1,547` (`0.988`) for continuing smokers. Comparing `ht_kg = 4.86` (`5.38 * 0.903`) against `1.81` (`1.83 * 0.988`) lacks a valid causal interpretation because the two pseudo-populations cover non-identical covariate subsets $Q(1) \neq Q(0)$.
+The weights for quitters sum to only 1,414 of the 1,566 people, because strata without quitters drop out. Standardization would return `NaN` for such strata, but IP weighting skips them without warning.
 
 ### Exercise 9
 
-Audit the third identifiability condition — consistency ($Y^a = Y$ when $A = a$) and well-defined target-trial interventions — by checking how many distinct smoking-change versions sit inside binary `qsmk`. Replace the code in that chunk to split quitters (`qsmk == 1`) into heavy (`>= 25` baseline cigarettes/day) versus lighter (`< 25`/day) quitters and continuing smokers (`qsmk == 0`) by `1971`–`1982` cigarette change `smkintensity82_71` (`+10/day or more`, `-10/day or more`, or `within +/-9/day`), summarizing `n`, baseline `cigs_71` (`1` decimal), change `chg_cigs` (`1` decimal), and `wt_gain` (`2` decimals). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is positivity?
 
 ```{r}
 #| label: identifiability-conditions-and-target-trials-9
 #| echo: false
 learnr2::question(
-  "Audit the third identifiability condition -- consistency (Y^a = Y when A = a) and well-defined target-trial interventions -- by checking how many distinct smoking-change versions sit inside binary qsmk. Replace the code in that chunk to split quitters (qsmk == 1) into heavy (>= 25 baseline cigarettes/day) versus lighter (< 25/day) quitters and continuing smokers (qsmk == 0) by 1971-1982 cigarette change smkintensity82_71 (+10/day or more, -10/day or more, or within +/-9/day), summarizing n, baseline cigs_71 (1 decimal), change chg_cigs (1 decimal), and wt_gain (2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is positivity?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Positivity means that every stratum of the confounders contains both treated and untreated people. It is the one identifiability condition we can check in the data.
+
+###
+
+Positivity can fail in two ways. A structural violation happens when some people could never get a treatment, while a random violation, like the ones here, comes from a small sample.
+
+### Exercise 10
+
+Replace the code in that chunk so that it splits quitters into those who smoked 25 or more cigarettes a day and those who smoked fewer, and continuing smokers by whether `smkintensity82_71` rose by 10 or more, fell by 10 or more, or neither. Show each group's mean weight change. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: identifiability-conditions-and-target-trials-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it splits quitters into those who smoked 25 or more cigarettes a day and those who smoked fewer, and continuing smokers by whether smkintensity82_71 rose by 10 or more, fell by 10 or more, or neither. Show each group's mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -434,7 +459,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-9-answer
+#| label: identifiability-conditions-and-target-trials-10-answer
 #| echo: true
 nhefs_complete |>
   mutate(
@@ -458,19 +483,19 @@ nhefs_complete |>
 
 ###
 
-Heavy quitters (`104` smokers dropping `35.5` cigarettes/day) gained `5.11` kg versus `4.32` kg for lighter quitters, while `227` continuing smokers who increased consumption by `14.4` cigarettes/day gained `3.11` kg versus `1.69` kg for stable smokers. Linking `qsmk` to $Y^a$ via consistency therefore emulates a pragmatic target trial where `a = 0` lets continuing smokers' daily cigarette counts evolve naturally rather than fixing baseline smoking intensity, whereas non-intervention exposures like body mass index or socioeconomic status would further require hypothetical effective no-direct-effect (`ENDE`) interventions.
+Heavy quitters gained 5.11 kg and lighter quitters 4.32 kg, so `qsmk` lumps several versions of treatment together. Consistency needs a well-defined treatment, and here continuing to smoke means smoking any amount.
 
-### Exercise 10
+### Exercise 11
 
-Check whether coarsening `age` into `10` five-year intervals (`25-29`, `30-34`, ..., `70-74`) crossed with the `5` daily cigarette bands (`1-10` through `41+`) eliminates empirical positivity violations. Replace the code in that chunk to compute `n`, `n_quit`, `n_cont`, and `prop_quit` (`3` decimals) for each `5`-year-age-by-cigarette cell and filter to cells where either `n_quit == 0` or `n_cont == 0`. Render.
+Replace the code in that chunk so that it uses five-year age bands, 25-29 through 70-74, with the same five cigarette bands. Show only the cells that lack quitters or lack continuing smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-10
+#| label: identifiability-conditions-and-target-trials-11
 #| echo: false
 learnr2::question(
-  "Check whether coarsening age into 10 five-year intervals (25-29, 30-34, ..., 70-74) crossed with the 5 daily cigarette bands (1-10 through 41+) eliminates empirical positivity violations. Replace the code in that chunk to compute n, n_quit, n_cont, and prop_quit (3 decimals) for each 5-year-age-by-cigarette cell and filter to cells where either n_quit == 0 or n_cont == 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses five-year age bands, 25-29 through 70-74, with the same five cigarette bands. Show only the cells that lack quitters or lack continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -479,7 +504,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-10-answer
+#| label: identifiability-conditions-and-target-trials-11-answer
 #| echo: true
 nhefs_complete |>
   mutate(
@@ -510,19 +535,19 @@ nhefs_complete |>
 
 ###
 
-Even after grouping ages into `5`-year intervals (`49` occupied cells out of `50`, with `70-74` at `41+` empty), `4` sparse cells (`10` smokers total) still violate empirical positivity: `3` cells have `prop_quit = 0` (`0/5`, `0/1`, and `0/3`) and `1` cell has `prop_quit = 1` (`1/1` in `70-74` at `31-40` cigarettes/day).
+Coarser age bands shrink the problem, but 4 cells holding 10 smokers still lack one group. Coarsening helps positivity, at the cost of cruder control for confounding.
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in that chunk to build a rough tile heatmap of quitting proportion across all `10` five-year age bands on the horizontal axis and `5` baseline cigarette bands on the vertical axis, printing `"quitters/total"` counts inside each tile. Render.
+Replace the code in that chunk with a heatmap of the share who quit, with the five-year age bands across and the cigarette bands up the side. Label each tile with its quitters out of its total. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-11
+#| label: identifiability-conditions-and-target-trials-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to build a rough tile heatmap of quitting proportion across all 10 five-year age bands on the horizontal axis and 5 baseline cigarette bands on the vertical axis, printing \"quitters/total\" counts inside each tile. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a heatmap of the share who quit, with the five-year age bands across and the cigarette bands up the side. Label each tile with its quitters out of its total. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -533,7 +558,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-11-answer
+#| label: identifiability-conditions-and-target-trials-12-answer
 #| echo: true
 #| fig-alt: "Tile heatmap of smoking cessation proportion across 10 five-year baseline age bands (25-29 to 70-74) and 5 daily cigarette bands (1-10 to 41+) in NHEFS, labeled with quitters/total counts. Cessation rates rise with age and fall at higher cigarette counts, while sparse upper-right and heavy-smoking corners show 0/5, 0/1, 0/3, 1/1, and a missing 70-74 by 41+ cell."
 nhefs_complete |>
@@ -565,19 +590,19 @@ nhefs_complete |>
 
 ###
 
-Mapping the covariate grid reveals two patterns at once: quitting climbs steadily from younger heavy smokers (`2/19` and `0/5` in `25-29`) toward older light smokers (`8/12` in `70-74` at `1-10`/day), while positivity failures cluster in extreme age-by-intensity corners where sample counts drop below `6`.
+Quitting rises with age and falls with heavier smoking. The positivity failures sit in the corners, where cells hold fewer than 6 people.
 
-### Exercise 12
+### Exercise 13
 
-Polish that empirical positivity grid into a publication-ready heatmap. Complete the full `10`-by-`5` grid so the empty `70-74` by `41+` cell is labeled `"Empty"`, outline the `4` positivity-violating cells (`0%` or `100%` quitting) with bold red borders, format the fill legend as percentages, apply a minimal theme without gridlines and with the legend on top, and add a declarative title, a takeaway subtitle citing the `4` violating cells and `1` empty cell, clear axis titles, and an NHEFS `1971`–`1982` source caption. Render.
+Finish the heatmap. Show the empty cell, outline the 4 cells with no quitters or no continuing smokers, and show the legend as percentages. Add a title, a subtitle with the takeaway, a caption naming NHEFS as the source, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-12
+#| label: identifiability-conditions-and-target-trials-13
 #| echo: false
 learnr2::question(
-  "Polish that empirical positivity grid into a publication-ready heatmap. Complete the full 10-by-5 grid so the empty 70-74 by 41+ cell is labeled \"Empty\", outline the 4 positivity-violating cells (0% or 100% quitting) with bold red borders, format the fill legend as percentages, apply a minimal theme without gridlines and with the legend on top, and add a declarative title, a takeaway subtitle citing the 4 violating cells and 1 empty cell, clear axis titles, and an NHEFS 1971-1982 source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the heatmap. Show the empty cell, outline the 4 cells with no quitters or no continuing smokers, and show the legend as percentages. Add a title, a subtitle with the takeaway, a caption naming NHEFS as the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -588,7 +613,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-12-answer
+#| label: identifiability-conditions-and-target-trials-13-answer
 #| echo: true
 #| fig-alt: "Tile heatmap of empirical smoking cessation rates across 10 five-year baseline age groups (25-29 to 70-74) and 5 daily cigarette categories (1-10 to 41+) among 1,566 NHEFS smokers, with red borders marking 4 occupied positivity violations (0/5 in 25-29 at 41+, 0/1 in 60-64 at 41+, 0/3 in 70-74 at 21-30, and 1/1 in 70-74 at 31-40) and gray shading marking 1 empty cell at 70-74 and 41+."
 nhefs_complete |>
@@ -648,9 +673,34 @@ nhefs_complete |>
 
 ###
 
-Notice the difference between the gray `"Empty"` cell (`70-74` at `41+`, where $\Pr[L = l] = 0$ in the sample so positivity is not required there) and the `4` red-bordered cells where $\Pr[L = l] > 0$ yet one treatment arm is missing. Resolving finite-sample non-positivity without parametric modeling requires coarsening strata until every populated cell contains both quitters and continuing smokers, at the cost of coarser confounding control.
+The gray cell holds nobody, so positivity requires nothing there. The 4 red cells hold people but only one treatment group, and those are true positivity violations.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: identifiability-conditions-and-target-trials-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The heatmap shows the share of smokers who quit in each age band and cigarette band. Quitting is more common among older and lighter smokers. Four cells, outlined in red, lack quitters or continuing smokers, and one cell is empty.
+
+###
+
+A heatmap like this is a quick positivity check for two confounders. With more confounders the cells multiply, and empty ones become common.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -661,7 +711,7 @@ Audit identifiability conditions in greek_data and NHEFS
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: identifiability-conditions-and-target-trials-13
+#| label: identifiability-conditions-and-target-trials-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Audit identifiability conditions in greek_data and NHEFS In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -680,15 +730,15 @@ observational-studies $ git log --oneline -3
 
 ###
 
-Once a coarsened covariate set $L$ satisfies positivity and approximately supports conditional exchangeability and consistency, nonparametric standardization and inverse probability weighting estimate the target trial's average causal effect without imposing functional-form models.
+When the three conditions hold, standardization and inverse probability weighting estimate the target trial's average causal effect without any statistical model.
 
 ## Stratified standardization and IP weighting in NHEFS
 
-When positivity holds across every level of measured confounders $L$, nonparametric standardization ($\sum_l E[Y \mid A = a, L = l]\Pr[L = l]$) and inverse probability weighting ($E[I(A = a)Y / f(A \mid L)]$) yield identical estimates of the counterfactual mean $E[Y^a]$. Using coarsened age-and-sex strata in `nhefs_complete`, this section computes standardized and IP-weighted effects of smoking cessation on `1971`–`1982` weight gain, checks covariate balance and smoking-intensity sensitivity, calculates the population attributable fraction for `5+` kg weight gain, and bootstraps `95%` confidence intervals.
+When positivity holds, standardization and inverse probability weighting give the same estimate of an average causal effect. This section uses age-and-sex strata in `nhefs_complete` to estimate the effect of quitting smoking on weight gain.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that coarsens `nhefs_complete` into `10` strata formed by `sex_label` (`"Male"` for `sex == 0`, `"Female"` for `sex == 1`) and five `10`-year `age_group` bands (`25-34`, `35-44`, `45-54`, `55-64`, and `65-74`), printing `sex_label`, `age_group`, `n`, `n_quit`, `n_cont`, and `prop_quit` (`3` decimals) for all `10` strata. Render.
+Start a new chunk that splits `nhefs_complete` into 10 strata by sex (`sex` is 0 for men) and five 10-year age bands, 25-34 through 65-74. For each stratum, show the number of quitters, of continuing smokers, and the share who quit. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -696,7 +746,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that coarsens nhefs_complete into 10 strata formed by sex_label (\"Male\" for sex == 0, \"Female\" for sex == 1) and five 10-year age_group bands (25-34, 35-44, 45-54, 55-64, and 65-74), printing sex_label, age_group, n, n_quit, n_cont, and prop_quit (3 decimals) for all 10 strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that splits nhefs_complete into 10 strata by sex (sex is 0 for men) and five 10-year age bands, 25-34 through 65-74. For each stratum, show the number of quitters, of continuing smokers, and the share who quit. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -729,11 +779,11 @@ nhefs_complete |>
 
 ###
 
-All `10` age-and-sex strata satisfy empirical positivity comfortably, with the smallest arm holding `10` quitters and `23` continuing smokers (`Female` aged `65-74`). Quitting probability nearly doubles across adulthood, climbing from `0.196` among women aged `25-34` to `0.374` among men aged `55-64`.
+Every one of the 10 strata holds both quitters and continuing smokers, so positivity holds. The share who quit rises with age, from 0.196 among women aged 25-34 to 0.374 among men aged 55-64.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize within each of the `10` age-by-sex strata the total count `n`, mean weight change among continuing smokers `mean_a0`, mean weight change among quitters `mean_a1`, the stratum contrast `diff_kg = mean_a1 - mean_a0` (all in kg rounded to `2` decimals), and cohort weight `pop_share` (`3` decimals). Render.
+Replace the code in that chunk so that, for each stratum, it shows the mean weight change of continuing smokers and of quitters, the difference between them, and the stratum's share of the cohort. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -741,7 +791,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize within each of the 10 age-by-sex strata the total count n, mean weight change among continuing smokers mean_a0, mean weight change among quitters mean_a1, the stratum contrast diff_kg = mean_a1 - mean_a0 (all in kg rounded to 2 decimals), and cohort weight pop_share (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each stratum, it shows the mean weight change of continuing smokers and of quitters, the difference between them, and the stratum's share of the cohort. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -775,11 +825,11 @@ nhefs_complete |>
 
 ###
 
-Look at why age negatively confounded the unadjusted `+2.54` kg estimate: older adults quit far more often yet naturally lose weight over `11` years (`mean_a0` drops from `+3.53` kg in women aged `25-34` to `-5.57` kg in women aged `65-74`). Within every stratum under age `65`, quitters outgain continuing smokers by `+1.97` kg to `+4.85` kg (`Male` aged `45-54`).
+Older smokers lose weight over 11 years whether or not they quit, and older smokers quit more often. That is why the crude difference of 2.54 kg understates the effect of quitting.
 
 ### Exercise 3
 
-Aggregate those `10` strata into the nonparametric standardized counterfactual means $\sum_l E[Y \mid A = a, L = l]\Pr[L = l]$. Replace the code in that chunk to print a `1`-row summary comparing unadjusted `crude_a0`, `crude_a1`, and `crude_ate` against standardized `std_a0`, `std_a1`, and `std_ate` (all in kg rounded to `2` decimals). Render.
+Replace the code in that chunk so that it standardizes the 10 strata into one row: the crude and the standardized mean weight change under each treatment, and the difference for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -787,7 +837,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-3
 #| echo: false
 learnr2::question(
-  "Aggregate those 10 strata into the nonparametric standardized counterfactual means sum_l E[Y | A = a, L = l] Pr[L = l]. Replace the code in that chunk to print a 1-row summary comparing unadjusted crude_a0, crude_a1, and crude_ate against standardized std_a0, std_a1, and std_ate (all in kg rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it standardizes the 10 strata into one row: the crude and the standardized mean weight change under each treatment, and the difference for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -827,11 +877,11 @@ nhefs_complete |>
 
 ###
 
-Standardizing across the `10` age-and-sex strata lowers mean weight gain under continued smoking from `1.98` kg to `1.85` kg and raises mean weight gain under universal cessation from `4.53` kg to `4.90` kg. Adjusting for age and sex alone lifts the estimated average causal effect by `0.51` kg, from `+2.54` kg to `+3.05` kg.
+Standardizing by age and sex raises the estimated effect of quitting from 2.54 kg to 3.05 kg. Each standardized mean is an average of the stratum means, weighted by each stratum's share of the cohort.
 
 ### Exercise 4
 
-Recompute the exact same counterfactual means via nonparametric inverse probability weighting ($W = 1 / \Pr[A \mid L]$) across the `10` age-by-sex strata. Replace the code in that chunk to assign each smoker's stratum IP weight (`1 / prop_quit` if `qsmk == 1`, `1 / (1 - prop_quit)` if `qsmk == 0`) and summarize by `qsmk` the sample size `n`, weight sum `sum_w`, `min_w`, `max_w`, and IP-weighted mean weight change `ipw_mean` (rounded to `2` decimals). Render.
+Replace the code in that chunk so that each person gets an inverse probability weight from the share of quitters in their stratum. For each `qsmk` group, show the sum, minimum, and maximum of the weights, and the weighted mean weight change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -839,7 +889,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-4
 #| echo: false
 learnr2::question(
-  "Recompute the exact same counterfactual means via nonparametric inverse probability weighting (W = 1 / Pr[A | L]) across the 10 age-by-sex strata. Replace the code in that chunk to assign each smoker's stratum IP weight (1 / prop_quit if qsmk == 1, 1 / (1 - prop_quit) if qsmk == 0) and summarize by qsmk the sample size n, weight sum sum_w, min_w, max_w, and IP-weighted mean weight change ipw_mean (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that each person gets an inverse probability weight from the share of quitters in their stratum. For each qsmk group, show the sum, minimum, and maximum of the weights, and the weighted mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -877,11 +927,11 @@ nhefs_complete |>
 
 ###
 
-Because positivity holds in all `10` cells, both arms' IP weights sum to `1,566` (`min_w = 1.24` to `max_w = 1.60` among continuing smokers, and `2.67` to `5.11` among quitters, where each young female quitter stands in for `5.11` peers). The resulting IP-weighted means (`1.85` kg and `4.90` kg, difference `+3.05` kg) match nonparametric standardization identically, a computation that dedicated causal weighting packages like **[WeightIt](https://ngreifer.github.io/WeightIt/)** automate for parametric propensity models in Part II.
+The IP-weighted means, 1.85 kg and 4.90 kg, match standardization exactly. Each person's weight is one over the probability of the treatment they received, so a young woman who quit stands in for 5.11 people.
 
 ### Exercise 5
 
-Check stabilized inverse probability weights ($SW = \Pr[A] / \Pr[A \mid L]$) across the same `10` age-by-sex strata. Replace the code in that chunk to scale each arm's IP weights by its overall cohort treatment share (`Pr[A = 1]` for quitters and `Pr[A = 0]` for continuing smokers), summarizing `n`, `sum_sw` (`1` decimal), `mean_sw`, `min_sw`, `max_sw`, and stabilized weighted mean `sw_mean` (`2` decimals) by `qsmk`. Render.
+Replace the code in that chunk so that it uses stabilized weights: multiply each weight by the overall share of people with that treatment. For each `qsmk` group, show the sum, mean, minimum, and maximum of the weights, and the weighted mean weight change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -889,7 +939,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-5
 #| echo: false
 learnr2::question(
-  "Check stabilized inverse probability weights (SW = Pr[A] / Pr[A | L]) across the same 10 age-by-sex strata. Replace the code in that chunk to scale each arm's IP weights by its overall cohort treatment share (Pr[A = 1] for quitters and Pr[A = 0] for continuing smokers), summarizing n, sum_sw (1 decimal), mean_sw, min_sw, max_sw, and stabilized weighted mean sw_mean (2 decimals) by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses stabilized weights: multiply each weight by the overall share of people with that treatment. For each qsmk group, show the sum, mean, minimum, and maximum of the weights, and the weighted mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -933,11 +983,11 @@ nhefs_complete |>
 
 ###
 
-Stabilization preserves each arm's observed sample size (`sum_sw = 1163` and `403`, `mean_sw = 1.00`), compressing the maximum weight from `5.11` down to `1.31` while recovering the exact same `1.85` kg and `4.90` kg counterfactual means (`+3.05` kg effect).
+Stabilized weights sum to each group's real size, 1,163 and 403, and the largest weight falls from 5.11 to 1.31. The weighted means do not change.
 
 ### Exercise 6
 
-Verify what IP weighting balances — and what it leaves unbalanced — in the `10`-stratum pseudo-population. Replace the code in that chunk to compare unweighted versus IP-weighted female proportion (`unw_fem`, `ipw_fem`, `3` decimals), mean continuous age (`unw_age`, `ipw_age`, `1` decimal), and mean daily cigarettes (`unw_cigs`, `ipw_cigs`, `1` decimal) across `qsmk == 0` and `qsmk == 1`. Render.
+Replace the code in that chunk so that, for each `qsmk` group, it compares the unweighted and the IP-weighted share female, mean age, and mean cigarettes per day. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -945,7 +995,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-6
 #| echo: false
 learnr2::question(
-  "Verify what IP weighting balances -- and what it leaves unbalanced -- in the 10-stratum pseudo-population. Replace the code in that chunk to compare unweighted versus IP-weighted female proportion (unw_fem, ipw_fem, 3 decimals), mean continuous age (unw_age, ipw_age, 1 decimal), and mean daily cigarettes (unw_cigs, ipw_cigs, 1 decimal) across qsmk == 0 and qsmk == 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each qsmk group, it compares the unweighted and the IP-weighted share female, mean age, and mean cigarettes per day. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -984,11 +1034,11 @@ nhefs_complete |>
 
 ###
 
-IP weighting equalizes female share to `0.513` in both arms and shrinks the `3.4`-year age gap (`42.8` vs `46.2`) to `0.3` years of residual within-decade spread (`43.6` vs `43.9`). Because `smokeintensity` was excluded from $L$, however, daily cigarette imbalance actually widens slightly from `21.2` vs `18.6` to `21.2` vs `18.2`, illustrating why omitted confounders remain imbalanced in the pseudo-population.
+Weighting makes the share female equal in both groups, 0.513, and nearly closes the age gap. Cigarettes per day were not used to build the weights, so they stay unbalanced.
 
 ### Exercise 7
 
-Test how the standardized causal estimate changes when you expand $L$ to include `3` baseline daily cigarette categories (`1-10`, `11-20`, and `21+` cigarettes/day) crossed with the `10` age-by-sex strata (`30` strata total). Replace the code in that chunk to summarize total `strata`, smallest treatment-arm cell count `min_cell`, and `30`-stratum standardized `std_a0`, `std_a1`, and `std_ate` (rounded to `2` decimals). Render.
+Replace the code in that chunk so that it also stratifies by three bands of `smokeintensity`, 1-10, 11-20, and 21+, for 30 strata. Show the number of strata, the smallest treatment group in any stratum, and the standardized means and their difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -996,7 +1046,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-7
 #| echo: false
 learnr2::question(
-  "Test how the standardized causal estimate changes when you expand L to include 3 baseline daily cigarette categories (1-10, 11-20, and 21+ cigarettes/day) crossed with the 10 age-by-sex strata (30 strata total). Replace the code in that chunk to summarize total strata, smallest treatment-arm cell count min_cell, and 30-stratum standardized std_a0, std_a1, and std_ate (rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it also stratifies by three bands of smokeintensity, 1-10, 11-20, and 21+, for 30 strata. Show the number of strata, the smallest treatment group in any stratum, and the standardized means and their difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1039,11 +1089,11 @@ nhefs_complete |>
 
 ###
 
-Adding `3` smoking-intensity tiers lifts the standardized cessation effect further from `+3.05` kg to `+3.35` kg (`5.17` vs `1.81` kg) because heavy smokers quit less often yet gain more weight when they quit. Notice that `min_cell` has already fallen to `1` person across `30` cells, showing why adjusting simultaneously for all `9` baseline NHEFS covariates in Part II requires parametric regression or propensity-score models rather than cell-by-cell tables.
+Adding cigarettes per day raises the effect to 3.35 kg, but the smallest group in a stratum now holds just 1 person. Adjusting for many confounders at once needs a model, not a table of cells.
 
 ### Exercise 8
 
-Compute the population excess (attributable) fraction — the excess risk above counterfactual untreated risk divided by observed cohort risk — for substantial weight gain (`wt82_71 >= 5` kg) standardized across the `10` age-by-sex strata. Replace the code in that chunk to define binary `gain_5kg` (`1` if `wt82_71 >= 5`, `0` otherwise) and summarize cohort observed risk `obs_risk`, standardized counterfactual risks `risk_a0` and `risk_a1`, `excess_risk = obs_risk - risk_a0`, and `attrib_frac = excess_risk / obs_risk` (all rounded to `3` decimals). Render.
+Replace the code in that chunk so that the outcome is gaining at least 5 kg. Show the observed risk, the standardized risks if no one or everyone quit, and the excess fraction: the observed risk minus the no-quit risk, divided by the observed risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1051,7 +1101,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-8
 #| echo: false
 learnr2::question(
-  "Compute the population excess (attributable) fraction -- the excess risk above counterfactual untreated risk divided by observed cohort risk -- for substantial weight gain (wt82_71 >= 5 kg) standardized across the 10 age-by-sex strata. Replace the code in that chunk to define binary gain_5kg (1 if wt82_71 >= 5, 0 otherwise) and summarize cohort observed risk obs_risk, standardized counterfactual risks risk_a0 and risk_a1, excess_risk = obs_risk - risk_a0, and attrib_frac = excess_risk / obs_risk (all rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that the outcome is gaining at least 5 kg. Show the observed risk, the standardized risks if no one or everyone quit, and the excess fraction: the observed risk minus the no-quit risk, divided by the observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1091,11 +1141,11 @@ nhefs_complete |>
 
 ###
 
-Overall, `33.9%` of the cohort (`531` of `1,566` smokers) gained at least `5` kg compared with a standardized counterfactual risk of `29.8%` had nobody quit (`risk_a1 = 45.9%` had everyone quit). That `0.041` excess risk implies an excess fraction of `0.122`, meaning `12.2%` of all `5+` kg weight-gain cases in the cohort would not have occurred if the `25.7%` who quit had continued smoking (a net excess measure distinct from the unidentifiable etiologic fraction).
+The excess fraction is 0.122, so about 12% of the cases of gaining 5 kg or more would not have happened had the quitters kept smoking.
 
 ### Exercise 9
 
-Quantify sampling uncertainty around the `10`-stratum age-and-sex standardized estimates using the nonparametric bootstrap in **boot**. Replace the code in that chunk to set `set.seed(1)`, run `250` bootstrap replications resampling rows of `nhefs_complete` and recomputing standardized means under `a = 0`, `a = 1`, and their difference, and print `estimand`, `estimate`, `se`, `conf_low`, and `conf_high` (`estimate +/- 1.96 * se`, all rounded to `2` decimals). Render.
+Replace the code in that chunk so that it bootstraps the standardized means and their difference with **boot**, using `set.seed(1)` and 250 replications. Show each estimate with its standard error and a 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1103,7 +1153,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-9
 #| echo: false
 learnr2::question(
-  "Quantify sampling uncertainty around the 10-stratum age-and-sex standardized estimates using the nonparametric bootstrap in boot. Replace the code in that chunk to set set.seed(1), run 250 bootstrap replications resampling rows of nhefs_complete and recomputing standardized means under a = 0, a = 1, and their difference, and print estimand, estimate, se, conf_low, and conf_high (estimate +/- 1.96 * se, all rounded to 2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it bootstraps the standardized means and their difference with boot, using set.seed(1) and 250 replications. Show each estimate with its standard error and a 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1152,11 +1202,11 @@ tibble(
 
 ###
 
-Resampling individuals preserves uncertainty in both stratum-specific outcome means and empirical stratum shares $\Pr[L = l]$, yielding `4.90` kg (`95%` CI `[4.05, 5.75]`) under universal cessation versus `1.85` kg (`[1.44, 2.26]`) under continued smoking. The age-and-sex standardized causal effect of `+3.05` kg (`SE = 0.47`, `95%` CI `[2.12, 3.97]` kg) sits well above zero.
+The standardized effect is 3.05 kg, with a 95% confidence interval from 2.12 to 3.97 kg. Resampling people captures the uncertainty in both the stratum means and the stratum shares.
 
 ### Exercise 10
 
-Prepare the `20` group-by-stratum estimates and standard errors needed to visualize how smoking cessation shifts weight change across age and sex. Replace the code in that chunk to summarize `n`, `mean_kg`, and standard error `se_kg` (both rounded to `2` decimals) by `sex_label`, `age_group`, and smoking `status` (`"Quit"` vs `"Continued"`), printing all `20` rows. Render.
+Replace the code in that chunk so that it shows the mean weight change and its standard error for quitters and for continuing smokers in each of the 10 strata. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1164,7 +1214,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-10
 #| echo: false
 learnr2::question(
-  "Prepare the 20 group-by-stratum estimates and standard errors needed to visualize how smoking cessation shifts weight change across age and sex. Replace the code in that chunk to summarize n, mean_kg, and standard error se_kg (both rounded to 2 decimals) by sex_label, age_group, and smoking status (\"Quit\" vs \"Continued\"), printing all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the mean weight change and its standard error for quitters and for continuing smokers in each of the 10 strata. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1197,11 +1247,11 @@ nhefs_complete |>
 
 ###
 
-Standard errors stay near `0.48` to `0.79` kg in larger continuing-smoker cells under age `65` (`73` to `193` people) and widen to `3.33` kg among the `10` female quitters aged `65-74`, explaining why the apparent `-0.91` kg reversal in `Female 65-74` carries wide sampling noise and only `2.1%` population weight.
+The larger groups of continuing smokers have standard errors from 0.48 to 0.79 kg, but the 10 women aged 65-74 who quit have one of 3.33 kg. Small cells give noisy means.
 
 ### Exercise 11
 
-Replace the code in that chunk to build a rough faceted line-and-point plot of mean `1971`–`1982` weight change across the five `10`-year age groups faceted by `sex_label`, coloring lines and points by smoking cessation status and adding a dashed horizontal reference line at `0` kg. Render.
+Replace the code in that chunk with a plot of mean weight change across the age bands, with one line for quitters and one for continuing smokers, a panel for each sex, and a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1209,7 +1259,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to build a rough faceted line-and-point plot of mean 1971-1982 weight change across the five 10-year age groups faceted by sex_label, coloring lines and points by smoking cessation status and adding a dashed horizontal reference line at 0 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of mean weight change across the age bands, with one line for quitters and one for continuing smokers, a panel for each sex, and a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1246,11 +1296,11 @@ nhefs_complete |>
 
 ###
 
-Plotting both trajectories side by side makes the negative confounding mechanism unmistakable: weight change plunges across age decades from roughly `+6` kg in young quitters below `0` kg after age `65`, while the vertical separation between quitters and continuing smokers stays positive across `92.8%` of the cohort (`ages 25-64`).
+Both lines fall with age, and the quitters' line sits above the other in every age band under 65. Those ages hold 92.8% of the cohort.
 
 ### Exercise 12
 
-Polish that stratified NHEFS comparison into a publication-ready figure. Add dodged `+/- 1.96 * SE` error bars around the connected stratum means for `"Quit Smoking (a = 1)"` and `"Continued Smoking (a = 0)"` faceted by sex, format vertical tick labels with a `" kg"` suffix, apply a minimal theme with the legend at the top, and include a declarative title, a takeaway subtitle contrasting the `+3.05` kg standardized ATE (`95%` CI `2.12` to `3.97` kg) with the `+2.54` kg crude difference, readable axis labels, and an NHEFS `1971`–`1982` source caption. Render.
+Finish the plot. Add error bars of 1.96 standard errors around each mean, and label the y-axis in kg. Add a title, a subtitle with the takeaway, a caption naming NHEFS as the source, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1258,7 +1308,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: stratified-standardization-and-ip-weighting-in-nhefs-12
 #| echo: false
 learnr2::question(
-  "Polish that stratified NHEFS comparison into a publication-ready figure. Add dodged +/- 1.96 * SE error bars around the connected stratum means for \"Quit Smoking (a = 1)\" and \"Continued Smoking (a = 0)\" faceted by sex, format vertical tick labels with a \" kg\" suffix, apply a minimal theme with the legend at the top, and include a declarative title, a takeaway subtitle contrasting the +3.05 kg standardized ATE (95% CI 2.12 to 3.97 kg) with the +2.54 kg crude difference, readable axis labels, and an NHEFS 1971-1982 source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Add error bars of 1.96 standard errors around each mean, and label the y-axis in kg. Add a title, a subtitle with the takeaway, a caption naming NHEFS as the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1320,13 +1370,38 @@ nhefs_complete |>
 
 ###
 
-Weighting each stratum gap by its population share (`pop_share`) or reweighting individuals by `1 / Pr[A | L]` removes the downward distortion caused by older smokers quitting at higher rates, while the wide `65-74` intervals remind us why high-dimensional adjustment in Part II will trade pure nonparametric cell averages for smooth statistical models.
+Standardization and IP weighting both remove the bias that comes from older smokers quitting more often. The wide intervals at ages 65-74 show the limit of working cell by cell.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: stratified-standardization-and-ip-weighting-in-nhefs-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows mean weight change by age band for quitters and continuing smokers, separately for women and men. Both groups gain less as age rises, and quitters gain more than continuing smokers in almost every band. Standardizing by age and sex raises the effect of quitting from 2.54 kg to 3.05 kg.
+
+###
+
+This plot shows the stratum comparisons that standardization averages. The standardized effect is these gaps, each weighted by its stratum's share of the cohort.
 
 ## Summary
 
-This tutorial covered Chapter 3: Observational Studies from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how conditional exchangeability, positivity, and consistency anchor observational analyses to a hypothetical target trial, and how nonparametric standardization and inverse probability weighting estimate the effect of smoking cessation on weight gain in the NHANES I Epidemiologic Follow-Up Study.
+This tutorial covered Chapter 3: Observational Studies from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned the three conditions an observational study needs in order to stand in for a randomized experiment, and used standardization and inverse probability weighting to estimate the effect of quitting smoking on weight gain.
 
-For foundational methodological treatments of target-trial emulation and observational ignorability, see Miguel A. Hernán and James M. Robins's `2016` *American Journal of Epidemiology* paper [*Using Big Data to Emulate a Target Trial When a Randomized Trial Is Not Available*](https://doi.org/10.1093/aje/kwv254) and Paul R. Rosenbaum and Donald B. Rubin's `1983` *Biometrika* paper [*The Central Role of the Propensity Score in Observational Studies for Causal Effects*](https://doi.org/10.1093/biomet/70.1.41).
+For more, see Hernán and Robins's 2016 paper [*Using Big Data to Emulate a Target Trial When a Randomized Trial Is Not Available*](https://doi.org/10.1093/aje/kwv254) and Rosenbaum and Rubin's 1983 paper [*The Central Role of the Propensity Score in Observational Studies for Causal Effects*](https://doi.org/10.1093/biomet/70.1.41).
 
 ### Exercise 1
 
@@ -1350,7 +1425,7 @@ Your answer should look like `https://github.com/your-github-username/observatio
 
 ###
 
-Your completed report pairs `greek_data` sensitivity checks (`RR` ranging from `0.69` to `1.57` on identical observed counts) and NHEFS fine-cell positivity diagnostics (`69` of `211` exact-age-by-cigarette cells lacking one arm) with coarsened age-and-sex standardization and IP weighting (`+3.05` kg, `95%` CI `[2.12, 3.97]` kg).
+Every observational estimate rests on exchangeability, positivity, and consistency. Only positivity can be checked in the data, so your estimate of 3.05 kg is only as good as the case for the other two.
 
 ### Exercise 2
 
@@ -1378,7 +1453,7 @@ Your answer should look like `https://your-github-username.github.io/observation
 
 ###
 
-Chapter 4 ("Effect Modification") builds directly on these stratified NHEFS counterfactual contrasts to ask when causal effects genuinely differ across population subgroups rather than merely varying with baseline risk.
+A good observational analysis starts by writing down the randomized target trial it emulates: who is eligible, which treatments are compared, and which outcome is measured.
 
 ## Your Answers
 

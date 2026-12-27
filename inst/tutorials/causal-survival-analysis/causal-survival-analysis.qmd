@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 17: Causal Survival Analysis from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how to construct monthly follow-up times and person-month cohorts under administrative censoring, distinguish discrete-time hazards from cumulative risks, diagnose built-in collider bias in hazard ratios, and estimate counterfactual 10-year survival curves via inverse probability weighting, the parametric g-formula, and structural accelerated failure time g-estimation.
+This tutorial covers Chapter 17: Causal Survival Analysis from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how hazards differ from risks, why hazard ratios can mislead even in a randomized trial, and how to estimate survival curves under quitting and under continuing smoking with weighting, the g-formula, and g-estimation. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Time-to-event questions ask *when* an outcome occurs rather than comparing a single fixed-date measurement, which introduces administrative censoring whenever study follow-up ends while participants are still alive. Because exact event dates after study closure remain unobserved, sample mean survival time $E[T]$ cannot be computed without extrapolating past the observation window.
+Survival analysis asks *when* an event happens, not only whether it happens by a fixed date. When follow-up ends while people are still alive, their event times are *censored*: we know only that they exceed the end of follow-up.
 
 ### Exercise 2
 
@@ -103,15 +103,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for expanding person-month tables, tidying survival models, and formatting percentage axes. Pairing **survival** and **boot** with the `1,629`-smoker NHEFS mortality follow-up in **causaldata** supports nonparametric product-limit curves, discrete-time pooled logistic hazard models, and participant-level bootstrap inference.
+**causaldata** holds `nhefs`, which follows 1,629 smokers for deaths from 1983 to 1992. **survival** fits Kaplan-Meier curves and proportional hazards models, and **boot** runs the bootstrap.
 
 ## Hazards, risks, and built-in selection bias
 
-From January `1`, `1983` through December `31`, `1992`, the National Health and Nutrition Examination Survey I Epidemiologic Follow-up Study (`nhefs` in **causaldata**) tracked vital status across `120` calendar months for `1,629` cigarette smokers aged `25` to `74` who were alive at the `1982` interview. We construct monthly follow-up times under administrative censoring, contrast cumulative mortality risks against discrete monthly hazards, demonstrate why hazard ratios suffer built-in collider selection bias even under randomization, and compare nonparametric Kaplan-Meier curves with smooth pooled logistic survival estimates.
+The NHEFS followed 1,629 smokers for deaths over 120 months, from January 1983 to December 1992. This section turns that follow-up into hazards and survival curves, and shows how hazard ratios can mislead.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` using `nhefs` (`1,629` participants) to construct monthly follow-up survival time `survtime` from January `1983` (`month 1`) through December `1992` (`month 120`), setting `survtime` to `120` when `death == 0` and `(yrdth - 83) * 12 + modth` when `death == 1` (`yrdth` records two-digit death years `83` to `92`). Summarize `n`, `min_month`, `median_month`, `max_month`, `missing_yrdth`, and `missing_modth` grouped by `death`. Render.
+Start a new chunk that adds monthly follow-up time `survtime` to `nhefs`, from January 1983 (month 1) to December 1992 (month 120). Survivors get 120. For those who died, compute the month of death from the two-digit year `yrdth` and the month `modth`. For those who died and those who did not, show the count, the smallest, median, and largest `survtime`, and the number missing `yrdth` and `modth`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -119,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd using nhefs (1,629 participants) to construct monthly follow-up survival time survtime from January 1983 (month 1) through December 1992 (month 120), setting survtime to 120 when death == 0 and (yrdth - 83) * 12 + modth when death == 1 (yrdth records two-digit death years 83 to 92). Summarize n, min_month, median_month, max_month, missing_yrdth, and missing_modth grouped by death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that adds monthly follow-up time survtime to nhefs, from January 1983 (month 1) to December 1992 (month 120). Survivors get 120. For those who died, compute the month of death from the two-digit year yrdth and the month modth. For those who died and those who did not, show the count, the smallest, median, and largest survtime, and the number missing yrdth and modth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -146,11 +146,11 @@ nhefs |>
 
 ###
 
-Out of `1,629` smokers alive at the start of `1983`, `318` died between month `1` and month `120` (`median_month = 61`), leaving `1,311` survivors administratively censored at `120` months. Notice `missing_modth` (`1,307`) is four less than `missing_yrdth` (`1,311`), so checking `death == 0` first avoids accidental `NA` propagation while studying all-cause mortality avoids competing-event ambiguity.
+Of the 1,629 smokers, 318 died during follow-up, and the rest are *administratively censored* at month 120, alive when the study closed. The outcome is death from any cause, so there are no competing events to complicate the analysis.
 
 ### Exercise 2
 
-Replace the code in that chunk to compare raw `10`-year survival, cumulative mortality risk, and baseline age across binary smoking cessation `qsmk` (`0` = continued smoking, `1` = quit before `1982`). Summarize `n`, `deaths`, `surv_120` (proportion surviving all `120` months), `risk_120` (`1 - surv_120`), `mean_age`, and `prop_60plus` (proportion aged `60` or older at baseline) grouped by `qsmk`, rounding decimal columns to `3` places. Render.
+Change the code to compare quitters and continuing smokers (`qsmk`): the number of people and of deaths, the share surviving all 120 months, the risk of death, the mean age, and the share aged 60 or older. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -158,7 +158,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare raw 10-year survival, cumulative mortality risk, and baseline age across binary smoking cessation qsmk (0 = continued smoking, 1 = quit before 1982). Summarize n, deaths, surv_120 (proportion surviving all 120 months), risk_120 (1 - surv_120), mean_age, and prop_60plus (proportion aged 60 or older at baseline) grouped by qsmk, rounding decimal columns to 3 places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare quitters and continuing smokers (qsmk): the number of people and of deaths, the share surviving all 120 months, the risk of death, the mean age, and the share aged 60 or older. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -186,11 +186,11 @@ nhefs |>
 
 ###
 
-Unadjusted `120`-month survival is `5.8` percentage points *lower* among quitters (`0.762` across `428` quitters with `102` deaths) than among continuing smokers (`0.820` across `1,201` smokers with `216` deaths). Baseline age immediately flags severe confounding: quitters average `46.7` years old versus `42.9` years (`15.9%` vs. `10.0%` aged `60` or above).
+Quitters were less likely to survive, 0.762 against 0.820, but they were also older, 46.7 years against 42.9 on average. That age gap is a warning sign of confounding.
 
 ### Exercise 3
 
-Contrast the discrete monthly hazard $\Pr[T = k \mid T > k - 1]$ against cumulative risk $\Pr[T \le k]$ at follow-up months `1`, `60`, `113`, and `120` within each `qsmk` group. Replace the code in that chunk to display `qsmk`, `month`, `at_risk` (participants surviving past month `k - 1`), `deaths_m` (deaths in month `k`), `cum_deaths` (deaths through month `k`), `monthly_hazard` (`4` decimals), and `cum_risk` (`3` decimals). Render.
+Change the code to show, at months 1, 60, 113, and 120 within each `qsmk` group, the number still at risk, the deaths in that month, the deaths so far, the monthly hazard, and the cumulative risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -198,7 +198,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-3
 #| echo: false
 learnr2::question(
-  "Contrast the discrete monthly hazard Pr[T = k | T > k - 1] against cumulative risk Pr[T <= k] at follow-up months 1, 60, 113, and 120 within each qsmk group. Replace the code in that chunk to display qsmk, month, at_risk (participants surviving past month k - 1), deaths_m (deaths in month k), cum_deaths (deaths through month k), monthly_hazard (4 decimals), and cum_risk (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to show, at months 1, 60, 113, and 120 within each qsmk group, the number still at risk, the deaths in that month, the deaths so far, the monthly hazard, and the cumulative risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -224,11 +224,11 @@ expand_grid(qsmk = c(0, 1), month = c(1, 60, 113, 120)) |>
 
 ###
 
-Cumulative risk keeps a fixed baseline denominator (`1,201` or `428`) and climbs monotonically (`0.000`, `0.086`, `0.170`, `0.180` for continuing smokers), whereas the discrete monthly hazard divides single-month deaths by shrinking survivor counts (`at_risk`) and jumps erratically. At month `120`, the quitter hazard is `0.0000` (`0 / 326`) because the final quitter death occurred at month `113` (`1 / 327 = 0.0031`), compared with `1 / 986 = 0.0010` among continuing smokers.
+The cumulative risk keeps everyone who started in its denominator, so it only climbs. The *hazard* divides one month's deaths by those still alive, so it jumps around: the quitters' hazard at month 120 is 0 because their last death came at month 113.
 
 ### Exercise 4
 
-Estimate nonparametric product-limit (Kaplan-Meier) survival curves stratified by `qsmk` and run a two-sample log-rank test across the `120`-month follow-up. Replace the code in that chunk to print an `8`-row summary table at months `24`, `60`, `96`, and `120` showing `strata`, `month`, `n_risk`, `surv`, `conf_low`, `conf_high` (`3` decimals), and the overall log-rank $p$-value `logrank_p` (`4` decimals). Render.
+Change the code to estimate a Kaplan-Meier survival curve for each `qsmk` group. Show survival, its confidence interval, and the number at risk at months 24, 60, 96, and 120, along with the p-value of a log-rank test. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -236,7 +236,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-4
 #| echo: false
 learnr2::question(
-  "Estimate nonparametric product-limit (Kaplan-Meier) survival curves stratified by qsmk and run a two-sample log-rank test across the 120-month follow-up. Replace the code in that chunk to print an 8-row summary table at months 24, 60, 96, and 120 showing strata, month, n_risk, surv, conf_low, conf_high (3 decimals), and the overall log-rank p-value logrank_p (4 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to estimate a Kaplan-Meier survival curve for each qsmk group. Show survival, its confidence interval, and the number at risk at months 24, 60, 96, and 120, along with the p-value of a log-rank test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -267,11 +267,11 @@ tibble(
 
 ###
 
-Multiplying monthly conditional survival fractions $\prod_{m=1}^k (1 - \widehat{h}_m)$ produces the Kaplan-Meier curve, falling from `0.977` at month `24` to `0.820` (`[0.799, 0.842]`) at month `120` for `qsmk=0` and from `0.958` to `0.762` (`[0.722, 0.803]`) for `qsmk=1`. A conventional log-rank test yields $p = 0.0054$ ($\chi^2 = 7.73$), confirming strong unadjusted divergence without establishing causality.
+The Kaplan-Meier curve multiplies the monthly chances of surviving, and it ends at 0.820 for continuing smokers and 0.762 for quitters. The log-rank p-value of 0.0054 shows a clear difference, but not a causal one.
 
 ### Exercise 5
 
-With staggered cohort entry, participants face distinct administrative censoring times $C_k$, so dividing uncensored survivors by baseline sample size conflates survival with remaining uncensored. Replace the code in that chunk to set `set.seed(1)` and simulate `10,000` individuals across two intervals where each interval has a `10%` death probability (`90%` conditional survival) and a random `50%` of interval-`1` survivors are administratively censored (`c2 == 1`) before interval `2`, comparing `exact_surv_k2` (`0.90 * 0.90`), `sim_true_surv_k2`, the naive uncensored survivor share `naive_uncens_frac`, and the product-limit estimate `prod_limit_surv_k2` (`3` decimals). Render.
+Replace the code with a simulation, using `set.seed(1)`, of 10,000 people over two periods. Each has a 10% chance of dying in each period, and a random half of the survivors of period 1 are censored before period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -279,7 +279,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-5
 #| echo: false
 learnr2::question(
-  "With staggered cohort entry, participants face distinct administrative censoring times C_k, so dividing uncensored survivors by baseline sample size conflates survival with remaining uncensored. Replace the code in that chunk to set set.seed(1) and simulate 10,000 individuals across two intervals where each interval has a 10% death probability (90% conditional survival) and a random 50% of interval-1 survivors are administratively censored (c2 == 1) before interval 2, comparing exact_surv_k2 (0.90 * 0.90), sim_true_surv_k2, the naive uncensored survivor share naive_uncens_frac, and the product-limit estimate prod_limit_surv_k2 (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a simulation, using set.seed(1), of 10,000 people over two periods. Each has a 10% chance of dying in each period, and a random half of the survivors of period 1 are censored before period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -308,11 +308,11 @@ tibble(id = 1:10000) |>
 
 ###
 
-Counting uncensored survivors estimates the joint event $\Pr[C_2 = 0, D_2 = 0] = 0.401$ (`0.90 \times 0.50 \times 0.90 = 0.405`), cutting true two-period counterfactual survival (`0.811` simulated, `0.810` theoretical) in half even under completely random censoring. Multiplying conditional cause-specific survival probabilities $\prod_{m=1}^2 \Pr[D_m = 0 \mid D_{m-1} = 0, C_m = 0]$ recovers `0.804`, matching uncensored survival within Monte Carlo noise.
+Counting uncensored survivors gives 0.401, about half the true survival of 0.810, even though the censoring was completely random. Multiplying the survival rates of each period among those still observed gives 0.804, close to the truth.
 
 ### Exercise 6
 
-Fit an unadjusted proportional hazards regression of `survtime` and `death` on `qsmk` in `nhefs` across the full `1`–`120` month follow-up, then split follow-up at month `60` to estimate separate unadjusted hazard ratios for early (`1`–`60` months) and late (`61`–`120` months) follow-up. Replace the code in that chunk to display `interval`, exponentiated hazard ratio `hr`, `std.error`, `conf.low`, `conf.high`, and `p.value` (`3` decimals). Render.
+Replace the code with an unadjusted proportional hazards regression of survival on `qsmk` in `nhefs`, first over all 120 months and then separately for months 1 to 60 and 61 to 120. Show each hazard ratio with its confidence interval and p-value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -320,7 +320,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-6
 #| echo: false
 learnr2::question(
-  "Fit an unadjusted proportional hazards regression of survtime and death on qsmk in nhefs across the full 1-120 month follow-up, then split follow-up at month 60 to estimate separate unadjusted hazard ratios for early (1-60 months) and late (61-120 months) follow-up. Replace the code in that chunk to display interval, exponentiated hazard ratio hr, std.error, conf.low, conf.high, and p.value (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with an unadjusted proportional hazards regression of survival on qsmk in nhefs, first over all 120 months and then separately for months 1 to 60 and 61 to 120. Show each hazard ratio with its confidence interval and p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -355,11 +355,11 @@ bind_rows(
 
 ###
 
-Reporting a single proportional-hazards estimate (`hr = 1.40`, `95%` CI `[1.10, 1.76]`, $p = 0.006$) averages over period-specific hazard ratios that drop from `1.51` (`[1.09, 2.10]`) during months `1`–`60` down to `1.28` (`[0.916, 1.80]`) during months `61`–`120`. Whenever hazards vary unevenly over time, a single proportional-hazards number is an event-weighted compromise rather than a fixed-horizon contrast.
+The hazard ratio of 1.40 for the whole decade averages a ratio of 1.51 in the first five years and 1.28 in the second. When hazards change over time, a single hazard ratio is a weighted compromise, not the effect at any fixed time.
 
 ### Exercise 7
 
-Even in a randomized trial with zero baseline confounding, period-specific hazard ratios condition on surviving prior periods ($D_{k-1} = 0$), which is a post-treatment collider along $A \to D_1 \leftarrow U \to D_2$. Replace the code in that chunk to construct a deterministic two-period randomized trial (`50%` frail $U = 1$, `50%` low-risk $U = 0$ in both arms $a \in \{0, 1\}$) where low-risk participants have a `0.10` hazard in both periods regardless of treatment, frail controls ($a = 0$) have a `0.50` hazard in both periods, and treatment ($a = 1$) kills `100%` of frail participants in period `1` (`h1 = 1.00`), printing `a`, `surv_k1`, `surv_k2`, `haz_k1`, `haz_k2`, `hr_k1`, and `hr_k2` (`3` decimals). Render.
+Replace the code with a made-up randomized trial over two periods, in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods, whatever their treatment. Frail people have a hazard of 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -367,7 +367,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-7
 #| echo: false
 learnr2::question(
-  "Even in a randomized trial with zero baseline confounding, period-specific hazard ratios condition on surviving prior periods (D_{k-1} = 0), which is a post-treatment collider along A -> D_1 <- U -> D_2. Replace the code in that chunk to construct a deterministic two-period randomized trial (50% frail U = 1, 50% low-risk U = 0 in both arms a in {0, 1}) where low-risk participants have a 0.10 hazard in both periods regardless of treatment, frail controls (a = 0) have a 0.50 hazard in both periods, and treatment (a = 1) kills 100% of frail participants in period 1 (h1 = 1.00), printing a, surv_k1, surv_k2, haz_k1, haz_k2, hr_k1, and hr_k2 (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a made-up randomized trial over two periods, in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods, whatever their treatment. Frail people have a hazard of 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -402,19 +402,44 @@ expand_grid(a = c(0, 1), frail = c(0, 1)) |>
 
 ###
 
-Although treatment never helps anyone and lowers cumulative survival in both periods (`0.450` vs. `0.700` at $k = 1$ and `0.405` vs. `0.530` at $k = 2$), weeding out all frail individuals in period `1` (`hr_k1 = 1.833`) leaves only low-risk survivors under $a = 1$ (`haz_k2 = 0.100`) versus a frail-and-low-risk mixture under $a = 0$ (`haz_k2 = 0.243`). Conditioning on $D_1 = 0$ drives the period-`2` hazard ratio down to `0.412`, making a purely lethal treatment appear protective among survivors.
+Treatment never helps anyone, yet the period 2 hazard ratio is 0.412, because treatment already killed every frail person in period 1. The hazard in period 2 compares treated survivors, all low-risk, with untreated survivors, a mix of low-risk and frail.
 
 ### Exercise 8
 
-Discrete-time causal survival models estimate monthly hazards as an intermediate step toward survival curves by reshaping the `1,629`-row participant table into a long person-month dataset. Replace the code in that chunk to expand each participant `seqn` into `survtime` monthly rows (`month = 1..survtime`, `time = month - 1` running from `0` to `119`, and binary indicator `event = 1` only in the month of death when `death == 1`), summarizing unique `smokers`, total `person_months`, `person_years` (`1` decimal), total `deaths`, and `mean_hazard` (`5` decimals) by `qsmk`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is the built-in selection bias of hazard ratios?
 
 ```{r}
 #| label: hazards-risks-and-built-in-selection-bias-8
 #| echo: false
 learnr2::question(
-  "Discrete-time causal survival models estimate monthly hazards as an intermediate step toward survival curves by reshaping the 1,629-row participant table into a long person-month dataset. Replace the code in that chunk to expand each participant seqn into survtime monthly rows (month = 1..survtime, time = month - 1 running from 0 to 119, and binary indicator event = 1 only in the month of death when death == 1), summarizing unique smokers, total person_months, person_years (1 decimal), total deaths, and mean_hazard (5 decimals) by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is the built-in selection bias of hazard ratios?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A hazard in a later period counts only the people who survived the earlier periods. If treatment changes who survives, the treated and untreated survivors differ, so the hazard ratio can be biased even in a randomized trial.
+
+###
+
+Survival curves and risks at a fixed time avoid this bias. They compare the whole groups that were randomized, not only the survivors.
+
+### Exercise 9
+
+Replace the code with a person-month version of `nhefs`: one row for each month that each person was followed, with `time` counting from 0 and an `event` of 1 only in the month of death. For each `qsmk` group, show the number of smokers, person-months, person-years, deaths, and the mean monthly hazard. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hazards-risks-and-built-in-selection-bias-9
+#| echo: false
+learnr2::question(
+  "Replace the code with a person-month version of nhefs: one row for each month that each person was followed, with time counting from 0 and an event of 1 only in the month of death. For each qsmk group, show the number of smokers, person-months, person-years, deaths, and the mean monthly hazard. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -423,7 +448,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-8-answer
+#| label: hazards-risks-and-built-in-selection-bias-9-answer
 #| echo: true
 nhefs |>
   mutate(survtime = if_else(death == 0, 120, (yrdth - 83) * 12 + modth)) |>
@@ -446,19 +471,19 @@ nhefs |>
 
 ###
 
-Expanding follow-up produces `176,764` person-months (`131,935` among `1,201` continuing smokers and `44,829` among `428` quitters, totaling `14,730.3` person-years) and preserves all `318` deaths (`216` plus `102`). In each row indexed by `time = k`, `event` encodes $D_{k+1}$ among individuals known to have survived through month $k$ ($D_k = 0$).
+The 1,629 smokers become 176,764 person-months, and all 318 deaths are kept. Each row asks one question: did this person, alive at the start of the month, die during it?
 
-### Exercise 9
+### Exercise 10
 
-Fit a parametric pooled logistic hazard model $\text{logit}\Pr[D_{k+1} = 1 \mid D_k = 0, A] = \theta_0 + \theta_1 A + \theta_2 k + \theta_3 k^2 + \theta_4 A k + \theta_5 A k^2$ on the `176,764` person-months so both the baseline log-odds and the `qsmk` contrast vary quadratically across `time`. Replace the code in that chunk to print the `6` model terms (`term`, `estimate`, `std.error`, `statistic`, `p.value`) alongside `max_pred_hazard` (the largest predicted monthly probability across all `240` `(qsmk, time)` combinations), rounded to `4` decimals. Render.
+Change the code to fit a pooled logistic regression of `event` on `qsmk`, `time`, and the square of `time`, with `qsmk` interacting with both. Show the six terms and the largest predicted monthly hazard. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-9
+#| label: hazards-risks-and-built-in-selection-bias-10
 #| echo: false
 learnr2::question(
-  "Fit a parametric pooled logistic hazard model logit Pr[D_{k+1} = 1 | D_k = 0, A] = theta_0 + theta_1 A + theta_2 k + theta_3 k^2 + theta_4 A k + theta_5 A k^2 on the 176,764 person-months so both the baseline log-odds and the qsmk contrast vary quadratically across time. Replace the code in that chunk to print the 6 model terms (term, estimate, std.error, statistic, p.value) alongside max_pred_hazard (the largest predicted monthly probability across all 240 (qsmk, time) combinations), rounded to 4 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit a pooled logistic regression of event on qsmk, time, and the square of time, with qsmk interacting with both. Show the six terms and the largest predicted monthly hazard. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -467,7 +492,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-9-answer
+#| label: hazards-risks-and-built-in-selection-bias-10-answer
 #| echo: true
 nhefs_pm <- nhefs |>
   mutate(survtime = if_else(death == 0, 120, (yrdth - 83) * 12 + modth)) |>
@@ -496,19 +521,19 @@ tidy(fit_pool) |>
 
 ###
 
-Because `max_pred_hazard` is `0.0031`—well beneath the `0.10` rare-event benchmark where $p / (1 - p) \approx p$—pooled logistic log-odds ratios closely approximate discrete-time log hazard ratios. Although each participant contributes up to `120` rows, standard maximum-likelihood standard errors remain valid for conditional hazard parameters because the likelihood factors into sequential conditional probabilities $\prod_k \Pr[D_{k+1} \mid D_k = 0]$.
+The largest predicted monthly hazard is 0.0031, far below 0.10. When an event is that rare, an odds ratio is close to a hazard ratio, so the pooled logistic model works as a discrete-time hazard model.
 
-### Exercise 10
+### Exercise 11
 
-Multiply one minus the pooled logistic monthly hazards across `time = 0..119` within each `qsmk` group to obtain smooth parametric survival estimates $\widehat{S}_a(k) = \prod_{m=0}^{k-1} (1 - \widehat{h}_{a,m})$, and check them against the nonparametric Kaplan-Meier values at months `24`, `60`, `96`, and `120`. Replace the code in that chunk to display `qsmk`, `month`, `surv_km`, `surv_pool`, and their absolute difference `abs_gap` (`4` decimals). Render.
+Change the code to turn the predicted monthly hazards into a survival curve for each `qsmk` group, and compare it with the Kaplan-Meier survival at months 24, 60, 96, and 120. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-10
+#| label: hazards-risks-and-built-in-selection-bias-11
 #| echo: false
 learnr2::question(
-  "Multiply one minus the pooled logistic monthly hazards across time = 0..119 within each qsmk group to obtain smooth parametric survival estimates S_hat_a(k) = prod_{m=0}^{k-1} (1 - h_hat_{a,m}), and check them against the nonparametric Kaplan-Meier values at months 24, 60, 96, and 120. Replace the code in that chunk to display qsmk, month, surv_km, surv_pool, and their absolute difference abs_gap (4 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to turn the predicted monthly hazards into a survival curve for each qsmk group, and compare it with the Kaplan-Meier survival at months 24, 60, 96, and 120. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -517,7 +542,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-10-answer
+#| label: hazards-risks-and-built-in-selection-bias-11-answer
 #| echo: true
 nhefs_surv <- nhefs |>
   mutate(survtime = if_else(death == 0, 120, (yrdth - 83) * 12 + modth))
@@ -550,19 +575,19 @@ tibble(qsmk = rep(c(0, 1), each = 4), month = km_pts$time, surv_km = km_pts$surv
 
 ###
 
-Across every milestone, the smooth quadratic pooled logistic curves sit within `0.0083` (`0.8` percentage points) of the assumption-free Kaplan-Meier estimates and match at month `120` (`0.820` vs. `0.820` with `abs_gap = 0` for `qsmk = 0`, and `0.762` vs. `0.762` with `abs_gap = 0.0001` for `qsmk = 1`). Passing that nonparametric benchmark confirms that quadratic follow-up time captures the baseline hazard shape without noticeable misspecification.
+The smooth curves stay within 0.0083 of Kaplan-Meier at every milestone. Passing that check suggests that a quadratic in time captures the shape of the hazard.
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in that chunk with an exploratory survival plot overlaying the dashed unadjusted Kaplan-Meier step curves and solid smooth pooled logistic curves from month `0` (survival `1.00`) through month `120`, colored by `qsmk`. Render.
+Replace the code with a rough plot of survival over the 120 months, with dashed Kaplan-Meier steps and solid pooled logistic curves, colored by `qsmk`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-11
+#| label: hazards-risks-and-built-in-selection-bias-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory survival plot overlaying the dashed unadjusted Kaplan-Meier step curves and solid smooth pooled logistic curves from month 0 (survival 1.00) through month 120, colored by qsmk. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of survival over the 120 months, with dashed Kaplan-Meier steps and solid pooled logistic curves, colored by qsmk. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -573,7 +598,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-11-answer
+#| label: hazards-risks-and-built-in-selection-bias-12-answer
 #| echo: true
 #| fig-alt: "Step-and-line chart of unadjusted survival probability (0.76 to 1.00) over 0 to 120 follow-up months for 1,629 NHEFS smokers, overlaying dashed Kaplan-Meier step curves and solid pooled logistic smooth curves colored by qsmk (0 and 1). Both smooth curves track their corresponding step curves closely from 1.00 at month 0 down to 0.820 for qsmk = 0 and 0.762 for qsmk = 1 at month 120."
 nhefs_surv <- nhefs |>
@@ -612,19 +637,19 @@ ggplot() +
 
 ###
 
-Starting both curves explicitly at `(month = 0, surv = 1)` shows how smoothly the six-parameter pooled logistic curve threads every discrete jump of the `318`-event Kaplan-Meier staircase across ten years. Visually, the quitter trajectory (`qsmk = 1`) separates downward early and finishes `5.8` percentage points beneath continuing smokers (`0.762` vs. `0.820`).
+The six-parameter smooth curve follows every step of the Kaplan-Meier staircase. The quitters' curve falls below the other early and ends 5.8 percentage points lower.
 
-### Exercise 12
+### Exercise 13
 
-Polish that unadjusted survival overlay into a publication-ready graphic. Distinguish `"Continued Smoking (A = 0)"` and `"Quit Smoking (A = 1)"` by color and `"Kaplan-Meier (Step)"` versus `"Pooled Logistic (Smooth)"` by line type, format the vertical axis as whole percentages from `70%` to `100%` and horizontal axis breaks every `24` months, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle noting the raw `76.2%` versus `82.0%` survival (`p = 0.005`) and `3.8`-year baseline age gap, readable axis labels with units, and a source caption. Render.
+Improve the plot. Give the groups and the two estimators readable names, shown by color and line type, show survival as percentages, mark the months every two years, and add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-12
+#| label: hazards-risks-and-built-in-selection-bias-13
 #| echo: false
 learnr2::question(
-  "Polish that unadjusted survival overlay into a publication-ready graphic. Distinguish \"Continued Smoking (A = 0)\" and \"Quit Smoking (A = 1)\" by color and \"Kaplan-Meier (Step)\" versus \"Pooled Logistic (Smooth)\" by line type, format the vertical axis as whole percentages from 70% to 100% and horizontal axis breaks every 24 months, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle noting the raw 76.2% versus 82.0% survival (p = 0.005) and 3.8-year baseline age gap, readable axis labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Give the groups and the two estimators readable names, shown by color and line type, show survival as percentages, mark the months every two years, and add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -635,7 +660,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-12-answer
+#| label: hazards-risks-and-built-in-selection-bias-13-answer
 #| echo: true
 #| fig-alt: "Step-and-line chart of unadjusted 10-year survival probabilities (70% to 100%) across 0 to 120 months in NHEFS, comparing blue curves for Continued Smoking (A = 0) against red curves for Quit Smoking (A = 1) using dashed Kaplan-Meier steps and solid Pooled Logistic curves. Smooth and step curves overlap tightly within each group, declining from 100% at month 0 to 82.0% for continuing smokers and 76.2% for quitters at month 120."
 nhefs_surv <- nhefs |>
@@ -706,9 +731,34 @@ ggplot() +
 
 ###
 
-Comparing observed $\Pr[D_k = 0 \mid A = 1]$ against $\Pr[D_k = 0 \mid A = 0]$ answers a descriptive prediction question rather than estimating the counterfactual survival contrast $\Pr[D_k^{a=1} = 0]$ versus $\Pr[D_k^{a=0} = 0]$. Because pooled logistic regression turns discrete hazards into ordinary generalized linear models on person-months, it extends directly to inverse probability weighting and g-formula standardization when baseline confounders $L$ break marginal exchangeability.
+Comparing observed survival between quitters and continuing smokers answers a question of prediction, not of the effect of quitting. The pooled logistic model extends directly to inverse probability weighting and the g-formula, which adjust for confounders.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: hazards-risks-and-built-in-selection-bias-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows ten years of survival for quitters and continuing smokers, estimated two ways. The smooth pooled logistic curves follow the Kaplan-Meier steps closely. Quitters end lower, at 76.2% against 82.0%.
+
+###
+
+A survival curve is one minus the cumulative risk at each month. Reading the whole curve shows when the groups separate, not only where they end.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -719,7 +769,7 @@ Compare unadjusted Kaplan-Meier and pooled logistic survival curves
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: hazards-risks-and-built-in-selection-bias-13
+#| label: hazards-risks-and-built-in-selection-bias-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare unadjusted Kaplan-Meier and pooled logistic survival curves In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -738,15 +788,15 @@ causal-survival-analysis $ git log --oneline -3
 
 ###
 
-Unadjusted product-limit and pooled logistic curves both show `76.2%` versus `82.0%` `10`-year survival because older and longer-term smokers quit at higher rates prior to `1983`. Adjusting for baseline confounders $L$ via g-methods isolates counterfactual survival curves $\Pr[D_k^{a=1} = 0]$ and $\Pr[D_k^{a=0} = 0]$ across the entire `1,629`-smoker population.
+The quitters' lower survival is not evidence that quitting kills, because older and longer-term smokers were more likely to quit. Estimating survival had everyone quit, or everyone continued, requires adjusting for those baseline confounders.
 
 ## IP-weighted and standardized survival curves
 
-When baseline confounders $L$ predict both smoking cessation $A$ and mortality $D_k$, contrasting observed survival curves mixes treatment effects with prognostic differences across groups. Assuming conditional exchangeability, positivity, and consistency given nine baseline confounders in `nhefs` (`sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71`), we estimate counterfactual `10`-year survival curves via stabilized inverse probability weighting of a marginal structural hazard model, standardize conditional pooled logistic hazards via the parametric g-formula, and apply artificial censoring to g-estimate a structural accelerated failure time model.
+Quitters and continuing smokers differed at baseline in age and smoking history. This section adjusts for nine baseline confounders, with inverse probability weighting, the g-formula, and g-estimation, to estimate survival had everyone quit or everyone continued.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that summarizes baseline confounder distributions across all `1,629` smokers in `nhefs` grouped by `qsmk`, displaying `n`, `mean_age`, `prop_60plus`, `mean_wt71` (baseline weight in kg), `mean_cigs` (`smokeintensity`), and `mean_smokeyrs` (`smokeyrs`), with decimal columns rounded to `3` places. Render.
+Start a new chunk that compares the baseline confounders of quitters and continuing smokers in `nhefs`: the number of people, mean age, share aged 60 or older, mean baseline weight `wt71`, mean cigarettes per day `smokeintensity`, and mean years of smoking `smokeyrs`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -754,7 +804,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that summarizes baseline confounder distributions across all 1,629 smokers in nhefs grouped by qsmk, displaying n, mean_age, prop_60plus, mean_wt71 (baseline weight in kg), mean_cigs (smokeintensity), and mean_smokeyrs (smokeyrs), with decimal columns rounded to 3 places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that compares the baseline confounders of quitters and continuing smokers in nhefs: the number of people, mean age, share aged 60 or older, mean baseline weight wt71, mean cigarettes per day smokeintensity, and mean years of smoking smokeyrs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -781,11 +831,11 @@ nhefs |>
 
 ###
 
-Unlike `wt82_71` weight-change analyses that lose `63` participants with missing `1982` weights, all `1,629` smokers in `nhefs` have complete baseline covariates and mortality follow-up. Quitters (`qsmk == 1`) enter follow-up `3.8` years older (`46.7` vs. `42.9`), with `2.3` more years of prior smoking (`26.6` vs. `24.3`) and `2.1` kg higher baseline weight (`72.6` vs. `70.5` kg), despite smoking fewer cigarettes per day at baseline (`18.8` vs. `21.2`).
+Quitters were 3.8 years older on average and had smoked 2.3 years longer, though they smoked fewer cigarettes a day. All 1,629 smokers have complete baseline data and follow-up, so no one is lost to missing values.
 
 ### Exercise 2
 
-Estimate stabilized inverse probability of treatment weights $SW^A$ across all `1,629` smokers by dividing marginal cessation probabilities from an intercept-only logistic model by conditional propensity predictions from a logistic regression of `qsmk` on `sex`, `race`, quadratic `age`, categorical `education`, quadratic `smokeintensity`, quadratic `smokeyrs`, categorical `exercise`, categorical `active`, and quadratic `wt71`. Replace the code in that chunk to summarize `n`, `sum_sw`, `mean_sw`, `sd_sw`, `min_sw`, and `max_sw` (`3` decimals) across all smokers and within each `qsmk` arm. Render.
+Change the code to compute stabilized inverse probability weights for quitting, `sw_a`. For the denominator, use a logistic regression of `qsmk` on `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71`, with squares of `age`, `smokeintensity`, `smokeyrs`, and `wt71`, and with `education`, `exercise`, and `active` as categories. Summarize the weights overall and within each `qsmk` group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -793,7 +843,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-2
 #| echo: false
 learnr2::question(
-  "Estimate stabilized inverse probability of treatment weights SW^A across all 1,629 smokers by dividing marginal cessation probabilities from an intercept-only logistic model by conditional propensity predictions from a logistic regression of qsmk on sex, race, quadratic age, categorical education, quadratic smokeintensity, quadratic smokeyrs, categorical exercise, categorical active, and quadratic wt71. Replace the code in that chunk to summarize n, sum_sw, mean_sw, sd_sw, min_sw, and max_sw (3 decimals) across all smokers and within each qsmk arm. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute stabilized inverse probability weights for quitting, sw_a. For the denominator, use a logistic regression of qsmk on sex, race, age, education, smokeintensity, smokeyrs, exercise, active, and wt71, with squares of age, smokeintensity, smokeyrs, and wt71, and with education, exercise, and active as categories. Summarize the weights overall and within each qsmk group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -850,11 +900,11 @@ bind_rows(
 
 ###
 
-Stabilized weights `sw_a` have mean `0.999` (`sum_sw = 1627.5` across `1,629` participants) and span `0.331` to `4.205` (`0.33` to `4.21`), indicating well-behaved propensity overlap with no extreme weight spikes. In dedicated propensity workflows, **[WeightIt](https://ngreifer.github.io/WeightIt/)** automates stabilized weight estimation and balance diagnostics across generalized linear and machine-learning propensity specifications.
+The stabilized weights average 0.999 and range from 0.331 to 4.205, with no extreme values. **[WeightIt](https://ngreifer.github.io/WeightIt/)** estimates weights like these and checks the balance they produce.
 
 ### Exercise 3
 
-Check that weighting by `sw_a` removes the baseline prognostic imbalances between `qsmk == 0` and `qsmk == 1` before fitting any survival regression. Replace the code in that chunk to compare unweighted and `sw_a`-weighted group means for `age`, `smokeyrs`, and `smokeintensity` (`raw_age`, `ipw_age`, `raw_smokeyrs`, `ipw_smokeyrs`, `raw_cigs`, `ipw_cigs`) rounded to `2` decimals. Render.
+Change the code to compare unweighted and weighted mean `age`, `smokeyrs`, and `smokeintensity` within each `qsmk` group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -862,7 +912,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-3
 #| echo: false
 learnr2::question(
-  "Check that weighting by sw_a removes the baseline prognostic imbalances between qsmk == 0 and qsmk == 1 before fitting any survival regression. Replace the code in that chunk to compare unweighted and sw_a-weighted group means for age, smokeyrs, and smokeintensity (raw_age, ipw_age, raw_smokeyrs, ipw_smokeyrs, raw_cigs, ipw_cigs) rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare unweighted and weighted mean age, smokeyrs, and smokeintensity within each qsmk group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -901,11 +951,11 @@ nhefs |>
 
 ###
 
-Weighting collapses the `3.81`-year baseline age disparity (`42.89` vs. `46.70`) to `43.92` versus `43.88` years and aligns prior smoking duration (`24.89` vs. `24.75` years, rounding to `24.9` and `24.8` at `1` decimal). In that `sw_a`-weighted pseudo-population, baseline confounders $L$ no longer predict smoking cessation $A$.
+Weighting closes the age gap, from 42.89 against 46.70 years to 43.92 against 43.88. In the weighted pseudo-population, the baseline confounders no longer predict quitting.
 
 ### Exercise 4
 
-Expand the `1,629` participants with their `sw_a` weights into `176,764` person-months and fit the IP-weighted pooled logistic marginal structural hazard model $\text{logit}\Pr[D_{k+1}^a = 1 \mid D_k^a = 0] = \beta_0 + \beta_1 a + \beta_2 k + \beta_3 k^2 + \beta_4 a k + \beta_5 a k^2$ using quasi-binomial weighting so fractional weights produce no non-integer binomial warnings. Replace the code in that chunk to compute counterfactual survival (`surv_a0`, `surv_a1`, `surv_diff`) and cumulative risk (`risk_a0`, `risk_a1`, `risk_diff`) at months `24`, `60`, `96`, and `120`, rounded to `3` decimals. Render.
+Change the code to expand the weighted data into person-months and fit the same pooled logistic model as before with the weights, a *marginal structural model*. Compute survival and risk under quitting and under continuing, and their differences, at months 24, 60, 96, and 120. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -913,7 +963,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-4
 #| echo: false
 learnr2::question(
-  "Expand the 1,629 participants with their sw_a weights into 176,764 person-months and fit the IP-weighted pooled logistic marginal structural hazard model logit Pr[D_{k+1}^a = 1 | D_k^a = 0] = beta_0 + beta_1 a + beta_2 k + beta_3 k^2 + beta_4 a k + beta_5 a k^2 using quasi-binomial weighting so fractional weights produce no non-integer binomial warnings. Replace the code in that chunk to compute counterfactual survival (surv_a0, surv_a1, surv_diff) and cumulative risk (risk_a0, risk_a1, risk_diff) at months 24, 60, 96, and 120, rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to expand the weighted data into person-months and fit the same pooled logistic model as before with the weights, a marginal structural model. Compute survival and risk under quitting and under continuing, and their differences, at months 24, 60, 96, and 120. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -973,11 +1023,11 @@ time_grid |>
 
 ###
 
-Adjusting for baseline confounders via `sw_a` eliminates the raw `-0.058` mortality deficit: `120`-month counterfactual survival is `0.807` (`80.7%`) under smoking cessation versus `0.805` (`80.5%`) under continuing smoking (`surv_diff = 0.002`, `risk_diff = -0.002`). Although `surv_a1` dips slightly below `surv_a0` at intermediate horizons (`-0.015` at months `60` and `96`), the curves remain within `1.9` percentage points across the entire decade.
+After weighting, survival at 120 months is 0.807 under quitting and 0.805 under continuing. The raw gap between quitters and continuing smokers came from their baseline differences.
 
 ### Exercise 5
 
-Because `sw_a` is estimated from sample data and each smoker contributes up to `120` correlated person-months, valid confidence intervals around marginal structural survival curves resample whole participants. Replace the code in that chunk to set `set.seed(1)` and run `R = 200` nonparametric bootstrap replications of the `1,629` smokers (re-fitting both the propensity weights and the weighted pooled logistic hazard model inside each replicate), printing `estimand`, `estimate`, `boot_se`, and `2.5%`/`97.5%` percentile bounds `conf_low` and `conf_high` (`3` decimals) for `120`-month survival under $a = 0$, $a = 1$, and their difference. Render.
+Change the code to put intervals on survival at 120 months, using `set.seed(1)` and 200 bootstrap replications with **boot**. Resample whole people, and refit both the weights and the hazard model in each replicate. Show survival under each regime and their difference, with bootstrap standard errors and 95% percentile intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -985,7 +1035,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-5
 #| echo: false
 learnr2::question(
-  "Because sw_a is estimated from sample data and each smoker contributes up to 120 correlated person-months, valid confidence intervals around marginal structural survival curves resample whole participants. Replace the code in that chunk to set set.seed(1) and run R = 200 nonparametric bootstrap replications of the 1,629 smokers (re-fitting both the propensity weights and the weighted pooled logistic hazard model inside each replicate), printing estimand, estimate, boot_se, and 2.5%/97.5% percentile bounds conf_low and conf_high (3 decimals) for 120-month survival under a = 0, a = 1, and their difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to put intervals on survival at 120 months, using set.seed(1) and 200 bootstrap replications with boot. Resample whole people, and refit both the weights and the hazard model in each replicate. Show survival under each regime and their difference, with bootstrap standard errors and 95% percentile intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1046,11 +1096,11 @@ tibble(
 
 ###
 
-Resampling whole individuals yields a `95%` bootstrap interval from `-0.044` (`-4.4%`) to `0.042` (`+4.2%`) around the `+0.002` (`+0.2%`) `120`-month survival difference (`boot_se = 0.021`). Once baseline confounding is removed, the NHEFS data show little evidence of a net `10`-year mortality difference in either direction.
+The 95% interval for the survival difference runs from -0.044 to 0.042. The bootstrap resamples whole people because each person contributes up to 120 correlated person-months.
 
 ### Exercise 6
 
-Instead of weighting by treatment propensity, the parametric g-formula models conditional monthly hazards $\Pr[D_{k+1} = 1 \mid D_k = 0, L, A]$ directly by adding all nine baseline confounders (with quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71` and categorical factors for `education`, `exercise`, and `active`) alongside `qsmk * (time + I(time^2))` on the `176,764` person-months. Replace the code in that chunk to fit that conditional pooled logistic model and compute covariate-specific `60`-month and `120`-month survival (`cond_surv_60`, `cond_surv_120`, `3` decimals) under $a = 0$ and $a = 1$ for two contrasting smokers: the lowest-`seqn` `25`-year-old and the lowest-`seqn` `72`-year-old. Render.
+Change the code to fit a pooled logistic hazard model on the person-months that adds the nine baseline confounders, with the same squares and categories, to `qsmk` and time. Compute survival at 60 and 120 months under each regime for two people: the 25-year-old and the 72-year-old with the lowest `seqn`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1058,7 +1108,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-6
 #| echo: false
 learnr2::question(
-  "Instead of weighting by treatment propensity, the parametric g-formula models conditional monthly hazards Pr[D_{k+1} = 1 | D_k = 0, L, A] directly by adding all nine baseline confounders (with quadratic terms for age, smokeintensity, smokeyrs, and wt71 and categorical factors for education, exercise, and active) alongside qsmk * (time + I(time^2)) on the 176,764 person-months. Replace the code in that chunk to fit that conditional pooled logistic model and compute covariate-specific 60-month and 120-month survival (cond_surv_60, cond_surv_120, 3 decimals) under a = 0 and a = 1 for two contrasting smokers: the lowest-seqn 25-year-old and the lowest-seqn 72-year-old. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit a pooled logistic hazard model on the person-months that adds the nine baseline confounders, with the same squares and categories, to qsmk and time. Compute survival at 60 and 120 months under each regime for two people: the 25-year-old and the 72-year-old with the lowest seqn. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1109,11 +1159,11 @@ expand_grid(profiles, qsmk = c(0, 1), time = 0:119) |>
 
 ###
 
-Conditioning on $L$ produces dramatically different individual survival forecasts: participant `605` (`age = 25`, `7` smoking years) has `0.984` predicted `10`-year survival under both regimes, whereas participant `1096` (`age = 72`, `40` smoking years) has `0.224` under continuation and `0.229` under cessation. Because nonlinear cumulative products do not commute with expectations, recovering population survival $\Pr[D_k^a = 0]$ requires averaging those `1,629` individual survival curves rather than plugging mean covariate values into the logistic equation.
+The 25-year-old's predicted survival at 120 months is 0.984 under either regime, while the 72-year-old's is 0.224 under continuing. Population survival is the average of every person's curve, not the curve of an average person.
 
 ### Exercise 7
 
-Standardize the conditional pooled logistic survival trajectories over all `1,629` participants via the parametric g-formula $\sum_l \Pr[D_k = 0 \mid L = l, A = a]\Pr[L = l]$ under universal continuation ($a = 0$) and universal cessation ($a = 1$). Replace the code in that chunk to display `month`, `surv_a0`, `surv_a1`, and `surv_diff` (`surv_a1 - surv_a0`) at months `24`, `60`, `96`, and `120`, rounded to `3` decimals. Render.
+Change the code to apply the parametric g-formula: average every smoker's predicted survival curve under quitting and under continuing. Show survival under each regime and the difference at months 24, 60, 96, and 120. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1121,7 +1171,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-7
 #| echo: false
 learnr2::question(
-  "Standardize the conditional pooled logistic survival trajectories over all 1,629 participants via the parametric g-formula sum_l Pr[D_k = 0 | L = l, A = a] Pr[L = l] under universal continuation (a = 0) and universal cessation (a = 1). Replace the code in that chunk to display month, surv_a0, surv_a1, and surv_diff (surv_a1 - surv_a0) at months 24, 60, 96, and 120, rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to apply the parametric g-formula: average every smoker's predicted survival curve under quitting and under continuing. Show survival under each regime and the difference at months 24, 60, 96, and 120. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1180,11 +1230,11 @@ tibble(
 
 ###
 
-Standardizing conditional survival curves over all `1,629` participants yields `0.807` under cessation versus `0.805` under continuation at month `120` (`surv_diff = 0.002`) and `-0.014` (`0.894` vs. `0.909`) at month `60`, closely echoing IP weighting despite modeling $\Pr[D_{k+1} = 1 \mid D_k = 0, L, A]$ instead of $\Pr[A = 1 \mid L]$. For cross-sectional and parametric outcome regressions, **[marginaleffects](https://marginaleffects.com/)** provides general counterfactual prediction and standardization helpers across R model classes.
+The g-formula gives 0.807 against 0.805 at 120 months, matching inverse probability weighting. It models the hazard given the confounders, while weighting models the chance of quitting, so their agreement is reassuring.
 
 ### Exercise 8
 
-Fit a covariate-adjusted proportional hazards model on `nhefs` controlling for all nine baseline confounders (with the same quadratic and categorical terms), and compare the full `1`–`120` month adjusted hazard ratio for `qsmk` against early (`1`–`60` months) and late (`61`–`120` months) episode splits. Replace the code in that chunk to print `interval`, `adj_hr`, `std.error`, `conf.low`, `conf.high`, and `p.value` (`3` decimals). Render.
+Change the code to fit a proportional hazards model adjusted for the nine confounders, over all 120 months and separately for months 1 to 60 and 61 to 120. Show each hazard ratio for `qsmk` with its confidence interval and p-value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1192,7 +1242,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-8
 #| echo: false
 learnr2::question(
-  "Fit a covariate-adjusted proportional hazards model on nhefs controlling for all nine baseline confounders (with the same quadratic and categorical terms), and compare the full 1-120 month adjusted hazard ratio for qsmk against early (1-60 months) and late (61-120 months) episode splits. Replace the code in that chunk to print interval, adj_hr, std.error, conf.low, conf.high, and p.value (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit a proportional hazards model adjusted for the nine confounders, over all 120 months and separately for months 1 to 60 and 61 to 120. Show each hazard ratio for qsmk with its confidence interval and p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1239,11 +1289,11 @@ bind_rows(
 
 ###
 
-Covariate adjustment pulls the overall hazard ratio down from `1.40` to `1.03` (`[0.805, 1.32]`, $p = 0.819$), yet splitting at month `60` exposes why a single hazard ratio is hard to interpret: `adj_hr` shifts from `1.14` (`[0.807, 1.60]`) in months `1`–`60` to `0.932` (`[0.652, 1.33]`) in months `61`–`120` as the adjusted survival curves dip apart and reconverge. Unlike conditional hazard ratios, marginal survival curves show absolute survival probabilities directly at every month.
+Adjustment pulls the overall hazard ratio from 1.40 to 1.03, but that single number hides a ratio above 1 early and below 1 late. Survival curves show such changes directly, as absolute probabilities at every month.
 
 ### Exercise 9
 
-A structural nested accelerated failure time (AFT) model $T_i^{a=0} = T_i \exp(\psi A_i)$ scales survival times rather than hazards, but restricting g-estimation to observed deaths ($T_i \le K$) under administrative censoring at $K = 60$ months induces selection bias. Replace the code in that chunk to construct a balanced three-type randomized cohort (`Type 1`: $T^{a=0} = 36, T^{a=1} = 24$, `Type 2`: $T^{a=0} = 72, T^{a=1} = 48$, `Type 3`: $T^{a=0} = 108, T^{a=1} = 72$ in each arm $a \in \{0, 1\}$) and compare baseline untreated prognosis `mean_ta0_full` against `mean_ta0_uncens` (restricting to observed deaths $T_i \le 60$) and `mean_ta0_artif` (applying artificial censoring $\Delta(\psi) = 1$ where both $T_i^{a=0} \le 60$ and $T_i^{a=1} \le 60$). Render.
+Replace the code with a small made-up randomized trial with three types of people in each arm. Their survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. In each arm, compare the mean untreated survival time among everyone, among those observed to die, and among those kept by *artificial censoring*, which keeps a person only if both potential survival times are at most 60. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1251,7 +1301,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-9
 #| echo: false
 learnr2::question(
-  "A structural nested accelerated failure time (AFT) model T_i^{a=0} = T_i exp(psi A_i) scales survival times rather than hazards, but restricting g-estimation to observed deaths (T_i <= K) under administrative censoring at K = 60 months induces selection bias. Replace the code in that chunk to construct a balanced three-type randomized cohort (Type 1: T^{a=0} = 36, T^{a=1} = 24, Type 2: T^{a=0} = 72, T^{a=1} = 48, Type 3: T^{a=0} = 108, T^{a=1} = 72 in each arm a in {0, 1}) and compare baseline untreated prognosis mean_ta0_full against mean_ta0_uncens (restricting to observed deaths T_i <= 60) and mean_ta0_artif (applying artificial censoring Delta(psi) = 1 where both T_i^{a=0} <= 60 and T_i^{a=1} <= 60). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a small made-up randomized trial with three types of people in each arm. Their survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. In each arm, compare the mean untreated survival time among everyone, among those observed to die, and among those kept by artificial censoring, which keeps a person only if both potential survival times are at most 60. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1288,11 +1338,11 @@ expand_grid(
 
 ###
 
-Welcoming all observed deaths ($T \le 60$) retains `Type 1` and `Type 2` in the treated arm (`mean_ta0_uncens = 54` months) but only poor-prognosis `Type 1` in the untreated arm (`mean_ta0_uncens = 36` months), breaking randomized exchangeability and biasing treatment upward. Artificial censoring excludes `Type 2` deaths under $a = 1$ because their untreated survival (`72` months) exceeds $K = 60$, restoring exact prognostic balance (`36` vs. `36` months).
+Keeping only observed deaths leaves types 1 and 2 among the treated but only type 1 among the untreated, so the arms are no longer comparable. Artificial censoring drops type 2 from the treated as well, which restores the balance.
 
 ### Exercise 10
 
-Apply g-estimation with artificial censoring to the rank-preserving structural AFT model $T_i^{a=0} = T_i \exp(\psi A_i)$ across `nhefs` (`K = 120` months) by evaluating the artificial-censoring indicator $\Delta_i(\psi) = I(\text{death}_i = 1 \text{ and } T_i \exp(\psi A_i) \le K(\psi))$ where $K(\psi) = 120 \exp(\psi)$ for $\psi \le 0$ and $120$ for $\psi > 0$, searching $\psi \in [-0.30, 0.35]$ in steps of `0.001` for the value minimizing the propensity-score score statistic. Replace the code in that chunk to print `psi_hat`, its `95%` confidence bounds `conf_low` and `conf_high` (where the chi-square score statistic is at most `3.841`), the median survival-time ratio `surv_time_ratio` ($\exp(-\widehat{\psi})$), and `ratio_low`/`ratio_high` (`3` decimals). Render.
+Replace the code with g-estimation of a structural accelerated failure time model in `nhefs`, using the propensity model from before. Set the artificial censoring time to 120 months times exp(psi) when psi is negative, and to 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1300,7 +1350,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-10
 #| echo: false
 learnr2::question(
-  "Apply g-estimation with artificial censoring to the rank-preserving structural AFT model T_i^{a=0} = T_i exp(psi A_i) across nhefs (K = 120 months) by evaluating the artificial-censoring indicator Delta_i(psi) = I(death_i = 1 and T_i exp(psi A_i) <= K(psi)) where K(psi) = 120 exp(psi) for psi <= 0 and 120 for psi > 0, searching psi in [-0.30, 0.35] in steps of 0.001 for the value minimizing the propensity-score score statistic. Replace the code in that chunk to print psi_hat, its 95% confidence bounds conf_low and conf_high (where the chi-square score statistic is at most 3.841), the median survival-time ratio surv_time_ratio (exp(-psi_hat)), and ratio_low/ratio_high (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with g-estimation of a structural accelerated failure time model in nhefs, using the propensity model from before. Set the artificial censoring time to 120 months times exp(psi) when psi is negative, and to 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1353,11 +1403,11 @@ tibble(
 
 ###
 
-Grid g-estimation finds $\widehat{\psi} = -0.051$ (`95%` CI `[-0.192, 0.287]`), corresponding to a survival-time ratio $\exp(-\widehat{\psi}) = 1.052$ (`1.05`, `95%` CI `[0.751, 1.212]`) under smoking cessation versus continuation. Because step-function indicator equations $\Delta_i(\psi)$ are non-differentiable and can have multiple local minima when covariate interactions are added, applied survival studies almost always prefer IP-weighted pooled logistic curves or g-formula standardization.
+The estimate of psi is -0.051, a survival-time ratio of 1.052 for quitting against continuing. The search is fragile, because the estimating equation is a step function, so applied studies usually prefer weighting or the g-formula.
 
 ### Exercise 11
 
-Replace the code in that chunk with an exploratory two-panel survival curve plot comparing `"Unadjusted Pooled Logistic"` in the left panel against `"IP-Weighted Marginal Structural Model"` in the right panel across months `0` to `120`, coloring trajectories by `"Continue Smoking (a = 0)"` versus `"Quit Smoking (a = 1)"`. Render.
+Replace the code with a rough two-panel plot of survival over 120 months under quitting and continuing: unadjusted pooled logistic curves on the left and weighted curves on the right. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1365,7 +1415,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: ip-weighted-and-standardized-survival-curves-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory two-panel survival curve plot comparing \"Unadjusted Pooled Logistic\" in the left panel against \"IP-Weighted Marginal Structural Model\" in the right panel across months 0 to 120, coloring trajectories by \"Continue Smoking (a = 0)\" versus \"Quit Smoking (a = 1)\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough two-panel plot of survival over 120 months under quitting and continuing: unadjusted pooled logistic curves on the left and weighted curves on the right. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1432,11 +1482,11 @@ curves_t2 |>
 
 ###
 
-Placing the unweighted and `sw_a`-weighted panels side by side shows both halves of confounding adjustment: reweighting pulls the older quitter group's `120`-month survival upward from `0.762` to `0.807` while pulling the younger continuing-smoker group's survival downward from `0.820` to `0.805`. Both counterfactual curves reflect the survival expected if the entire `1,629`-person baseline cohort followed each regime.
+Weighting raises the quitters' curve and lowers the continuing smokers' curve until they nearly meet. Both weighted curves describe the whole cohort of 1,629 under one regime.
 
 ### Exercise 12
 
-Polish that two-panel survival comparison into a publication-ready graphic. Map both color and line type to `"Continue Smoking (a = 0)"` (solid) and `"Quit Smoking (a = 1)"` (dashed), format the vertical axis as whole percentages from `74%` to `100%` and horizontal axis breaks every `24` months, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the shift from `-5.8` percentage points (`76.2%` vs. `82.0%`) to `+0.2` percentage points (`80.7%` vs. `80.5%`), human-readable axis labels with units, and a source caption. Render.
+Improve the plot. Show the two regimes by both color and line type, show survival as percentages, mark the months every two years, and add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1444,7 +1494,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: ip-weighted-and-standardized-survival-curves-12
 #| echo: false
 learnr2::question(
-  "Polish that two-panel survival comparison into a publication-ready graphic. Map both color and line type to \"Continue Smoking (a = 0)\" (solid) and \"Quit Smoking (a = 1)\" (dashed), format the vertical axis as whole percentages from 74% to 100% and horizontal axis breaks every 24 months, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the shift from -5.8 percentage points (76.2% vs. 82.0%) to +0.2 percentage points (80.7% vs. 80.5%), human-readable axis labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the two regimes by both color and line type, show survival as percentages, mark the months every two years, and add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1530,13 +1580,38 @@ curves_t2 |>
 
 ###
 
-Reporting full adjusted survival curves across follow-up resolves both defects of conventional hazard-ratio reporting: baseline risk sets stay identical across regimes ($N = 1,629$), and temporary mid-decade differences (`-1.5` percentage points at month `60`) remain visible alongside the `120`-month contrast (`+0.2` percentage points).
+Adjusted survival curves avoid both problems of hazard ratios. They compare the same full cohort under each regime, and they show temporary differences, such as -1.5 percentage points at month 60, beside the final one.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: ip-weighted-and-standardized-survival-curves-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares ten-year survival under quitting and under continuing, without and with weighting. Without weighting, quitters end lower, 76.2% against 82.0%. With weighting for nine baseline confounders, the curves nearly meet, at 80.7% against 80.5%.
+
+###
+
+Inverse probability weighting creates a pseudo-population in which quitting is unrelated to the measured confounders. Its estimates are causal only if no unmeasured confounder remains.
 
 ## Summary
 
-This tutorial covered Chapter 17: Causal Survival Analysis from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how to construct monthly follow-up times and person-month cohorts under administrative censoring, distinguish discrete-time hazards from cumulative risks, diagnose built-in collider bias in hazard ratios, and estimate counterfactual `10`-year survival curves via inverse probability weighting, the parametric g-formula, and structural accelerated failure time g-estimation.
+This tutorial covered Chapter 17: Causal Survival Analysis from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how hazards differ from risks, why hazard ratios can mislead even in a randomized trial, and how to estimate survival curves under quitting and under continuing smoking with weighting, the g-formula, and g-estimation.
 
-For deeper methodological discussions of collider bias in hazard ratios and causal estimands under competing events, see Miguel A. Hernán's `2010` *Epidemiology* article [*The Hazards of Hazard Ratios*](https://pmc.ncbi.nlm.nih.gov/articles/PMC3653612/) and Jessica G. Young, Mats J. Stensrud, Eric J. Tchetgen Tchetgen, and Miguel A. Hernán's `2020` *Statistics in Medicine* paper [*A Causal Framework for Classical Statistical Estimands in Failure-Time Settings with Competing Events*](https://doi.org/10.1002/sim.8471).
+For more, see Hernán's [*The Hazards of Hazard Ratios*](https://pmc.ncbi.nlm.nih.gov/articles/PMC3653612/), and [*A Causal Framework for Classical Statistical Estimands in Failure-Time Settings with Competing Events*](https://doi.org/10.1002/sim.8471) by Young and colleagues.
 
 ### Exercise 1
 
@@ -1560,7 +1635,7 @@ Your answer should look like `https://github.com/your-github-username/causal-sur
 
 ###
 
-Your finished Quarto analysis connects `1,629` NHEFS smokers (`318` deaths across `176,764` person-months) from the confounded `76.2%` versus `82.0%` Kaplan-Meier curves (`log-rank p = 0.0054`) to the nearly identical `80.7%` versus `80.5%` counterfactual `10`-year survival estimates (`95%` bootstrap CI `[-4.4%, +4.2%]`) from IP-weighted marginal structural models and the parametric g-formula.
+Your report moves from confounded Kaplan-Meier curves with a gap of 5.8 percentage points to adjusted curves that nearly meet. The adjustment holds only if the nine baseline confounders capture every common cause of quitting and death.
 
 ### Exercise 2
 
@@ -1588,7 +1663,7 @@ Your answer should look like `https://your-github-username.github.io/causal-surv
 
 ###
 
-Person-month pooled logistic hazards paired with IP weighting and g-formula standardization form the computational backbone for longitudinal survival analyses when both treatments and confounders vary across follow-up.
+Pooled logistic hazards on person-months, combined with weighting or the g-formula, also handle treatments and confounders that change during follow-up. That is why they carry over to longitudinal survival analysis.
 
 ## Your Answers
 

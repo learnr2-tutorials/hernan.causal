@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 9: Measurement Bias and Noncausal Diagrams from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how mismeasured treatments, outcomes, confounders, and colliders distort causal estimates—and when diagrams containing noncausal arrows remain valid or mislead—by pairing structural measurement-error simulations with smoking-cessation data from the National Health and Nutrition Examination Survey Data I Epidemiologic Follow-up Study (NHEFS).
+This tutorial covers Chapter 9: Measurement Bias and Noncausal Diagrams from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how errors in measuring treatment, outcome, confounders, and colliders bias causal estimates, using simulations and the NHEFS smoking-cessation data. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Even a randomized trial with complete follow-up—such as randomly gazing upward on a city sidewalk to test whether passersby glance skyward too—yields a diluted association if an assistant overlooks half of true upward glances and logs them as non-events. Whenever analysts observe noisy proxies $A^*$ and $Y^*$ rather than true constructs $A$ and $Y$, satisfying exchangeability, positivity, and consistency on $(A, Y)$ no longer guarantees that the observed $A^*$-$Y^*$ contrast equals the causal effect.
+Even a perfect randomized trial gives a biased answer if the treatment or the outcome is recorded with error. Exchangeability, positivity, and consistency for the true variables do not guarantee that the measured variables show the causal effect.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom**, **WeightIt**, and **scales** for data reshaping, inverse probability weighting, and plot formatting. Combining synthetic cohorts where true $(A, Y)$ are known with `nhefs_complete` from **causaldata** lets us measure exact distortion across every measurement-error graph in Chapter 9.
+We first simulate cohorts in which the true treatment and outcome are known, so we can measure the bias exactly. Then we use `nhefs_complete` from **causaldata** to see how errors in confounders bias a real analysis.
 
 ## Structures of exposure and outcome measurement error
 
-Unlike confounding (common causes of $A$ and $Y$) or selection bias (conditioning on common effects), measurement error takes four distinct graphical forms classified by whether exposure error $e_A = A^* - A$ and outcome error $e_Y = Y^* - Y$ are mutually independent ($f(e_Y, e_A) = f(e_Y)f(e_A)$) and whether each error is nondifferential with respect to the other true variable ($f(e_A \mid Y) = f(e_A)$ and $f(e_Y \mid A) = f(e_Y)$). This section simulates an unconfounded `10,000`-person trial to contrast classical attenuation under independent nondifferential error against spurious inflation under correlated self-reports, clinical surveillance, and retrospective recall.
+Measurement error comes in four structures, depending on whether the errors in treatment and outcome are independent of each other, and whether each depends on the true value of the other variable. This section simulates a randomized trial of 10,000 people to see how each structure biases the estimate.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates an unconfounded trial of `10,000` participants (`id` from `1` to `10000`) with binary treatment `a` assigned with probability `0.50`, an active binary outcome `y` drawn with risk `0.20 + 0.15 * a`, and a sharp-null binary outcome `y_null` drawn with constant risk `0.20`, printing the first `10` rows. Render.
+Add a new chunk. With `set.seed(1)`, simulate a randomized trial of 10,000 people: treatment `a` with probability 0.50, an outcome `y` with risk 0.20 untreated and 0.35 treated, and a second outcome `y_null` with risk 0.20 for everyone. Print the first 10 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structures-of-exposure-and-outcome-measurement-error-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates an unconfounded trial of 10,000 participants (id from 1 to 10000) with binary treatment a assigned with probability 0.50, an active binary outcome y drawn with risk 0.20 + 0.15 * a, and a sharp-null binary outcome y_null drawn with constant risk 0.20, printing the first 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk. With set.seed(1), simulate a randomized trial of 10,000 people: treatment a with probability 0.50, an outcome y with risk 0.20 untreated and 0.35 treated, and a second outcome y_null with risk 0.20 for everyone. Print the first 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -140,11 +140,11 @@ tibble(
 
 ###
 
-Randomizing `a` guarantees zero confounding and complete capture of all `10,000` participants eliminates selection bias, isolating measurement error as the sole threat to validity. In empirical work, true drug intake $A$ and true liver toxicity $Y$ remain unobserved constructs, leaving analysts with chart-abstracted or self-reported indicators $A^*$ and $Y^*$ governed by error determinants $U_A \to A^*$ and $U_Y \to Y^*$.
+Randomization rules out confounding, and no one is lost to follow-up, so measurement error is the only possible source of bias. In real studies, the true treatment and outcome are rarely observed, only records or reports of them.
 
 ### Exercise 2
 
-Replace the code in that chunk to set `set.seed(1)`, generate the same `10,000`-row cohort (`a`, `y`, `y_null`), and summarize for each outcome (`y` and `y_null`) the untreated risk (`a == 0`), treated risk (`a == 1`), risk difference (`rd`), and risk ratio (`rr`). Render.
+Change the code to show, for both `y` and `y_null`, the risk in each arm, the risk difference, and the risk ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -152,7 +152,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structures-of-exposure-and-outcome-measurement-error-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to set set.seed(1), generate the same 10,000-row cohort (a, y, y_null), and summarize for each outcome (y and y_null) the untreated risk (a == 0), treated risk (a == 1), risk difference (rd), and risk ratio (rr). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to show, for both y and y_null, the risk in each arm, the risk difference, and the risk ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -181,11 +181,11 @@ tibble(
 
 ###
 
-With error-free measurement, the active outcome `y` exhibits a risk difference of `0.152` (`0.350` vs `0.198`) and a risk ratio of `1.77`, matching the structural `0.15` difference and `1.75` ratio up to finite-sample variation. Meanwhile, `y_null` confirms a flat baseline with risk difference `-0.00435` and risk ratio `0.978`.
+Measured without error, `y` has a risk difference of 0.152 and a risk ratio of 1.77, close to the true values of 0.15 and 1.75. The outcome `y_null` shows almost no difference, as it should.
 
 ### Exercise 3
 
-Replace the code in that chunk (`set.seed(1)`) to simulate **independent nondifferential** misclassification on the `10,000`-row active trial (`a`, `y`): create `y_star_ind` where `50%` of true `y == 1` cases are missed (`0` false positives when `y == 0`), and create an independent `a_star_ind` with `80%` sensitivity (`P(A* = 1 | A = 1) = 0.80`) and `80%` specificity (`P(A* = 0 | A = 0) = 0.80`). Compare `risk_0`, `risk_1`, `rd`, and `rr` across four regimes: Truth `(a, y)`, Outcome error only `(a, y_star_ind)`, Exposure error only `(a_star_ind, y)`, and Both independent errors `(a_star_ind, y_star_ind)`. Render.
+Change the code to add independent, nondifferential errors: an outcome that misses half of the true cases but has no false positives, and a treatment with 80% sensitivity and specificity. Compare the risk difference and risk ratio under the truth, outcome error, exposure error, and both. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -193,7 +193,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structures-of-exposure-and-outcome-measurement-error-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to simulate independent nondifferential misclassification on the 10,000-row active trial (a, y): create y_star_ind where 50% of true y == 1 cases are missed (0 false positives when y == 0), and create an independent a_star_ind with 80% sensitivity (P(A* = 1 | A = 1) = 0.80) and 80% specificity (P(A* = 0 | A = 0) = 0.80). Compare risk_0, risk_1, rd, and rr across four regimes: Truth (a, y), Outcome error only (a, y_star_ind), Exposure error only (a_star_ind, y), and Both independent errors (a_star_ind, y_star_ind). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to add independent, nondifferential errors: an outcome that misses half of the true cases but has no false positives, and a treatment with 80% sensitivity and specificity. Compare the risk difference and risk ratio under the truth, outcome error, exposure error, and both. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -230,11 +230,11 @@ list(
 
 ###
 
-Under independent nondifferential error ($U_A \to A^* \leftarrow A \to Y \to Y^* \leftarrow U_Y$, collider-blocked between $U_A$ and $U_Y$), missing half of true outcomes with perfect specificity cuts both arm risks roughly in half (`0.0991` and `0.168`), shrinking the risk difference from `0.152` to `0.0689` while keeping the risk ratio near truth (`1.70` vs `1.77`). Adding symmetric `20%` exposure misclassification blends treated and untreated participants, compressing the risk difference further to `0.0445` and the risk ratio to `1.40`.
+Missing half the cases halves the risk difference but leaves the risk ratio near the truth, at 1.70. Adding exposure error shrinks the risk ratio further, to 1.40.
 
 ### Exercise 4
 
-Replace the code in that chunk (`set.seed(1)`) to contrast **independent nondifferential** error against **dependent nondifferential** error driven by a shared reporting tendency $U_{AY}$. On the `10,000`-row cohort (`a`, `y`, `y_null`), draw independent `85%`-sensitivity / `85%`-specificity versions (`a_star_ind`, `y_star_ind`, `y_null_ind`), then introduce `u_ay` (`1` with probability `0.25`) so participants with `u_ay == 1` overreport `1` on both treatment and outcome (`a_star_dep`, `y_star_dep`, `y_null_dep`). Compare `risk_0`, `risk_1`, `rd`, and `rr` across all four combinations of `{Null, Active}` $\times$ `{Independent, Shared U_AY}`. Render.
+Change the code to compare independent errors, with 85% sensitivity and specificity, against dependent errors from a shared reporting tendency `u_ay`. Give `u_ay` to 25% of people and make them report 1 for both treatment and outcome. Do it for both `y` and `y_null`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -242,7 +242,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structures-of-exposure-and-outcome-measurement-error-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to contrast independent nondifferential error against dependent nondifferential error driven by a shared reporting tendency U_AY. On the 10,000-row cohort (a, y, y_null), draw independent 85%-sensitivity / 85%-specificity versions (a_star_ind, y_star_ind, y_null_ind), then introduce u_ay (1 with probability 0.25) so participants with u_ay == 1 overreport 1 on both treatment and outcome (a_star_dep, y_star_dep, y_null_dep). Compare risk_0, risk_1, rd, and rr across all four combinations of {Null, Active} x {Independent, Shared U_AY}. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare independent errors, with 85% sensitivity and specificity, against dependent errors from a shared reporting tendency u_ay. Give u_ay to 25% of people and make them report 1 for both treatment and outcome. Do it for both y and y_null. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -285,26 +285,44 @@ list(
 
 ###
 
-Even though `u_ay` is completely nondifferential with respect to true `a` and `y`, sharing a single self-report factor opens the backdoor-like measurement path $A^* \leftarrow U_{AY} \to Y^*$. Under the sharp null (`y_null`), independent errors keep the risk difference at `-0.00306` (`rr = 0.989`), whereas shared self-report error fabricates a `+0.283` risk difference (`rr = 1.97`) and inflates the active causal effect from `0.152` up to `0.318`.
+Under the null, independent errors leave the risk difference near zero, but the shared tendency creates a risk difference of 0.283. A common cause of both errors opens a path between measured treatment and measured outcome, much like confounding.
 
 ### Exercise 5
 
-Replace the code in that chunk (`set.seed(1)`) to place all four Chapter 9 measurement-error structures side by side on the `10,000`-row active cohort (`a`, `y`):
-1. Truth `(a, y)`
-2. Independent nondifferential (`a_ind`, `y_ind`, each `80%` sensitivity and `80%` specificity)
-3. Dependent nondifferential (`a_dep`, `y_dep`, setting both to `1` when `25%`-prevalence `u_ay == 1`)
-4. Differential surveillance $A \to U_Y \to Y^*$ (`y_diff` vs `a`, with `95%` sensitivity and `12%` false-positive rate when `a == 1`, versus `55%` sensitivity and `2%` false-positive rate when `a == 0`)
-5. Differential recall $Y \to U_A \to A^*$ (`y` vs `a_recall`, with `95%` sensitivity and `25%` false-positive rate when `y == 1`, versus `70%` sensitivity and `5%` false-positive rate when `y == 0`)
-
-Report each linear risk-difference `estimate`, `std.error`, `95%` confidence bounds (`conf.low`, `conf.high`), and `bias` relative to Truth. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is the difference between independent and dependent measurement error?
 
 ```{r}
 #| label: structures-of-exposure-and-outcome-measurement-error-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to place all four Chapter 9 measurement-error structures side by side on the 10,000-row active cohort (a, y): (1) Truth (a, y), (2) Independent nondifferential (a_ind, y_ind, each 80% sensitivity and 80% specificity), (3) Dependent nondifferential (a_dep, y_dep, setting both to 1 when 25%-prevalence u_ay == 1), (4) Differential surveillance A -> U_Y -> Y* (y_diff vs a, with 95% sensitivity and 12% false-positive rate when a == 1, versus 55% sensitivity and 2% false-positive rate when a == 0), and (5) Differential recall Y -> U_A -> A* (y vs a_recall, with 95% sensitivity and 25% false-positive rate when y == 1, versus 70% sensitivity and 5% false-positive rate when y == 0). Report each linear risk-difference estimate, std.error, 95% confidence bounds (conf.low, conf.high), and bias relative to Truth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is the difference between independent and dependent measurement error?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Independent errors in treatment and outcome have no common cause, and here they shrank the estimate toward zero. Dependent errors share a cause, such as a tendency to report yes to everything, and they can create an association even when treatment has no effect.
+
+###
+
+Errors that are both independent and nondifferential bias a binary estimate toward the null. Other kinds of error can bias it in either direction.
+
+### Exercise 6
+
+Change the code to compare the risk difference under the truth and four kinds of error: independent nondifferential, dependent nondifferential, outcome error that depends on treatment, such as closer monitoring of the treated, and treatment error that depends on the outcome, such as better recall by cases. Show each estimate, its interval, and its bias. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: structures-of-exposure-and-outcome-measurement-error-6
+#| echo: false
+learnr2::question(
+  "Change the code to compare the risk difference under the truth and four kinds of error: independent nondifferential, dependent nondifferential, outcome error that depends on treatment, such as closer monitoring of the treated, and treatment error that depends on the outcome, such as better recall by cases. Show each estimate, its interval, and its bias. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -313,7 +331,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-5-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-6-answer
 #| echo: true
 set.seed(1)
 sim_four <- tibble(
@@ -353,19 +371,19 @@ list(
 
 ###
 
-While independent nondifferential error biases the `0.152` truth downward by `-0.107` to `0.0449` (`95%` CI `[0.0261, 0.0638]`), the other three structures nearly double the apparent effect to `0.291`–`0.293` (`bias` `+0.138` to `+0.140`). Closer liver-toxicity monitoring among statin users ($A \to U_Y \to Y^*$) and heightened exposure recall or post-disease drug accumulation among cases ($Y \to U_A \to A^*$) both open direct noncausal paths between measured treatment and measured outcome.
+Independent nondifferential error pulls the 0.152 truth down to 0.0449, but the other three structures nearly double it, to about 0.29. Differential errors, in which the error in one variable depends on the true value of the other, open a path between the two measured variables.
 
-### Exercise 6
+### Exercise 7
 
-Replace the code in that chunk (`set.seed(1)`) to test continuous classical measurement error versus correlated reporting noise on `10,000` observations: generate continuous dose `a` ($\mathcal{N}(0, 1)$), outcome `y = 2.0 * a + error` (error SD `2`), independent noisy exposure `a_star = a + noise` (noise SD `1`, giving reliability `0.50`), independent noisy outcome `y_star = y + noise` (noise SD `2`), and correlated self-reports `a_dep = a + u_ay` and `y_dep = y + 2.5 * u_ay` where `u_ay` has SD `1.2`. Compare slopes, standard errors, and `95%` confidence intervals across `y ~ a`, `y ~ a_star`, `y_star ~ a`, `y_star ~ a_star`, and `y_dep ~ a_dep`. Render.
+Change the code, with `set.seed(1)`, to simulate 10,000 people with a standard normal treatment `a` and an outcome `y` equal to twice `a` plus noise with SD 2. Compare the slope of `y` on `a` with the slopes using `a` plus noise with SD 1, `y` plus noise with SD 2, both, and self-reports that share a factor `u_ay`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-6
+#| label: structures-of-exposure-and-outcome-measurement-error-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to test continuous classical measurement error versus correlated reporting noise on 10,000 observations: generate continuous dose a (N(0, 1)), outcome y = 2.0 * a + error (error SD 2), independent noisy exposure a_star = a + noise (noise SD 1, giving reliability 0.50), independent noisy outcome y_star = y + noise (noise SD 2), and correlated self-reports a_dep = a + u_ay and y_dep = y + 2.5 * u_ay where u_ay has SD 1.2. Compare slopes, standard errors, and 95% confidence intervals across y ~ a, y ~ a_star, y_star ~ a, y_star ~ a_star, and y_dep ~ a_dep. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate 10,000 people with a standard normal treatment a and an outcome y equal to twice a plus noise with SD 2. Compare the slope of y on a with the slopes using a plus noise with SD 1, y plus noise with SD 2, both, and self-reports that share a factor u_ay. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -374,7 +392,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-6-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-7-answer
 #| echo: true
 set.seed(1)
 sim_cont <- tibble(
@@ -401,19 +419,19 @@ list(
 
 ###
 
-Additive independent noise on a continuous exposure shrinks the `2.01` slope by the reliability ratio $\sigma_A^2 / (\sigma_A^2 + \sigma_{e_A}^2) = 0.50$ down to `1.01` (`[0.977, 1.04]`), whereas additive independent noise on a continuous outcome leaves the slope unbiased (`2.02`) while widening its standard error from `0.0196` to `0.0276`. When shared factor `u_ay` enters both self-reports positively, covariance in the numerator outweighs variance inflation in the denominator and pushes the slope above truth to `2.29` (`[2.26, 2.31]`).
+Noise in a continuous treatment shrinks the slope by its reliability, here halving it to 1.01. Noise in the outcome leaves the slope unbiased but less precise, while a shared reporting factor pushes it up to 2.29.
 
-### Exercise 7
+### Exercise 8
 
-Replace the code in that chunk (`set.seed(1)`) to verify Fine Point 9.1's **trend-reversal exception** under strictly independent and nondifferential misclassification of a three-level ordinal dose `a` in `{0, 1, 2}` (`10,000` rows with probabilities `0.45`, `0.15`, `0.40` and true outcome risk `0.10 + 0.20 * a`). Using an independent uniform draw `u_ord`, misclassify `25%` of `a == 0` upward to `2`, `20%` of `a == 1` downward to `0`, and `85%` of heavy users (`a == 2`) into middle category `1` (`a_star`), then compare `mean_y` and `n` across levels `0`, `1`, and `2` for `True dose A` versus `Measured dose A*`. Render.
+Change the code, with `set.seed(1)`, to simulate 10,000 people with doses 0, 1, and 2 in shares 0.45, 0.15, and 0.40, with risks 0.10, 0.30, and 0.50. Record 25% of dose 0 as 2, 20% of dose 1 as 0, and 85% of dose 2 as 1. Compare the risk at each true dose and each measured dose. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-7
+#| label: structures-of-exposure-and-outcome-measurement-error-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to verify Fine Point 9.1's trend-reversal exception under strictly independent and nondifferential misclassification of a three-level ordinal dose a in {0, 1, 2} (10,000 rows with probabilities 0.45, 0.15, 0.40 and true outcome risk 0.10 + 0.20 * a). Using an independent uniform draw u_ord, misclassify 25% of a == 0 upward to 2, 20% of a == 1 downward to 0, and 85% of heavy users (a == 2) into middle category 1 (a_star), then compare mean_y and n across levels 0, 1, and 2 for True dose A versus Measured dose A*. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate 10,000 people with doses 0, 1, and 2 in shares 0.45, 0.15, and 0.40, with risks 0.10, 0.30, and 0.50. Record 25% of dose 0 as 2, 20% of dose 1 as 0, and 85% of dose 2 as 1. Compare the risk at each true dose and each measured dose. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -422,7 +440,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-7-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-8-answer
 #| echo: true
 set.seed(1)
 sim_ord <- tibble(
@@ -451,25 +469,19 @@ bind_rows(
 
 ###
 
-Even though `u_ord` is completely independent of `y`, heavy underreporting by `a == 2` users into `a_star == 1` makes the conditional mean of $A^*$ nonmonotonic in $A$. Consequently, while true risk climbs steadily from `0.109` (`A = 0`) to `0.292` (`A = 1`) and `0.501` (`A = 2`), observed risk peaks at `0.450` in `A* = 1` before plunging to `0.230` in `A* = 2`, reversing the high-dose gradient.
+True risk climbs steadily with dose, but measured risk peaks at 0.450 at dose 1 and falls to 0.230 at dose 2. With more than two levels, even independent nondifferential error can reverse a trend.
 
-### Exercise 8
+### Exercise 9
 
-Replace the code in that chunk (`set.seed(1)`) to evaluate how bias scales with error severity `s` from `0.00` to `0.40` (by `0.05`) on `10,000` active-effect participants (`a`, `y` with risk `0.20 + 0.15 * a`, plus uniform draws `u1`, `u2`, `u_shared`):
-- `Independent Nondifferential`: flip `a` when `u1 < s` and flip `y` when `u2 < s`
-- `Dependent Shared Error (U_AY)`: set both `a_dep` and `y_dep` to `1` when `u_shared < s`
-- `Differential Surveillance (A -> Y*)`: flip untreated-free false positives on `y` only among treated subjects (`a == 1 & y == 0 & u2 < s`)
-- `Differential Recall (Y -> A*)`: flip unexposed cases (`y == 1 & a == 0 & u1 < s`) to `a_rec = 1`
-
-Print the estimated risk differences and `95%` confidence bounds at `s` equal to `0`, `0.20`, and `0.40`. Render.
+Change the code, with `set.seed(1)`, to show how bias grows with the error rate. For error rates from 0 to 0.40 in steps of 0.05, apply each of the four error structures to the trial and estimate the risk difference. Print the results at rates 0, 0.20, and 0.40. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-8
+#| label: structures-of-exposure-and-outcome-measurement-error-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to evaluate how bias scales with error severity s from 0.00 to 0.40 (by 0.05) on 10,000 active-effect participants (a, y with risk 0.20 + 0.15 * a, plus uniform draws u1, u2, u_shared). Independent Nondifferential flips a when u1 < s and flips y when u2 < s, Dependent Shared Error (U_AY) sets both a_dep and y_dep to 1 when u_shared < s, Differential Surveillance (A -> Y*) flips y == 0 to 1 when a == 1 and u2 < s, and Differential Recall (Y -> A*) flips a == 0 to 1 when y == 1 and u1 < s. Print the estimated risk differences and 95% confidence bounds at s equal to 0, 0.20, and 0.40. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to show how bias grows with the error rate. For error rates from 0 to 0.40 in steps of 0.05, apply each of the four error structures to the trial and estimate the risk difference. Print the results at rates 0, 0.20, and 0.40. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -478,7 +490,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-8-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-9-answer
 #| echo: true
 set.seed(1)
 base_draw <- tibble(
@@ -516,19 +528,19 @@ map(seq(0, 0.40, by = 0.05), \(s) {
 
 ###
 
-Causal diagrams encode qualitative pathways rather than effect sizes, so sweeping `error_rate` makes arrow strength visible. Starting from `0.152` at `s = 0`, `40%` symmetric independent misclassification erases almost the entire signal (`0.0107`, `95%` CI `[-0.00876, 0.0302]`), whereas `40%` recall, surveillance, and shared error drive the risk difference up to `0.268`, `0.413`, and `0.523`.
+At a 40% error rate, independent error erases almost all of the effect, leaving 0.0107. Shared error pushes the estimate to 0.523, more than three times the truth.
 
-### Exercise 9
+### Exercise 10
 
-Replace the code in that chunk (`set.seed(1)`) to repeat that exact `s = 0.05` to `0.40` sweep when the true causal effect is zero (`y` drawn with constant risk `0.20`), summarizing for each of the four structures its estimated risk difference at `s = 0.05`, `0.20`, and `0.40`, plus its maximum absolute risk difference across the grid. Render.
+Change the code to repeat that sweep when treatment has no effect, so that `y` has risk 0.20 for everyone. For each structure, show the risk difference at error rates 0.05, 0.20, and 0.40, and the largest one across all rates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-9
+#| label: structures-of-exposure-and-outcome-measurement-error-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to repeat that exact s = 0.05 to 0.40 sweep when the true causal effect is zero (y drawn with constant risk 0.20), summarizing for each of the four structures its estimated risk difference at s = 0.05, 0.20, and 0.40, plus its maximum absolute risk difference across the grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to repeat that sweep when treatment has no effect, so that y has risk 0.20 for everyone. For each structure, show the risk difference at error rates 0.05, 0.20, and 0.40, and the largest one across all rates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -537,7 +549,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-9-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-10-answer
 #| echo: true
 set.seed(1)
 base_null <- tibble(
@@ -579,19 +591,19 @@ map(seq(0.05, 0.40, by = 0.05), \(s) {
 
 ###
 
-When $A$ has no causal effect on $Y$, removing the $A \to Y$ arrow leaves $A^*$ and $Y^*$ d-separated under independent nondifferential error, keeping `max_abs_rd` at mere sampling noise (`0.0133`). Under dependent shared error, surveillance, and recall bias, even a `5%` error rate creates false-positive risk differences of `0.0810`, `0.0433`, and `0.0179` that grow to `0.455`, `0.324`, and `0.131` at `40%`.
+With no true effect, independent error leaves the risk difference at the level of noise, never above 0.0133. The other three structures create false effects that grow as large as 0.455 at a 40% error rate.
 
-### Exercise 10
+### Exercise 11
 
-Return to the `set.seed(1)` active-effect severity grid from Exercise 8 (`error_rate` from `0` to `0.40` with true risk `0.20 + 0.15 * a`) and make a rough line-and-point plot of estimated risk difference against `error_rate`, colored by `structure`, with a dashed horizontal line at the sample truth (`0.152`) and a dotted horizontal line at `0`. Render.
+Change the code to plot the risk difference against the error rate for the trial with a true effect, one line per structure, with a dashed line at the truth, 0.152, and a dotted line at 0. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-10
+#| label: structures-of-exposure-and-outcome-measurement-error-11
 #| echo: false
 learnr2::question(
-  "Return to the set.seed(1) active-effect severity grid from Exercise 8 (error_rate from 0 to 0.40 with true risk 0.20 + 0.15 * a) and make a rough line-and-point plot of estimated risk difference against error_rate, colored by structure, with a dashed horizontal line at the sample truth (0.152) and a dotted horizontal line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot the risk difference against the error rate for the trial with a true effect, one line per structure, with a dashed line at the truth, 0.152, and a dotted line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -602,7 +614,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-10-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-11-answer
 #| echo: true
 #| fig-alt: "Line-and-point plot of estimated risk difference against error rate from 0 to 0.40 across four measurement-error structures, with a dashed horizontal line at 0.152 and a dotted line at 0. Independent Nondifferential curves downward from 0.152 to near 0, whereas Differential Recall, Differential Surveillance, and Dependent Shared Error diverge upward to 0.27, 0.41, and 0.52."
 set.seed(1)
@@ -644,19 +656,19 @@ map(seq(0, 0.40, by = 0.05), \(s) {
 
 ###
 
-Graphing all four trajectories from their common `0.152` origin immediately exposes why rules of thumb claiming measurement error always biases toward zero fail outside binary independent nondifferential error. Only the collider-blocked independent curve bends below the dashed benchmark toward `0`, while correlated and differential paths fan sharply upward.
+Only the independent error curve bends toward 0. The rule of thumb that measurement error always biases toward the null fails for the other three structures.
 
-### Exercise 11
+### Exercise 12
 
-Polish that four-structure trajectory plot into a publication-ready graphic. Add `95%` confidence ribbons around each curve, format the horizontal axis as percentages (`0%` to `40%`), apply `theme_minimal()` with the legend on top, and include a clear title, a takeaway subtitle citing the `0.011` attenuated risk difference versus `0.268`–`0.523` inflated risk differences at `40%` error, readable axis labels, and a source caption. Render.
+Improve the plot. Add 95% confidence bands, and show the error rate as a percentage. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-11
+#| label: structures-of-exposure-and-outcome-measurement-error-12
 #| echo: false
 learnr2::question(
-  "Polish that four-structure trajectory plot into a publication-ready graphic. Add 95% confidence ribbons around each curve, format the horizontal axis as percentages (0% to 40%), apply theme_minimal() with the legend on top, and include a clear title, a takeaway subtitle citing the 0.011 attenuated risk difference versus 0.268-0.523 inflated risk differences at 40% error, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add 95% confidence bands, and show the error rate as a percentage. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -667,7 +679,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-11-answer
+#| label: structures-of-exposure-and-outcome-measurement-error-12-answer
 #| echo: true
 #| fig-alt: "Line plot with 95% confidence ribbons showing estimated risk difference across error probabilities from 0% to 40% for four measurement-error structures. Independent Nondifferential falls from 0.152 to 0.011 near the dotted zero line, while Differential Recall rises to 0.268, Differential Surveillance to 0.413, and Dependent Shared Error to 0.523."
 set.seed(1)
@@ -724,9 +736,34 @@ map(seq(0, 0.40, by = 0.05), \(s) {
 
 ###
 
-Notice how narrow the `95%` confidence ribbons (`±0.018`) remain around every biased curve at `n = 10,000`: collecting larger samples shrinks random sampling error without budging systematic measurement bias. Correcting that distortion requires either validation subsamples where $(A, Y)$ are measured accurately or better primary instruments before data collection.
+The confidence bands are narrow, about 0.018 on each side, because there are 10,000 people. A larger sample shrinks random error but does nothing about measurement bias.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: structures-of-exposure-and-outcome-measurement-error-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows how the estimated risk difference changes as the error rate rises from 0% to 40% under four kinds of measurement error. Independent nondifferential error pulls the estimate from 0.152 down to 0.011, while recall, surveillance, and shared self-report errors push it up to between 0.268 and 0.523.
+
+###
+
+Measurement bias can make an effect look smaller or larger than it is. The direction depends on the structure of the errors, which a causal diagram makes explicit.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -737,7 +774,7 @@ Simulate four structures of exposure and outcome measurement error
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: structures-of-exposure-and-outcome-measurement-error-12
+#| label: structures-of-exposure-and-outcome-measurement-error-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Simulate four structures of exposure and outcome measurement error In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -756,11 +793,11 @@ measurement-bias $ git log --oneline -3
 
 ###
 
-Even when treatment $A$ and outcome $Y$ are recorded without a single error, observational studies still rely on measured covariates $L^*$ and causal diagrams whose arrows must correspond to well-defined interventions.
+Measurement error affects confounders too. A confounder recorded with error blocks only part of the backdoor path it is meant to block.
 
 ## Mismeasured confounders and noncausal diagrams
 
-Observational causal inference depends on blocking backdoor paths $A \leftarrow L \to Y$ without opening collider paths $A \to C \leftarrow Y$, yet measured covariates $L^*$ and $C^*$ rarely match their underlying biological constructs without noise. Using the `1,566`-person complete-case NHEFS smoking-cessation cohort (`nhefs_complete` from **causaldata**), this section quantifies residual confounding from noisy confounders, apparent subgroup modification under asymmetric misclassification, zero-bias adjustment when clinicians act directly on $L^*$, collider bias through a noisy descendant $C^*$, and why noncausal arrows $L \to Y$ succeed when $L$ mediates treatment decisions yet fail when $L$ is merely a surrogate of hidden causes $H$.
+Adjusting for confounders works only if they are measured well. This section uses `nhefs_complete` to show how noisy confounders, a noisy collider, and surrogate variables bias the estimated effect of quitting smoking on weight.
 
 ### Exercise 1
 
@@ -789,11 +826,11 @@ nhefs_complete |>
 
 ###
 
-Each of the `1,566` rows records whether an adult baseline smoker quit between `1971` and `1982` (`qsmk`), `11`-year body-weight change in kilograms (`wt82_71`), baseline age in years (`age`), daily cigarettes smoked (`smokeintensity`), `1971` weight in kilograms (`wt71`), `sex`, and `race`. Treating those baseline covariates as exact measurements is an implicit simplification that Chapter 9 unpacks explicitly.
+Each of the 1,566 rows is a smoker in 1971, with whether she quit by 1982 and her weight change in kilograms. Analyses usually treat the baseline covariates as exact, the simplification this section questions.
 
 ### Exercise 2
 
-Replace the code in that chunk to group `nhefs_complete` by `qsmk` (`0` vs `1`) and report participant count `n`, mean `11`-year weight change (`mean_wt_change`), mean baseline age (`mean_age`), mean daily cigarettes (`mean_cigs`), and mean `1971` weight (`mean_wt71`). Render.
+Change the code to compare quitters and continuing smokers: group size, mean weight change, mean age, mean cigarettes per day, and mean 1971 weight. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -801,7 +838,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to group nhefs_complete by qsmk (0 vs 1) and report participant count n, mean 11-year weight change (mean_wt_change), mean baseline age (mean_age), mean daily cigarettes (mean_cigs), and mean 1971 weight (mean_wt71). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare quitters and continuing smokers: group size, mean weight change, mean age, mean cigarettes per day, and mean 1971 weight. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -826,16 +863,11 @@ nhefs_complete |>
 
 ###
 
-Quitters (`n = 403`) gained `4.53 kg` on average compared with `1.98 kg` among continuing smokers (`n = 1,163`), a crude difference of `2.54 kg`. However, quitters were `3.4` years older at baseline (`46.2` vs `42.8` years) and smoked fewer cigarettes per day (`18.6` vs `21.2`), creating negative confounding along $A \leftarrow L \to Y$ because older adults gain less weight over time.
+Quitters gained 2.54 kg more than continuing smokers, but they were also 3.4 years older and smoked less. Older people gain less weight, so age hides part of the effect of quitting.
 
 ### Exercise 3
 
-Replace the code in that chunk to compare three estimates of the `qsmk` effect on `wt82_71` in `nhefs_complete`:
-1. Unadjusted linear comparison (`wt82_71` on `qsmk`)
-2. Exact-$L$ regression adjustment controlling for quadratic `age`, quadratic `smokeintensity`, quadratic `wt71`, categorical `sex`, and categorical `race`
-3. Exact-$L$ inverse probability weighting using logistic propensity weights from that same baseline covariate specification
-
-Report `estimator`, `estimate`, `std.error`, `conf.low`, and `conf.high` for `qsmk`. Render.
+Change the code to compare three estimates of the effect of `qsmk` on `wt82_71`: unadjusted, regression adjusted for age, cigarettes per day, 1971 weight, sex, and race, and inverse probability weighting on the same covariates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -843,7 +875,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare three estimates of the qsmk effect on wt82_71 in nhefs_complete: (1) Unadjusted linear comparison (wt82_71 on qsmk), (2) Exact-L regression adjustment controlling for quadratic age, quadratic smokeintensity, quadratic wt71, categorical sex, and categorical race, and (3) Exact-L inverse probability weighting using logistic propensity weights from that same baseline covariate specification. Report estimator, estimate, std.error, conf.low, and conf.high for qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare three estimates of the effect of qsmk on wt82_71: unadjusted, regression adjusted for age, cigarettes per day, 1971 weight, sex, and race, and inverse probability weighting on the same covariates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -875,11 +907,11 @@ list(
 
 ###
 
-Blocking $A \leftarrow L \to Y$ with baseline `age`, `smokeintensity`, `wt71`, `sex`, and `race` lifts the estimated cessation weight gain from `2.54 kg` (`[1.66, 3.43]`) up to `3.37 kg` (`[2.52, 4.22]`) under regression adjustment and `3.45 kg` (`[2.64, 4.25]`) under **WeightIt** inverse probability weighting. Both estimators rely on $L$ being recorded accurately enough to render quitters and continuing smokers exchangeable within strata.
+Adjustment raises the estimate from 2.54 kg to 3.37 kg with regression and 3.45 kg with weighting. Both assume the covariates are recorded accurately enough to make the groups exchangeable.
 
 ### Exercise 4
 
-Replace the code in that chunk (`set.seed(1)`) to demonstrate **residual confounding from noisy confounders $L^*$**: create noisy surrogates `age_star` (`age` plus normal noise with SD `12`), `smoke_star` (`smokeintensity` plus normal noise with SD `15`, floored at `1`), and `wt71_star` (`wt71` plus normal noise with SD `14`). Compare `estimate`, `std.error`, `conf.low`, and `conf.high` for `qsmk` across Unadjusted, Noisy-$L^*$ Regression, Noisy-$L^*$ IP Weighting, and Exact-$L$ Regression. Render.
+Change the code, with `set.seed(1)`, to add normal noise to the confounders, with SD 12 for `age`, 15 for `smokeintensity` (with a floor of 1), and 14 for `wt71`. Compare the unadjusted estimate, regression and weighting with the noisy confounders, and regression with the exact ones. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -887,7 +919,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to demonstrate residual confounding from noisy confounders L*: create noisy surrogates age_star (age plus normal noise with SD 12), smoke_star (smokeintensity plus normal noise with SD 15, floored at 1), and wt71_star (wt71 plus normal noise with SD 14). Compare estimate, std.error, conf.low, and conf.high for qsmk across Unadjusted, Noisy-L* Regression, Noisy-L* IP Weighting, and Exact-L Regression. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to add normal noise to the confounders, with SD 12 for age, 15 for smokeintensity (with a floor of 1), and 14 for wt71. Compare the unadjusted estimate, regression and weighting with the noisy confounders, and regression with the exact ones. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -931,11 +963,11 @@ list(
 
 ###
 
-Even with `qsmk` and `wt82_71` measured without error, substituting noisy surrogates $L^*$ (`age_star`, `smoke_star`, `wt71_star`) leaves the backdoor path $A \leftarrow L \to Y$ partially open—structurally identical to unmeasured confounding with a surrogate confounder. Regression drops from `3.37 kg` to `2.87 kg` and IP weighting drops from `3.45 kg` to `2.91 kg`, forfeiting over half of the confounding correction toward the `2.54 kg` crude difference.
+With noisy confounders, regression falls from 3.37 kg to 2.87 kg, back toward the crude estimate. A noisy confounder leaves part of the backdoor path open, so some confounding remains.
 
 ### Exercise 5
 
-Replace the code in that chunk (`set.seed(1)`) to show how **asymmetric confounder misclassification** fabricates apparent effect modification under the sharp null: on `nhefs_complete`, define `older` (`1` if `age >= 50`, else `0`), simulate a sharp-null outcome `y_sharp_null = 10.0 - 12.0 * older + noise` (normal noise SD `2.5`, where `qsmk` has zero causal effect in everyone), and create `older_star` where `older == 0` is always recorded as `0` (`100%` specificity) while half of `older == 1` participants misreport `0` (`50%` sensitivity). Within each stratum (`0` and `1`) of `older` and of `older_star`, report `n`, `prop_truly_older`, the within-stratum `qsmk` slope (`est_qsmk`), and its standard error (`se_qsmk`). Render.
+Change the code, with `set.seed(1)`, to show how misclassifying a confounder can fake effect modification. Define `older` as age 50 or more, and simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5, so `qsmk` has no effect. Record half of the older people as younger in `older_star`. Show the `qsmk` slope within each level of `older` and of `older_star`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -943,7 +975,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to show how asymmetric confounder misclassification fabricates apparent effect modification under the sharp null: on nhefs_complete, define older (1 if age >= 50, else 0), simulate a sharp-null outcome y_sharp_null = 10.0 - 12.0 * older + noise (normal noise SD 2.5, where qsmk has zero causal effect in everyone), and create older_star where older == 0 is always recorded as 0 (100% specificity) while half of older == 1 participants misreport 0 (50% sensitivity). Within each stratum (0 and 1) of older and of older_star, report n, prop_truly_older, the within-stratum qsmk slope (est_qsmk), and its standard error (se_qsmk). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to show how misclassifying a confounder can fake effect modification. Define older as age 50 or more, and simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5, so qsmk has no effect. Record half of the older people as younger in older_star. Show the qsmk slope within each level of older and of older_star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -990,11 +1022,11 @@ bind_rows(
 
 ###
 
-Stratifying on true `older` yields near-zero `qsmk` slopes in both age groups (`0.164` with SE `0.191` and `-0.207` with SE `0.240`), confirming no causal effect and no modification. Under `older_star`, stratum `1` remains `100%` pure (`prop_truly_older = 1.00`) and recovers a null slope (`0.0976`), whereas stratum `0` blends `20.2%` misclassified older adults with younger adults and produces a confounded `-1.22` slope (SE `0.351`) that naively mimics subgroup effect modification.
+Within true age groups, the `qsmk` slopes are near zero. Within `older_star`, the younger group mixes in 20.2% older people and shows a slope of -1.22, which looks like effect modification but is residual confounding.
 
 ### Exercise 6
 
-Replace the code in that chunk (`set.seed(1)`) to verify Fine Point 9.2—when a noisy confounder $L^*$ causes **zero residual confounding** because clinicians assign treatment solely from that office measurement ($L \to L^* \to A$ and $L \to Y$). On `nhefs_complete`, standardize `wt71` as `l_true`, generate noisy clinic chart reading `l_office = l_true + noise` (SD `1.0`), assign binary therapy `a_rx` from logistic log-odds `-0.3 + 1.1 * l_office`, and simulate `y_out = 2.0 + 3.0 * a_rx - 2.5 * l_true + noise` (SD `3.0`, true effect `+3.00`). Compare the `a_rx` estimate and `95%` confidence interval across Unadjusted, Adjusted for latent `l_true`, and Adjusted for noisy `l_office`. Render.
+Change the code, with `set.seed(1)`, to simulate doctors who treat based only on a noisy office reading of standardized `wt71`, with noise SD 1. The true effect is 3. Compare the unadjusted estimate with adjustment for the true value and for the office reading. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1002,7 +1034,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to verify Fine Point 9.2—when a noisy confounder L* causes zero residual confounding because clinicians assign treatment solely from that office measurement (L -> L* -> A and L -> Y). On nhefs_complete, standardize wt71 as l_true, generate noisy clinic chart reading l_office = l_true + noise (SD 1.0), assign binary therapy a_rx from logistic log-odds -0.3 + 1.1 * l_office, and simulate y_out = 2.0 + 3.0 * a_rx - 2.5 * l_true + noise (SD 3.0, true effect +3.00). Compare the a_rx estimate and 95% confidence interval across Unadjusted, Adjusted for latent l_true, and Adjusted for noisy l_office. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate doctors who treat based only on a noisy office reading of standardized wt71, with noise SD 1. The true effect is 3. Compare the unadjusted estimate with adjustment for the true value and for the office reading. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1034,17 +1066,11 @@ list(
 
 ###
 
-Whenever doctors know only the recorded office value $L^*$ when prescribing `a_rx`, $L^*$ intercepts the entire path $A \leftarrow L^* \leftarrow L \to Y$. Adjusting for noisy `l_office` eliminates the severe downward confounding in the `1.45` crude contrast (`[1.06, 1.85]`) and recovers `3.27` (`[2.85, 3.69]`) alongside `3.08` (`[2.75, 3.41]`) under latent `l_true`, proving that analysts only need the same information decision-makers actually used.
+Adjusting for the office reading recovers 3.27, close to the true 3.00, because treatment depended only on what the doctors saw. To remove confounding, we need the information the decision-makers used, not the true value.
 
 ### Exercise 7
 
-Replace the code in that chunk (`set.seed(1)`) to evaluate **conditioning on a mismeasured collider $C^*$** (Figure 9.10) alongside **exposure misclassification $A^*$** (intention-to-treat / noisy cessation record) on `nhefs_complete`. Create post-baseline metabolic-clinic referral `c_true` (`1` when `3.5 * qsmk + 0.35 * wt82_71 + noise > 2.5` with normal noise SD `2.0`), noisy referral chart indicator `c_star` (`90%` sensitivity, `92%` specificity for `c_true`), and noisy cessation proxy `qsmk_star` (`80%` sensitivity, `85%` specificity for `qsmk`). Controlling for exact baseline covariates (`age`, `smokeintensity`, `wt71` quadratics plus `sex` and `race`), compare the treatment estimate across:
-1. Benchmark Exact-$L$ Adjusted (`qsmk`, no collider)
-2. Condition on True Collider (`qsmk` plus `c_true`)
-3. Condition on Noisy Collider (`qsmk` plus `c_star`)
-4. Misclassified Exposure Proxy (`qsmk_star`, no collider)
-
-Render.
+Change the code, with `set.seed(1)`, to simulate a clinic referral `c_true` caused by both quitting and weight gain, a noisy record of it, `c_star`, and a noisy record of quitting, `qsmk_star`. Adjusting for the baseline covariates, compare the estimate with no collider, conditioning on `c_true`, conditioning on `c_star`, and using `qsmk_star`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1052,7 +1078,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to evaluate conditioning on a mismeasured collider C* (Figure 9.10) alongside exposure misclassification A* (intention-to-treat / noisy cessation record) on nhefs_complete. Create post-baseline metabolic-clinic referral c_true (1 when 3.5 * qsmk + 0.35 * wt82_71 + noise > 2.5 with normal noise SD 2.0), noisy referral chart indicator c_star (90% sensitivity, 92% specificity for c_true), and noisy cessation proxy qsmk_star (80% sensitivity, 85% specificity for qsmk). Controlling for exact baseline covariates (age, smokeintensity, wt71 quadratics plus sex and race), compare the treatment estimate across (1) Benchmark Exact-L Adjusted (qsmk, no collider), (2) Condition on True Collider (qsmk plus c_true), (3) Condition on Noisy Collider (qsmk plus c_star), and (4) Misclassified Exposure Proxy (qsmk_star, no collider). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate a clinic referral c_true caused by both quitting and weight gain, a noisy record of it, c_star, and a noisy record of quitting, qsmk_star. Adjusting for the baseline covariates, compare the estimate with no collider, conditioning on c_true, conditioning on c_star, and using qsmk_star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1089,15 +1115,11 @@ list(
 
 ###
 
-Because `c_star` is a child of collider `c_true` ($A \to C \leftarrow Y$, $C \to C^*$), conditioning on `c_star` opens the noncausal collider path and collapses the `3.37 kg` benchmark to `0.678 kg` (`[-0.186, 1.54]`), partway toward the sign-reversed `-1.24 kg` bias under exact `c_true`. Separately, replacing true cessation `qsmk` with noisy baseline intention or self-report `qsmk_star` dilutes the confounder-adjusted effect down to `1.92 kg` (`[1.12, 2.73]`).
+Conditioning on the noisy referral record, a child of the collider, still drops the estimate from 3.37 kg to 0.678 kg. Using the noisy record of quitting instead dilutes the estimate to 1.92 kg.
 
 ### Exercise 8
 
-Replace the code in that chunk (`set.seed(1)`) to contrast **noncausal diagrams that succeed** (Figures 9.13–9.14) against **noncausal diagrams with surrogate confounders that fail** (Figures 9.15–9.16). On `nhefs_complete`, generate an unmeasured metabolic factor `h_metab` (standardized `age` plus unit normal noise) and observed BMI indicator `l_bmi_surrogate = 0.75 * h_metab + noise` (SD `0.8`, lacking a direct well-defined intervention on outcome `y`):
-- **Figure 9.14 world** ($H \to L \to A, H \to Y$): `a_fig914` has logistic log-odds `-0.2 + 1.0 * l_bmi_surrogate`, with `y_fig914 = 3.0 * a_fig914 - 2.5 * h_metab + noise` (SD `3.0`)
-- **Figure 9.16 world** ($L \leftarrow H \to A, H \to Y$): `a_fig916` has logistic log-odds `-0.2 + 1.0 * h_metab`, with `y_fig916 = 3.0 * a_fig916 - 2.5 * h_metab + noise` (SD `3.0`)
-
-Compare Unadjusted and `l_bmi_surrogate`-Adjusted estimates in both worlds, plus Oracle `h_metab`-Adjusted in Figure 9.16. Render.
+Change the code, with `set.seed(1)`, to compare two worlds with a hidden factor `h_metab` and a measured surrogate of it, `l_bmi_surrogate`. In the first, treatment depends on the surrogate. In the second, it depends on `h_metab`. The true effect is 3. Compare unadjusted and surrogate-adjusted estimates, plus adjustment for `h_metab` in the second world. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1105,7 +1127,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to contrast noncausal diagrams that succeed (Figures 9.13-9.14) against noncausal diagrams with surrogate confounders that fail (Figures 9.15-9.16). On nhefs_complete, generate an unmeasured metabolic factor h_metab (standardized age plus unit normal noise) and observed BMI indicator l_bmi_surrogate = 0.75 * h_metab + noise (SD 0.8, lacking a direct well-defined intervention on outcome y). Figure 9.14 world (H -> L -> A, H -> Y) draws a_fig914 from logistic log-odds -0.2 + 1.0 * l_bmi_surrogate and y_fig914 = 3.0 * a_fig914 - 2.5 * h_metab + noise (SD 3.0), while Figure 9.16 world (L <- H -> A, H -> Y) draws a_fig916 from logistic log-odds -0.2 + 1.0 * h_metab and y_fig916 = 3.0 * a_fig916 - 2.5 * h_metab + noise (SD 3.0). Compare Unadjusted and l_bmi_surrogate-Adjusted estimates in both worlds, plus Oracle h_metab-Adjusted in Figure 9.16. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to compare two worlds with a hidden factor h_metab and a measured surrogate of it, l_bmi_surrogate. In the first, treatment depends on the surrogate. In the second, it depends on h_metab. The true effect is 3. Compare unadjusted and surrogate-adjusted estimates, plus adjustment for h_metab in the second world. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1141,11 +1163,11 @@ list(
 
 ###
 
-Drawing a noncausal arrow $L \to Y$ (Figure 9.13) happens to yield the right adjustment formula when `l_bmi_surrogate` mediates all of $H$'s influence on treatment (`2.96`, `[2.54, 3.38]`, matching the `3.00` truth). When underlying biology $H$ drives both treatment and outcome directly while `l_bmi_surrogate` is merely a downstream proxy (Figure 9.16, mistaken for causal Figure 9.15), adjusting for $L$ stops halfway at `1.28` (`[0.879, 1.68]`) instead of the `2.71` oracle estimate.
+When treatment depends on the surrogate, adjusting for it recovers 2.96, close to the truth. When treatment depends on the hidden factor, adjusting for the surrogate stops at 1.28, because the surrogate captures only part of the confounding.
 
 ### Exercise 9
 
-Replace the code in that chunk (`set.seed(1)`) to trace the empirical NHEFS **residual-confounding curve** across covariate noise multipliers `k` from `0.0` to `2.5` (by `0.25`): draw three standard normal vectors (`z_age`, `z_smoke`, `z_wt71`) of length `1,566`, add `k` times each variable's standard deviation times its `z` vector to `age`, `smokeintensity`, and `wt71` at each `k`, and fit both quadratic Regression Adjustment and **WeightIt** logistic IP Weighting (`wt82_71` on `qsmk`). Compute each row's `noise_sd`, `reliability = 1 / (1 + k^2)`, `method`, `estimate`, `conf.low`, and `conf.high`, printing all `22` rows. Render.
+Change the code, with `set.seed(1)`, to add more and more noise to `age`, `smokeintensity`, and `wt71`: for k from 0 to 2.5 in steps of 0.25, add noise of k standard deviations to each. Estimate the effect of quitting with regression and with weighting at each level. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1153,7 +1175,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to trace the empirical NHEFS residual-confounding curve across covariate noise multipliers k from 0.0 to 2.5 (by 0.25): draw three standard normal vectors (z_age, z_smoke, z_wt71) of length 1,566, add k times each variable's standard deviation times its z vector to age, smokeintensity, and wt71 at each k, and fit both quadratic Regression Adjustment and WeightIt logistic IP Weighting (wt82_71 on qsmk). Compute each row's noise_sd, reliability = 1 / (1 + k^2), method, estimate, conf.low, and conf.high, printing all 22 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to add more and more noise to age, smokeintensity, and wt71: for k from 0 to 2.5 in steps of 0.25, add noise of k standard deviations to each. Estimate the effect of quitting with regression and with weighting at each level. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1200,11 +1222,11 @@ map(seq(0, 2.5, by = 0.25), \(k) {
 
 ###
 
-Both outcome regression and inverse probability weighting slide smoothly downward in tandem as `age`, `smokeintensity`, and `wt71` accumulate random error, dropping from `3.37 kg` and `3.45 kg` at `k = 0` down to `2.63 kg` and `2.65 kg` at `k = 2.5`. Neither g-method can block backdoor paths carried by covariate components that measurement noise has scrubbed away.
+Both estimates fall together as noise grows, to 2.63 kg and 2.65 kg at the highest level. No method can adjust for the part of a confounder that noise has erased.
 
 ### Exercise 10
 
-Extend that `set.seed(1)` calculation to compute `pct_removed`—the fraction `(estimate - est_unadj) / (est_exact - est_unadj)` of baseline confounding removed relative to each estimator's `k = 0` value and the `2.54 kg` unadjusted contrast—and print the checkpoint rows at `noise_sd` in `c(0, 0.5, 1.0, 1.5, 2.0, 2.5)`. Render.
+Change the code to add the share of confounding removed at each noise level: how far each estimate has moved from the unadjusted 2.54 kg, as a fraction of how far it moved with no noise. Print the rows for noise SDs of 0, 0.5, 1, 1.5, 2, and 2.5. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1212,7 +1234,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-10
 #| echo: false
 learnr2::question(
-  "Extend that set.seed(1) calculation to compute pct_removed—the fraction (estimate - est_unadj) / (est_exact - est_unadj) of baseline confounding removed relative to each estimator's k = 0 value and the 2.54 kg unadjusted contrast—and print the checkpoint rows at noise_sd in c(0, 0.5, 1.0, 1.5, 2.0, 2.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to add the share of confounding removed at each noise level: how far each estimate has moved from the unadjusted 2.54 kg, as a fraction of how far it moved with no noise. Print the rows for noise SDs of 0, 0.5, 1, 1.5, 2, and 2.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1281,11 +1303,11 @@ map(seq(0, 2.5, by = 0.25), \(k) {
 
 ###
 
-At `noise_sd = 1.0` (`reliability = 0.50`), quadratic regression and IP weighting remove only `38.3%` and `41.2%` of the confounding gap—even less than `50%` because squared covariate terms (`poly(..., 2)`) suffer steeper reliability loss than linear terms. By `noise_sd = 2.5` (`reliability = 0.138`), nearly `90%` of the confounding bias has returned (`pct_removed` `0.102` and `0.122`), leaving only exact `sex` and `race` active.
+At a noise SD of 1, where reliability is 0.50, the two methods remove only about 40% of the confounding. Squared terms lose reliability faster than linear ones, so the loss is worse than half.
 
 ### Exercise 11
 
-Using that `set.seed(1)` `nhefs_complete` covariate-noise trajectory across `k` from `0` to `2.5`, build a rough line-and-point plot of `estimate` against `noise_sd` colored by `method`, adding a dashed horizontal line at the exact-$L$ regression benchmark (`3.37`) and a dotted horizontal line at the unadjusted contrast (`2.54`). Render.
+Change the code to plot each method's estimate against the noise SD, with a dashed line at the exact-covariate estimate, 3.37 kg, and a dotted line at the unadjusted 2.54 kg. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1293,7 +1315,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: mismeasured-confounders-and-noncausal-diagrams-11
 #| echo: false
 learnr2::question(
-  "Using that set.seed(1) nhefs_complete covariate-noise trajectory across k from 0 to 2.5, build a rough line-and-point plot of estimate against noise_sd colored by method, adding a dashed horizontal line at the exact-L regression benchmark (3.37) and a dotted horizontal line at the unadjusted contrast (2.54). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot each method's estimate against the noise SD, with a dashed line at the exact-covariate estimate, 3.37 kg, and a dotted line at the unadjusted 2.54 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1352,11 +1374,11 @@ map(seq(0, 2.5, by = 0.25), \(k) {
 
 ###
 
-Plotting both estimators between the `3.37 kg` adjusted ceiling and the `2.54 kg` crude floor makes residual confounding visually unmistakable: noisy confounder adjustment is simply partial adjustment that drifts asymptotically toward the unadjusted comparison.
+Both curves drift from the dashed line toward the dotted one. Adjusting for a noisy confounder is partial adjustment, which leaves the estimate between the adjusted and crude values.
 
 ### Exercise 12
 
-Polish that NHEFS residual-confounding plot into a publication-ready graphic. Add `95%` confidence ribbons, format the horizontal axis with `" SD"` suffixes and the vertical axis with `" kg"` suffixes, apply `theme_minimal()` with the legend on top, and include a declarative title, a takeaway subtitle citing the decay from `3.37`–`3.45 kg` (`0 SD`) to `2.86`–`2.91 kg` (`1 SD`) and `2.63`–`2.65 kg` (`2.5 SD`) toward `2.54 kg`, and an NHEFS `1971`–`1982` (`n = 1,566`) source caption. Render.
+Improve the plot. Add 95% confidence bands, and show the horizontal axis in SDs and the vertical axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption with the source and sample size. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1364,7 +1386,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: mismeasured-confounders-and-noncausal-diagrams-12
 #| echo: false
 learnr2::question(
-  "Polish that NHEFS residual-confounding plot into a publication-ready graphic. Add 95% confidence ribbons, format the horizontal axis with \" SD\" suffixes and the vertical axis with \" kg\" suffixes, apply theme_minimal() with the legend on top, and include a declarative title, a takeaway subtitle citing the decay from 3.37-3.45 kg (0 SD) to 2.86-2.91 kg (1 SD) and 2.63-2.65 kg (2.5 SD) toward 2.54 kg, and an NHEFS 1971-1982 (n = 1,566) source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add 95% confidence bands, and show the horizontal axis in SDs and the vertical axis in kilograms. Add a title, a subtitle that states the main finding, axis labels, and a caption with the source and sample size. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1437,11 +1459,38 @@ map(seq(0, 2.5, by = 0.25), \(k) {
 
 ###
 
-Whether nonmeasurement stems from random questionnaire noise ($L \to L^*$) or from adjusting for a clinical surrogate of an unmeasured biological complex ($L \leftarrow H \to A, H \to Y$), no statistical estimator can recover exchangeability unless the recorded variables actually block every causal path linking $A$ and $Y$.
+Whether the problem is noise in a covariate or adjustment for a surrogate of a hidden cause, no estimator can fix it. Adjustment removes confounding only when the recorded variables block every backdoor path.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: mismeasured-confounders-and-noncausal-diagrams-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the estimated effect of quitting smoking on weight as more noise is added to the confounders, for regression and for weighting. Both fall from 3.37 to 3.45 kg with no noise, to 2.86 to 2.91 kg at 1 SD, and to 2.63 to 2.65 kg at 2.5 SD, approaching the unadjusted 2.54 kg.
+
+###
+
+The true effect of quitting is the same at every noise level. Only our ability to adjust for the confounders gets worse.
 
 ## Summary
 
-This tutorial covered Chapter 9: Measurement Bias and Noncausal Diagrams from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how independent versus dependent and differential measurement errors either attenuate or inflate causal contrasts, how noisy confounders, mismeasured colliders, and asymmetric misclassification distort observational adjustment, and why causal diagrams must distinguish variables with well-defined interventions from downstream surrogates. For deeper formal treatments of measurement-error direction and correction, see [VanderWeele and Hernán (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2902825/) on signed causal diagrams for measurement error and [Keogh et al. (2020)](https://onlinelibrary.wiley.com/doi/10.1002/sim.8532) for practical epidemiologic measurement-error guidance.
+This tutorial covered Chapter 9: Measurement Bias and Noncausal Diagrams from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how errors in treatment and outcome can shrink or inflate an effect, how noisy confounders and colliders bias adjustment, and when a diagram with noncausal arrows still gives the right adjustment.
+
+For more, see [VanderWeele and Hernán (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2902825/) on signed causal diagrams for measurement error and [Keogh et al. (2020)](https://onlinelibrary.wiley.com/doi/10.1002/sim.8532) for practical guidance on measurement error.
 
 ### Exercise 1
 
@@ -1463,7 +1512,7 @@ Your answer should look like `https://github.com/your-github-username/measuremen
 
 ###
 
-Your finished report unites synthetic trials showing `0.152` truth attenuating to `0.011` or inflating to `0.523` across the four Chapter 9 measurement-error DAGs with `1,566` NHEFS records demonstrating how `1.0 SD` of covariate error strips roughly `60%` of baseline confounding control (`2.86`–`2.91 kg` vs `3.37`–`3.45 kg`).
+Your report shows simulated trials in which measurement error shrinks a 0.152 risk difference to 0.011 or inflates it to 0.523. It also shows that 1 SD of noise in the NHEFS confounders undoes about 60% of the adjustment for confounding.
 
 ### Exercise 2
 
@@ -1491,7 +1540,7 @@ Your answer should look like `https://your-github-username.github.io/measurement
 
 ###
 
-The next tutorial, "Random Variability," shifts from systematic biases—confounding, selection, and measurement—to finite-sample uncertainty, randomization inference, and super-population confidence intervals.
+A bigger sample does not fix measurement bias. Only better measurement, or a validation study that measures the true values in some people, can.
 
 ## Your Answers
 

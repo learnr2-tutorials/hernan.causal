@@ -34,7 +34,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 5: Interaction from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how joint interventions on two treatments separate causal interaction from single-treatment effect modification, how to estimate additive and multiplicative interaction contrasts via four-arm inverse probability weighting, and how deterministic counterfactual response types connect to sufficient-component cause synergism.
+This tutorial covers Chapter 5: Interaction from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn what it means for two treatments to interact, estimate interaction on the additive and multiplicative scales, and connect interaction to the mechanisms that cause an outcome. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -72,7 +72,7 @@ analysis_files
 
 ###
 
-Evaluating how a single intervention varies across baseline subgroups treats the stratifying variable purely as context rather than as a second lever of action. Asking how two simultaneous exposures combine to alter outcomes shifts the target from subgroup heterogeneity to a joint causal intervention.
+Effect modification asks how the effect of one treatment varies across subgroups. Interaction asks something different: how the effects of two treatments combine when we intervene on both.
 
 ### Exercise 2
 
@@ -105,15 +105,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping potential-outcome tables, tidying confidence intervals, and formatting axes. Pairing **causaldata** with **WeightIt**, **geepack**, and **boot** provides `nhefs_complete` together with stabilized multinomial inverse probability weighting, sandwich standard errors, and nonparametric bootstrap intervals.
+**WeightIt** estimates inverse probability weights, here for a treatment with four levels. **geepack** fits weighted models with robust standard errors, and **boot** gives bootstrap standard errors.
 
 ## Joint interventions and causal interaction
 
-Two treatments $A$ and $E$ exhibit causal interaction when intervening jointly to set $E = 1$ yields a different causal effect of $A$ on $Y$ than intervening jointly to set $E = 0$. Using a `4,000`-person structural simulation alongside smoking cessation (`qsmk`) and baseline physical inactivity in `nhefs_complete` from **causaldata**, this section contrasts non-causal surrogate effect modification against symmetric joint interaction and estimates marginal structural interaction contrasts on additive and multiplicative scales.
+Two treatments interact when the effect of one depends on the value we set the other to. This section starts with a simulation in which the truth is known, then estimates the interaction between quitting smoking and physical inactivity in `nhefs_complete`.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates `4,000` individuals with latent biological susceptibility `u` (prevalence `0.40`), a non-causal proxy marker `v` (`0.80` probability when `u == 1` and `0.20` when `u == 0`), two independent `50/50` randomized treatments `a` and `e`, four binary potential outcomes `y00`, `y01`, `y10`, and `y11` drawn with probabilities `0.10`, `0.16`, `0.18 + 0.20 * u`, and `0.38 + 0.20 * u`, and realized outcome `y` matching the assigned `(a, e)` arm. Summarize `n`, `risk_00`, `risk_01`, `risk_10`, `risk_11`, and `obs_risk` rounded to three decimal places. Render.
+Add a new chunk. With `set.seed(1)`, simulate 4,000 people with a susceptibility `u` (prevalence 0.40), a marker `v` that is 1 with probability 0.80 if `u` is 1 and 0.20 otherwise, and two coin-flip treatments `a` and `e`. Potential outcomes `y00`, `y01`, `y10`, and `y11` have risks 0.10, 0.16, 0.18, and 0.38, plus 0.20 for the last two when `u` is 1. Show each risk and the observed risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -121,7 +121,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates 4,000 individuals with latent biological susceptibility u (prevalence 0.40), a non-causal proxy marker v (0.80 probability when u == 1 and 0.20 when u == 0), two independent 50/50 randomized treatments a and e, four binary potential outcomes y00, y01, y10, and y11 drawn with probabilities 0.10, 0.16, 0.18 + 0.20 * u, and 0.38 + 0.20 * u, and realized outcome y matching the assigned (a, e) arm. Summarize n, risk_00, risk_01, risk_10, risk_11, and obs_risk rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk. With set.seed(1), simulate 4,000 people with a susceptibility u (prevalence 0.40), a marker v that is 1 with probability 0.80 if u is 1 and 0.20 otherwise, and two coin-flip treatments a and e. Potential outcomes y00, y01, y10, and y11 have risks 0.10, 0.16, 0.18, and 0.38, plus 0.20 for the last two when u is 1. Show each risk and the observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -162,11 +162,11 @@ tibble(
 
 ###
 
-Joint interventions assign every person four counterfactual outcomes $(Y^{0,0}, Y^{0,1}, Y^{1,0}, Y^{1,1})$ whose population risks rise from `0.103` under $(0, 0)$ to `0.160` under $(0, 1)$, `0.252` under $(1, 0)$, and `0.455` under $(1, 1)$. By recursive substitution and consistency ($Y = Y^A = Y^{A,E}$), the `0.243` observed risk under `50/50` factorial randomization matches the average of those four potential risks.
+The four potential risks rise from 0.103 with neither treatment to 0.455 with both. Because both treatments were assigned at random, the observed risk of 0.243 matches the average of the four.
 
 ### Exercise 2
 
-Replace the code in that chunk to keep `set.seed(1)` and the identical random draws from Exercise 1, then construct an eight-row summary table (`measure` and `estimate`, rounded to three decimal places) displaying the effect of `A` when `E = 1` and when `E = 0`, the effect of `E` when `A = 1` and when `A = 0`, the additive interaction contrast, the joint risk ratio `p11 / p00`, the product of the two single-intervention risk ratios, and the multiplicative interaction ratio `(p11 * p00) / (p10 * p01)`. Render.
+Change the code, keeping the same draws, to make a table of interaction measures: the effect of `a` at each level of `e`, the effect of `e` at each level of `a`, the additive interaction contrast, and the joint risk ratio next to the product of the two single risk ratios. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -174,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to keep set.seed(1) and the identical random draws from Exercise 1, then construct an eight-row summary table (measure and estimate, rounded to three decimal places) displaying the effect of A when E = 1 and when E = 0, the effect of E when A = 1 and when A = 0, the additive interaction contrast, the joint risk ratio p11 / p00, the product of the two single-intervention risk ratios, and the multiplicative interaction ratio (p11 * p00) / (p10 * p01). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, keeping the same draws, to make a table of interaction measures: the effect of a at each level of e, the effect of e at each level of a, the additive interaction contrast, and the joint risk ratio next to the product of the two single risk ratios. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -228,11 +228,11 @@ tibble(
 
 ###
 
-Treatments $A$ and $E$ hold equal status in causal interaction: comparing $A$'s risk difference across $E$ (`0.295 - 0.149 = 0.146`) algebraically equals comparing $E$'s risk difference across $A$ (`0.203 - 0.057 = 0.146`). Both treatments also interact supermultiplicatively here because the `4.41` joint risk ratio exceeds the `3.78` product of single-treatment risk ratios by a factor of `1.17`.
+The effect of `a` grows by 0.146 when `e` is 1, and the effect of `e` grows by the same amount when `a` is 1. In interaction, unlike effect modification, the two treatments play equal roles.
 
 ### Exercise 3
 
-Contrast surrogate effect modification by `v` against true causal interaction with `e` on that same `set.seed(1)` cohort. Replace the code in the chunk to define single-treatment potential outcomes `ya0` and `ya1` under observed `e` ($Y^a = Y^{a,E}$) and output a two-row table (`"Surrogate V (proxy for U)"` and `"Treatment E (causal partner)"`) showing the causal risk difference of `A` in stratum `1` (`eff_in_1`), in stratum `0` (`eff_in_0`), their effect-modification difference (`em_diff`), and the true joint-intervention causal interaction contrast (`causal_ic`, which equals zero for `V` because intervening on `V` leaves `U` and `Y` unchanged), rounded to three decimal places. Render.
+Change the code to compare how the effect of `a` differs across levels of the marker `v` and across levels of the treatment `e`. For each, show the effect in both groups, their difference, and the true interaction contrast. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -240,7 +240,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-3
 #| echo: false
 learnr2::question(
-  "Contrast surrogate effect modification by v against true causal interaction with e on that same set.seed(1) cohort. Replace the code in the chunk to define single-treatment potential outcomes ya0 and ya1 under observed e (Y^a = Y^{a,E}) and output a two-row table (\"Surrogate V (proxy for U)\" and \"Treatment E (causal partner)\") showing the causal risk difference of A in stratum 1 (eff_in_1), in stratum 0 (eff_in_0), their effect-modification difference (em_diff), and the true joint-intervention causal interaction contrast (causal_ic, which equals zero for V because intervening on V leaves U and Y unchanged), rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare how the effect of a differs across levels of the marker v and across levels of the treatment e. For each, show the effect in both groups, their difference, and the true interaction contrast. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -286,11 +286,11 @@ bind_rows(
 
 ###
 
-Surrogate `V` strongly modifies the effect of `A` (`0.301` vs `0.156`, `em_diff = 0.145`) solely because `V` correlates with `U`, yet intervening on `V` produces zero causal interaction (`causal_ic = 0`) because `V` itself has no causal action on `Y`. Conversely, when `E` is unconditionally randomized, subgroup effect modification (`0.161` in this finite sample) targets the same `0.146` population causal interaction contrast.
+The effect of `a` differs across `v` by 0.145, almost as much as across `e`, yet the interaction with `v` is 0. The marker `v` modifies the effect only because it tracks `u`, so intervening on `v` would change nothing.
 
 ### Exercise 4
 
-Turn now to `nhefs_complete` from **causaldata** to study smoking cessation `a = qsmk` alongside baseline physical inactivity `e = as.integer(active == 2 | exercise == 2)` (reporting either daily inactivity or little-to-no recreational exercise in `1971`). Replace the code in the working chunk to summarize across the four `(a, e)` cells: participant count `n`, female proportion `female` (`sex == "1"`), mean `age`, mean `1971` daily cigarettes `cigs` (`smokeintensity`), mean `11`-year weight change `wt_gain` (`wt82_71`), and the proportion gaining at least `8` kg `gain_8kg`, ordered by `a` and `e` and rounded to three decimal places. Render.
+Turn to `nhefs_complete`. Let `a` be quitting smoking (`qsmk`) and `e` be inactivity (`active` or `exercise` equal to 2). Change the code to describe each of the four `a`-`e` groups: size, share female, mean age, cigarettes per day, mean weight change, and share gaining 8 kg or more. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -298,7 +298,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-4
 #| echo: false
 learnr2::question(
-  "Turn now to nhefs_complete from causaldata to study smoking cessation a = qsmk alongside baseline physical inactivity e = as.integer(active == 2 | exercise == 2) (reporting either daily inactivity or little-to-no recreational exercise in 1971). Replace the code in the working chunk to summarize across the four (a, e) cells: participant count n, female proportion female (sex == \"1\"), mean age, mean 1971 daily cigarettes cigs (smokeintensity), mean 11-year weight change wt_gain (wt82_71), and the proportion gaining at least 8 kg gain_8kg, ordered by a and e and rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Turn to nhefs_complete. Let a be quitting smoking (qsmk) and e be inactivity (active or exercise equal to 2). Change the code to describe each of the four a-e groups: size, share female, mean age, cigarettes per day, mean weight change, and share gaining 8 kg or more. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -329,11 +329,11 @@ nhefs_complete |>
 
 ###
 
-All four combined treatment cells carry substantial sample sizes (`689`, `474`, `225`, and `178` across `1,566` adults), satisfying empirical positivity overall, yet baseline covariates shift sharply across both exposures. Inactive quitters (`a = 1, e = 1`) average `48.7` years of age compared with `41.6` years among active continuing smokers (`a = 0, e = 0`), while inactive continuing smokers are `59.7%` female versus `43.1%` among active quitters.
+All four groups are large, but they differ in who is in them. Inactive quitters average 48.7 years of age, against 41.6 for active smokers who kept smoking.
 
 ### Exercise 5
 
-Compute the unadjusted two-by-two contrasts on `nhefs_complete` before adjusting for confounding. Replace the code in the chunk to build a two-row table (`"Weight change (kg)"` and `"8+ kg gain risk"`) displaying the four unadjusted cell means (`c00`, `c01`, `c10`, `c11`), the unadjusted quitting difference among inactive smokers (`eff_e1 = c11 - c01`), the unadjusted quitting difference among active smokers (`eff_e0 = c10 - c00`), and their unadjusted interaction contrast (`unadj_ic`), rounded to three decimal places. Render.
+Change the code to show, before any adjustment, the mean weight change and the risk of gaining 8 kg or more in each of the four groups, the effect of quitting among the inactive and the active, and the difference between those two effects. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -341,7 +341,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-5
 #| echo: false
 learnr2::question(
-  "Compute the unadjusted two-by-two contrasts on nhefs_complete before adjusting for confounding. Replace the code in the chunk to build a two-row table (\"Weight change (kg)\" and \"8+ kg gain risk\") displaying the four unadjusted cell means (c00, c01, c10, c11), the unadjusted quitting difference among inactive smokers (eff_e1 = c11 - c01), the unadjusted quitting difference among active smokers (eff_e0 = c10 - c00), and their unadjusted interaction contrast (unadj_ic), rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to show, before any adjustment, the mean weight change and the risk of gaining 8 kg or more in each of the four groups, the effect of quitting among the inactive and the active, and the difference between those two effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -380,11 +380,11 @@ tibble(
 
 ###
 
-Raw cell averages suggest virtually zero interaction on both outcomes: unadjusted weight gain from quitting is `2.56` kg whether inactive (`4.27 - 1.71`) or active (`4.73 - 2.17`), yielding `unadj_ic = 0.004` kg (and `-0.008` on `8+` kg risk). Because older smokers gain less weight naturally over eleven years and concentrate heavily in the inactive-quitter arm (`48.7` years), age confounding pulls `c11` downward and masks joint excess weight gain.
+Unadjusted, quitting adds 2.56 kg whether a person is active or not, so the interaction looks like zero. But inactive quitters are older, and confounding by age can hide a real interaction.
 
 ### Exercise 6
 
-Identifying causal interaction in observational data treats `(a, e)` as a single four-level combined treatment (`"a0_e0"`, `"a0_e1"`, `"a1_e0"`, `"a1_e1"`) requiring conditional exchangeability and positivity for both exposures simultaneously. Replace the code in the chunk to estimate stabilized multinomial inverse probability weights `sw` via **WeightIt** (`method = "glm", stabilize = TRUE`) adjusting for `sex`, `age`, `I(age^2)`, `race`, `education`, `smokeintensity`, `I(smokeintensity^2)`, `smokeyrs`, `I(smokeyrs^2)`, `wt71`, and `I(wt71^2)`, then summarize `n`, `mean_sw`, `sd_sw`, `min_sw`, and `max_sw` by `joint_trt` rounded to three decimal places. Render.
+Change the code to treat the four `a`-`e` combinations as one treatment, `joint_trt`, and use **WeightIt** to estimate stabilized inverse probability weights that adjust for baseline confounders. Summarize the weights in each group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -392,7 +392,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-6
 #| echo: false
 learnr2::question(
-  "Identifying causal interaction in observational data treats (a, e) as a single four-level combined treatment (\"a0_e0\", \"a0_e1\", \"a1_e0\", \"a1_e1\") requiring conditional exchangeability and positivity for both exposures simultaneously. Replace the code in the chunk to estimate stabilized multinomial inverse probability weights sw via WeightIt (method = \"glm\", stabilize = TRUE) adjusting for sex, age, I(age^2), race, education, smokeintensity, I(smokeintensity^2), smokeyrs, I(smokeyrs^2), wt71, and I(wt71^2), then summarize n, mean_sw, sd_sw, min_sw, and max_sw by joint_trt rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to treat the four a-e combinations as one treatment, joint_trt, and use WeightIt to estimate stabilized inverse probability weights that adjust for baseline confounders. Summarize the weights in each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -434,11 +434,11 @@ nhefs_jt |>
 
 ###
 
-Stabilized weights center tightly near `1.000` in every arm (`mean_sw` from `0.993` to `1.010`) and stay bounded between `0.160` and `4.820` with no extreme outliers violating positivity. Weighting each cell back to the full `1,566`-person baseline distribution creates a pseudopopulation in which neither smoking cessation `a` nor baseline inactivity `e` is confounded by measured `1971` covariates.
+The weights average close to 1 in every group and range from 0.160 to 4.820, with no extreme values. Estimating interaction needs exchangeability and positivity for both treatments at once, which is why we weight for the joint treatment.
 
 ### Exercise 7
 
-Compare two distinct IP-weighted estimands on `nhefs_complete`: weighting only for `a` within observed strata of `e` (estimating effect modification $\mathbb{E}[Y^{a=1} - Y^{a=0} \mid E = e]$ without adjusting `e`'s covariate distribution) versus weighting the four-level joint treatment `joint_trt` (estimating causal interaction $\mathbb{E}[Y^{1,1} - Y^{0,1}] - \mathbb{E}[Y^{1,0} - Y^{0,0}]$). Replace the code in the chunk to compute `eff_e0`, `eff_e1`, and `contrast = eff_e1 - eff_e0` for both analyses rounded to two decimal places. Render.
+Change the code to compare two weighted analyses of weight change: weighting for `a` alone within each level of `e`, which estimates effect modification, and weighting for `joint_trt`, which estimates interaction. For both, show the effect of quitting at each level of `e` and the difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -446,7 +446,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-7
 #| echo: false
 learnr2::question(
-  "Compare two distinct IP-weighted estimands on nhefs_complete: weighting only for a within observed strata of e (estimating effect modification E[Y^{a=1} - Y^{a=0} | E = e] without adjusting e's covariate distribution) versus weighting the four-level joint treatment joint_trt (estimating causal interaction E[Y^{1,1} - Y^{0,1}] - E[Y^{1,0} - Y^{0,0}]). Replace the code in the chunk to compute eff_e0, eff_e1, and contrast = eff_e1 - eff_e0 for both analyses rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare two weighted analyses of weight change: weighting for a alone within each level of e, which estimates effect modification, and weighting for joint_trt, which estimates interaction. For both, show the effect of quitting at each level of e and the difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -509,11 +509,11 @@ tibble(
 
 ###
 
-Adjusting for confounders reveals large heterogeneity that raw averages hid (`1.62` and `1.67` kg vs `0.00` kg unadjusted), yet the two weighted analyses still answer different questions. Single-treatment `A`-only IPW leaves observed `E = 0` and `E = 1` with their distinct baseline age and sex compositions (`2.88` and `4.51` kg), whereas four-level joint IPW standardizes every `(a, e)` arm to the entire `1,566`-person cohort (`2.63` vs `4.30` kg, `contrast = 1.67` kg).
+After adjustment, the two analyses find differences of 1.62 and 1.67 kg that the raw averages hid. They answer different questions: the first compares the inactive and the active as they are, while the second standardizes all four groups to the whole cohort.
 
 ### Exercise 8
 
-Fit a saturated marginal structural linear model $\mathbb{E}[Y^{a,e}] = \beta_0 + \beta_1 a + \beta_2 e + \beta_3 a e$ for `wt82_71` using **geepack** (`id = seqn`, `weights = sw`, `corstr = "independence"`) to obtain sandwich standard errors and `95%` confidence intervals for the joint causal parameters. Replace the code in the chunk to display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` via **broom** rounded to two decimal places. Render.
+Change the code to fit a weighted model of `wt82_71` on `a`, `e`, and their product with **geepack**, using the joint weights. Show each term's estimate and 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -521,7 +521,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-8
 #| echo: false
 learnr2::question(
-  "Fit a saturated marginal structural linear model E[Y^{a,e}] = beta_0 + beta_1 a + beta_2 e + beta_3 a e for wt82_71 using geepack (id = seqn, weights = sw, corstr = \"independence\") to obtain sandwich standard errors and 95% confidence intervals for the joint causal parameters. Replace the code in the chunk to display term, estimate, std.error, conf.low, and conf.high via broom rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to fit a weighted model of wt82_71 on a, e, and their product with geepack, using the joint weights. Show each term's estimate and 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -563,11 +563,11 @@ geeglm(
 
 ###
 
-Under joint interventions on the NHEFS cohort, quitting smoking while active adds `2.63` kg (`[1.07, 4.19]`) over the `1.84` kg active-smoker baseline, whereas inactivity alone among continuing smokers adds just `0.14` kg (`[-0.77, 1.06]`). Combining cessation with physical inactivity adds a superadditive `1.67` kg product-term excess (`a:e`), though its `1.20` kg robust standard error (`[-0.68, 4.02]`) shows why second-order interaction contrasts demand substantially larger samples than main effects.
+The product term estimates the interaction at 1.67 kg, with an interval from -0.68 to 4.02 kg. Interaction contrasts need much larger samples than single effects to be estimated precisely.
 
 ### Exercise 9
 
-Evaluate scale dependence on the binary outcome of gaining `8+` kg (`wt82_71 >= 8`) using those same stabilized joint weights `sw`. Replace the code in the chunk to output a ten-row summary table (`scale_quantity` and `value`, rounded to three decimal places) containing the four IP-weighted counterfactual risks (`p00`, `p01`, `p10`, and `p11` across the four joint arms), the joint risk difference `p11 - p00`, the sum of single-intervention risk differences, the additive interaction contrast, the joint risk ratio `p11 / p00`, the product of single-intervention risk ratios, and the multiplicative interaction ratio. Render.
+Change the code to use the joint weights to estimate the risk of gaining 8 kg or more under each of the four combinations. Then compare the interaction on the additive scale with the interaction on the multiplicative scale. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -575,7 +575,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-9
 #| echo: false
 learnr2::question(
-  "Evaluate scale dependence on the binary outcome of gaining 8+ kg (wt82_71 >= 8) using those same stabilized joint weights sw. Replace the code in the chunk to output a ten-row summary table (scale_quantity and value, rounded to three decimal places) containing the four IP-weighted counterfactual risks (p00, p01, p10, and p11 across the four joint arms), the joint risk difference p11 - p00, the sum of single-intervention risk differences, the additive interaction contrast, the joint risk ratio p11 / p00, the product of single-intervention risk ratios, and the multiplicative interaction ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to use the joint weights to estimate the risk of gaining 8 kg or more under each of the four combinations. Then compare the interaction on the additive scale with the interaction on the multiplicative scale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -641,11 +641,11 @@ nhefs_jt |>
 
 ###
 
-Counterfactual `8+` kg weight-gain risk climbs from `0.143` under `(0, 0)` to `0.178` under `(0, 1)`, `0.283` under `(1, 0)`, and `0.387` under `(1, 1)`. Even though the multiplicative ratio stays near unity (`1.10`, comparing `2.71` against `2.48`), combining both exposures generates a `0.244` joint risk difference versus `0.176` expected from adding single-exposure effects (`+0.068`, or `6.8` excess percentage points per `100` adults).
+Together, the two treatments raise the risk by 0.244, more than the 0.176 we get by adding their separate effects. On the multiplicative scale the ratio is 1.10, close to 1, so the size of an interaction depends on the scale.
 
 ### Exercise 10
 
-Assemble a four-arm comparison table for `wt82_71` pairing unadjusted means (`unadj`) with stabilized-IP-weighted counterfactual means (`ipw_mean`), robust `95%` confidence bounds (`conf.low`, `conf.high`) from a no-intercept GEE model `wt82_71 ~ 0 + joint_trt`, and the exact additive no-interaction benchmark `add_bench` (`ipw_mean[3] + ipw_mean[2] - ipw_mean[1]`) in the `"Quit · Inactive (1, 1)"` row, all rounded to two decimal places. Render.
+Change the code to make a table of the four groups showing the unadjusted mean weight change, the weighted mean with its 95% confidence interval, and, for inactive quitters, the mean we would expect with no additive interaction. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -653,7 +653,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: joint-interventions-and-causal-interaction-10
 #| echo: false
 learnr2::question(
-  "Assemble a four-arm comparison table for wt82_71 pairing unadjusted means (unadj) with stabilized-IP-weighted counterfactual means (ipw_mean), robust 95% confidence bounds (conf.low, conf.high) from a no-intercept GEE model wt82_71 ~ 0 + joint_trt, and the exact additive no-interaction benchmark add_bench (ipw_mean[3] + ipw_mean[2] - ipw_mean[1]) in the \"Quit · Inactive (1, 1)\" row, all rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to make a table of the four groups showing the unadjusted mean weight change, the weighted mean with its 95% confidence interval, and, for inactive quitters, the mean we would expect with no additive interaction. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -713,11 +713,11 @@ arm_means |>
 
 ###
 
-Confounding adjustment barely shifts the three lower arms (`1.84`, `1.99`, and `4.47` kg) while lifting `"Quit · Inactive (1, 1)"` by more than two kilograms from `4.27` kg unadjusted to `6.29` kg (`[4.68, 7.89]`), placing the `4.62` kg additive benchmark right near the lower edge of the `(1, 1)` confidence interval.
+Adjustment barely moves the first three groups but raises inactive quitters from 4.27 kg to 6.29 kg. With no additive interaction, we would expect 4.62 kg.
 
 ### Exercise 11
 
-Replace the code in the working chunk to draw a rough interaction plot of the four stabilized-IP-weighted counterfactual `11`-year weight-change means and `95%` confidence intervals across `"Continued Smoking"` and `"Quit Smoking"`, colored and connected by `1971` activity status (`"Active"` vs `"Physically Inactive"`), with a dashed horizontal line at the `4.62` kg additive no-interaction benchmark. Render.
+Change the code to plot the four weighted means and their intervals, with smoking status on the horizontal axis, one line for each activity level, and a dashed line at the 4.62 kg no-interaction value. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -725,7 +725,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: joint-interventions-and-causal-interaction-11
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to draw a rough interaction plot of the four stabilized-IP-weighted counterfactual 11-year weight-change means and 95% confidence intervals across \"Continued Smoking\" and \"Quit Smoking\", colored and connected by 1971 activity status (\"Active\" vs \"Physically Inactive\"), with a dashed horizontal line at the 4.62 kg additive no-interaction benchmark. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot the four weighted means and their intervals, with smoking status on the horizontal axis, one line for each activity level, and a dashed line at the 4.62 kg no-interaction value. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -784,11 +784,11 @@ arm_df |>
 
 ###
 
-Nonparallel counterfactual trajectories make additive interaction visual: parallel lines from `"Continued Smoking"` to `"Quit Smoking"` would carry `"Physically Inactive"` to the `4.62` kg dashed line, whereas the steeper `"Physically Inactive"` slope climbs `1.67` kg higher to `6.29` kg.
+With no additive interaction, the two lines would be parallel and the inactive line would end at the dashed line. Instead it ends 1.67 kg higher, at 6.29 kg.
 
 ### Exercise 12
 
-Polish that joint-intervention graphic for publication. Add a subtle zero reference line alongside the dashed `4.62` kg additive benchmark, format vertical tick labels with a `" kg"` suffix via **scales**, apply a minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing the `6.29` kg joint gain versus the `4.62` kg additive benchmark (`+1.67` kg excess), clear axis and legend labels, and an NHEFS source caption. Render.
+Improve the plot. Show the vertical axis in kilograms and add a line at zero. Add a title, a subtitle that states the main finding, axis and legend labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -796,7 +796,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: joint-interventions-and-causal-interaction-12
 #| echo: false
 learnr2::question(
-  "Polish that joint-intervention graphic for publication. Add a subtle zero reference line alongside the dashed 4.62 kg additive benchmark, format vertical tick labels with a \" kg\" suffix via scales, apply a minimal theme with the legend on top, and include a declarative title, a takeaway subtitle citing the 6.29 kg joint gain versus the 4.62 kg additive benchmark (+1.67 kg excess), clear axis and legend labels, and an NHEFS source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the vertical axis in kilograms and add a line at zero. Add a title, a subtitle that states the main finding, axis and legend labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -863,9 +863,34 @@ geeglm(
 
 ###
 
-Pairing smoking cessation with physical activity (`4.47` kg vs `6.29` kg when inactive) directly illustrates why public-health resource allocation prioritizes additive interaction: intervening jointly to support exercise among smokers who quit prevents `1.82` kg of post-cessation weight gain (`6.29 - 4.47`) versus just `0.14` kg among continuing smokers (`1.99 - 1.84`).
+Public health cares most about additive interaction, because it shows where an intervention helps the most. Here helping quitters stay active would prevent 1.82 kg of weight gain, against 0.14 kg among those who keep smoking.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: joint-interventions-and-causal-interaction-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the weighted mean weight change over 11 years under the four combinations of quitting smoking and activity. People who keep smoking gain about 2 kg either way, but quitters gain 4.47 kg if active and 6.29 kg if inactive, 1.67 kg above the 4.62 kg we would expect with no interaction.
+
+###
+
+The extra 1.67 kg is additive interaction. Its confidence interval runs from -0.68 to 4.02 kg, so this cohort is too small to be sure the interaction is real.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -876,7 +901,7 @@ Estimate joint causal interaction in simulated and NHEFS cohorts
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: joint-interventions-and-causal-interaction-13
+#| label: joint-interventions-and-causal-interaction-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Estimate joint causal interaction in simulated and NHEFS cohorts In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -895,15 +920,15 @@ interaction $ git log --oneline -3
 
 ###
 
-Counterfactual expectations $\mathbb{E}[Y^{a,e}]$ define interaction purely through population contrasts without specifying any underlying biological mechanism. Classifying individuals by deterministic binary response patterns links those population contrasts directly to mechanistic causal pies.
+Interaction defined through potential outcomes is a statement about averages in a population. By itself, it says nothing about the biological mechanism behind the outcome.
 
 ## Counterfactual response types and sufficient-component causes
 
-When two treatments $A$ and $E$ and the outcome $Y$ are deterministic and binary, every person belongs to one of $2^4 = 16$ counterfactual response types $(Y^{1,1}, Y^{0,1}, Y^{1,0}, Y^{0,0})$ and can simultaneously be described through Kenneth Rothman's nine sufficient-component cause pies $(U_0, \dots, U_8)$. Combining exact enumeration, simulated susceptibility pies, and `nhefs_complete` weight-gain thresholds, this section maps individual additivity and monotonicity, tests empirical bounds for sufficient-cause synergism, and explains why single-exposure excess fractions can sum past `100%`.
+With two binary treatments and a binary outcome, each person has one of 16 response types, set by her four potential outcomes. This section connects those types to Kenneth Rothman's sufficient-component causes, or causal pies, and asks when data can show that two exposures work together.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that enumerates all `16` deterministic binary response patterns `(y11, y01, y10, y00)` ordered from `(1, 1, 1, 1)` down to `(0, 0, 0, 0)` as `type = 1:16`, along with each type's individual `A` effect when `E = 1` (`eff_a_e1 = y11 - y01`), individual `A` effect when `E = 0` (`eff_a_e0 = y10 - y00`), individual interaction contrast `ic_ind = eff_a_e1 - eff_a_e0`, and total outcome count `n_ones = y11 + y01 + y10 + y00`, printing all `16` rows. Render.
+Start a new chunk that lists all 16 response types, the possible patterns of `y11`, `y01`, `y10`, and `y00`, from all 1s to all 0s. For each, show the effect of `a` at each level of `e` and the individual interaction contrast. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -911,7 +936,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-response-types-and-sufficient-causes-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that enumerates all 16 deterministic binary response patterns (y11, y01, y10, y00) ordered from (1, 1, 1, 1) down to (0, 0, 0, 0) as type = 1:16, along with each type's individual A effect when E = 1 (eff_a_e1 = y11 - y01), individual A effect when E = 0 (eff_a_e0 = y10 - y00), individual interaction contrast ic_ind = eff_a_e1 - eff_a_e0, and total outcome count n_ones = y11 + y01 + y10 + y00, printing all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that lists all 16 response types, the possible patterns of y11, y01, y10, and y00, from all 1s to all 0s. For each, show the effect of a at each level of e and the individual interaction contrast. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -941,11 +966,11 @@ expand_grid(
 
 ###
 
-Exactly `6` of the `16` response types satisfy individual-level additivity (`ic_ind == 0`): sharp-null types `1` and `16`, `E`-only types `4` and `13`, and `A`-only types `6` and `11`. Across the remaining `10` types, knowing `A`'s effect on an individual requires knowing the level of `E`, producing individual interaction contrasts of `-2`, `-1`, `1`, or `2`.
+Six of the 16 types have no individual interaction: the two with no effect, and the four in which only one treatment matters. For the other 10, the effect of `a` depends on `e`.
 
 ### Exercise 2
 
-Group those `16` response types into their five structural equivalence classes — `"Sharp null (1, 16)"`, `"Single-treatment additive (4, 6, 11, 13)"`, `"1-of-4 interaction (8, 12, 14, 15)"`, `"2-of-4 opposite-effect (7, 10)"`, and `"3-of-4 interaction (2, 3, 5, 9)"` — and flag positive monotonicity (`y11 >= y10 & y11 >= y01 & y10 >= y00 & y01 >= y00`). Replace the code in the chunk to summarize `n_types`, `n_monotonic`, `mono_types`, and `ic_values` for each class. Render.
+Change the code to group the 16 types into five classes: no effect, no interaction, and interaction types with one, two, or three outcomes. Flag the types in which neither treatment ever prevents the outcome, and count each class's types and monotonic types. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -953,7 +978,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-response-types-and-sufficient-causes-2
 #| echo: false
 learnr2::question(
-  "Group those 16 response types into their five structural equivalence classes — \"Sharp null (1, 16)\", \"Single-treatment additive (4, 6, 11, 13)\", \"1-of-4 interaction (8, 12, 14, 15)\", \"2-of-4 opposite-effect (7, 10)\", and \"3-of-4 interaction (2, 3, 5, 9)\" — and flag positive monotonicity (y11 >= y10 & y11 >= y01 & y10 >= y00 & y01 >= y00). Replace the code in the chunk to summarize n_types, n_monotonic, mono_types, and ic_values for each class. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to group the 16 types into five classes: no effect, no interaction, and interaction types with one, two, or three outcomes. Flag the types in which neither treatment ever prevents the outcome, and count each class's types and monotonic types. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -994,11 +1019,11 @@ expand_grid(
 
 ###
 
-Positive monotonicity rules out `10` of the `16` patterns whenever neither exposure can prevent the outcome, eliminating opposite-effect types `7` and `10` completely (`n_monotonic = 0`). Among the `6` surviving monotonic types (`1, 2, 4, 6, 8, 16`), type `8` `(1, 0, 0, 0)` is the sole positive-interaction pattern (`+1`) and type `2` `(1, 1, 1, 0)` is the sole negative-interaction pattern (`-1`).
+Monotonicity, meaning that neither treatment ever prevents the outcome, leaves 6 of the 16 types. Among them, type 8, with the outcome only under both treatments, is the only one with positive interaction.
 
 ### Exercise 3
 
-Test whether zero additive interaction in a population (`ic_pop == 0`) implies the absence of individual-level interaction types. Replace the code in the chunk to compare `"Purely additive types"` (weights `0.10`, `0.12`, `0.18`, `0.60` on types `1`, `4`, `6`, `16`) against `"Equal Types 8 and 12"` (weights `0.10`, `0.18`, `0.12`, `0.12`, `0.48` on types `1`, `6`, `8`, `12`, `16`), displaying `p00`, `p01`, `p10`, `p11`, `ic_pop`, and `share_inter` (total share with `ic_ind != 0`) rounded to three decimal places. Render.
+Change the code to compare two populations. The first has shares 0.10, 0.12, 0.18, and 0.60 of types 1, 4, 6, and 16. The second has 0.10, 0.18, 0.12, 0.12, and 0.48 of types 1, 6, 8, 12, and 16. Show each one's four risks, interaction contrast, and share of people with individual interaction. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1006,7 +1031,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-response-types-and-sufficient-causes-3
 #| echo: false
 learnr2::question(
-  "Test whether zero additive interaction in a population (ic_pop == 0) implies the absence of individual-level interaction types. Replace the code in the chunk to compare \"Purely additive types\" (weights 0.10, 0.12, 0.18, 0.60 on types 1, 4, 6, 16) against \"Equal Types 8 and 12\" (weights 0.10, 0.18, 0.12, 0.12, 0.48 on types 1, 6, 8, 12, 16), displaying p00, p01, p10, p11, ic_pop, and share_inter (total share with ic_ind != 0) rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare two populations. The first has shares 0.10, 0.12, 0.18, and 0.60 of types 1, 4, 6, and 16. The second has 0.10, 0.18, 0.12, 0.12, and 0.48 of types 1, 6, 8, 12, and 16. Show each one's four risks, interaction contrast, and share of people with individual interaction. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1058,19 +1083,44 @@ bind_rows(
 
 ###
 
-Both populations produce identical marginal risks (`0.10`, `0.22`, `0.28`, and `0.40`) and `ic_pop = 0`, even though `24.0%` of the second population belongs to individual interaction types `8` (`+1`) and `12` (`-1`). Nonzero population additive interaction guarantees that individual interaction types exist, whereas zero population additive interaction cannot rule out exact cancellation.
+The two populations have the same four risks and zero interaction, yet 24.0% of the second has individual interaction. Positive and negative individual interactions can cancel, so zero interaction in a population does not mean zero in every person.
 
 ### Exercise 4
 
-Map Kenneth Rothman's nine sufficient-component causes onto the `16` counterfactual response types. Replace the code in the chunk to set `set.seed(1)`, simulate `10,000` individuals with independent background susceptibility indicators `u0` through `u8` at prevalences `0.05`, `0.10`, `0.04`, `0.08`, `0.03`, `0.12`, `0.04`, `0.03`, and `0.02` (where `u0` acts unconditionally, `u1` with `A = 1`, `u2` with `A = 0`, `u3` with `E = 1`, `u4` with `E = 0`, `u5` with `A = 1, E = 1`, `u6` with `A = 1, E = 0`, `u7` with `A = 0, E = 1`, and `u8` with `A = 0, E = 0`), derive `(y11, y01, y10, y00)`, and tabulate `type`, `y11`, `y01`, `y10`, `y00`, `ic_ind`, `n`, and `share` (rounded to four decimal places) across all `16` rows. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does zero additive interaction in a population tell you about the individuals in it?
 
 ```{r}
 #| label: counterfactual-response-types-and-sufficient-causes-4
 #| echo: false
 learnr2::question(
-  "Map Kenneth Rothman's nine sufficient-component causes onto the 16 counterfactual response types. Replace the code in the chunk to set set.seed(1), simulate 10,000 individuals with independent background susceptibility indicators u0 through u8 at prevalences 0.05, 0.10, 0.04, 0.08, 0.03, 0.12, 0.04, 0.03, and 0.02 (where u0 acts unconditionally, u1 with A = 1, u2 with A = 0, u3 with E = 1, u4 with E = 0, u5 with A = 1, E = 1, u6 with A = 1, E = 0, u7 with A = 0, E = 1, and u8 with A = 0, E = 0), derive (y11, y01, y10, y00), and tabulate type, y11, y01, y10, y00, ic_ind, n, and share (rounded to four decimal places) across all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does zero additive interaction in a population tell you about the individuals in it?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It does not tell us that no one has interaction. Individual interactions in opposite directions can cancel, so a population can show zero interaction while many of its members have it.
+
+###
+
+The reverse does hold. If a population shows nonzero additive interaction, then some of its members must have individual interaction.
+
+### Exercise 5
+
+Change the code, with `set.seed(1)`, to simulate 10,000 people with the nine sufficient causes as independent pies, `u0` to `u8`, at prevalences 0.05, 0.10, 0.04, 0.08, 0.03, 0.12, 0.04, 0.03, and 0.02. Work out each person's four potential outcomes and count the people of each response type. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: counterfactual-response-types-and-sufficient-causes-5
+#| echo: false
+learnr2::question(
+  "Change the code, with set.seed(1), to simulate 10,000 people with the nine sufficient causes as independent pies, u0 to u8, at prevalences 0.05, 0.10, 0.04, 0.08, 0.03, 0.12, 0.04, 0.03, and 0.02. Work out each person's four potential outcomes and count the people of each response type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1079,7 +1129,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-4-answer
+#| label: counterfactual-response-types-and-sufficient-causes-5-answer
 #| echo: true
 resp_16 <- expand_grid(
   y11 = c(1L, 0L),
@@ -1117,19 +1167,19 @@ tibble(
 
 ###
 
-All `16` counterfactual response types appear once all nine causal pies operate, collapsing $2^9 = 512$ distinct background susceptibility profiles `(u0, ..., u8)` onto `16` observable potential-outcome patterns. Notice how `"doomed"` type `1` reaches `5.89%` (`589` people) even though unconditional `u0` has `5.0%` prevalence because overlapping protective and harmful pies such as `u1 == 1 & u2 == 1` also trigger the outcome under every `(a, e)` arm.
+All 16 response types appear once all nine pies are at work. Type 1, which always gets the outcome, holds 5.89% of people, more than the 5.0% with `u0`, because other combinations of pies also cause the outcome in every arm.
 
-### Exercise 5
+### Exercise 6
 
-Impose positive monotonicity on those sufficient-component causes by crossing out all five pies that contain `A = 0` or `E = 0` (`u2`, `u4`, `u6`, `u7`, and `u8`), retaining only `u0` (`0.05`), `u1` (`0.10`), `u3` (`0.08`), and synergistic `u5` (`0.12`) with `set.seed(1)` across `10,000` individuals. Replace the code in the chunk to display `type`, `y11`, `y01`, `y10`, `y00`, `ic_ind`, `n`, and `share` (rounded to four decimal places) for every realized response type. Render.
+Change the code, with `set.seed(1)`, to keep only the pies that never need a treatment to be absent: `u0`, `u1`, `u3`, and `u5`, at prevalences 0.05, 0.10, 0.08, and 0.12. Count the people of each response type. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-5
+#| label: counterfactual-response-types-and-sufficient-causes-6
 #| echo: false
 learnr2::question(
-  "Impose positive monotonicity on those sufficient-component causes by crossing out all five pies that contain A = 0 or E = 0 (u2, u4, u6, u7, and u8), retaining only u0 (0.05), u1 (0.10), u3 (0.08), and synergistic u5 (0.12) with set.seed(1) across 10,000 individuals. Replace the code in the chunk to display type, y11, y01, y10, y00, ic_ind, n, and share (rounded to four decimal places) for every realized response type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to keep only the pies that never need a treatment to be absent: u0, u1, u3, and u5, at prevalences 0.05, 0.10, 0.08, and 0.12. Count the people of each response type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1138,7 +1188,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-5-answer
+#| label: counterfactual-response-types-and-sufficient-causes-6-answer
 #| echo: true
 resp_16 <- expand_grid(
   y11 = c(1L, 0L),
@@ -1170,19 +1220,19 @@ tibble(
 
 ###
 
-Eliminating protective pies collapses the population onto the exact `6` monotonic response types (`1, 2, 4, 6, 8, 16`), with `9.26%` (`926` individuals) in synergistic type `8` (`u5 == 1` alone). Even with zero antagonistic pies, `0.67%` (`67` individuals) still land in subadditive type `2` (`ic_ind = -1`) because carrying both single-exposure susceptibilities `u1 == 1` and `u3 == 1` causes the outcome under `(1, 0)`, `(0, 1)`, and `(1, 1)` alike.
+Without protective pies, only the 6 monotonic types appear, and 9.26% of people are type 8. Another 0.67% are type 2, with negative interaction, because they carry both `u1` and `u3`.
 
-### Exercise 6
+### Exercise 7
 
-Test Tyler VanderWeele and James Robins's two empirical inequalities for sufficient-cause synergism ($U_5 = 1$) — the monotonic superadditivity contrast $p_{11} - p_{10} - p_{01} + p_{00} > 0$ and the assumption-free general contrast $p_{11} - p_{10} - p_{01} > 0$ — across three `10,000`-person cohorts (`set.seed(1)`) holding $\Pr[U_0 = 1] = 0.08$, $\Pr[U_1 = 1] = 0.15$, and $\Pr[U_3 = 1] = 0.12$ while setting $\Pr[U_5 = 1]$ to `0.01`, `0.12`, and `0.30`. Replace the code in the chunk to report `regime`, `type8_share`, `mono_bound`, and `gen_bound` rounded to three decimal places. Render.
+Change the code, with `set.seed(1)`, to simulate three populations of 10,000 with pies `u0`, `u1`, and `u3` at 0.08, 0.15, and 0.12, and the synergy pie `u5` at 0.01, 0.12, or 0.30. For each, show the share of type 8 and the two contrasts that test for synergism, with and without assuming monotonicity. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-6
+#| label: counterfactual-response-types-and-sufficient-causes-7
 #| echo: false
 learnr2::question(
-  "Test Tyler VanderWeele and James Robins's two empirical inequalities for sufficient-cause synergism (U_5 = 1) — the monotonic superadditivity contrast p_{11} - p_{10} - p_{01} + p_{00} > 0 and the assumption-free general contrast p_{11} - p_{10} - p_{01} > 0 — across three 10,000-person cohorts (set.seed(1)) holding Pr[U_0 = 1] = 0.08, Pr[U_1 = 1] = 0.15, and Pr[U_3 = 1] = 0.12 while setting Pr[U_5 = 1] to 0.01, 0.12, and 0.30. Replace the code in the chunk to report regime, type8_share, mono_bound, and gen_bound rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to simulate three populations of 10,000 with pies u0, u1, and u3 at 0.08, 0.15, and 0.12, and the synergy pie u5 at 0.01, 0.12, or 0.30. For each, show the share of type 8 and the two contrasts that test for synergism, with and without assuming monotonicity. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1191,7 +1241,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-6-answer
+#| label: counterfactual-response-types-and-sufficient-causes-7-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -1224,19 +1274,19 @@ tibble(
 
 ###
 
-Both inequalities are sufficient rather than necessary conditions for mechanistic synergism: weak `1%` synergism (`type8_share = 0.008`) stays negative on both bounds (`-0.006` and `-0.090`) because competing `u1` and `u3` overlap masks it. Moderate `12%` synergism (`type8_share = 0.082`) triggers the monotonic test (`0.066 > 0`) while missing the conservative general bound (`-0.014`), whereas strong `30%` synergism (`0.206`) passes both empirical tests (`0.192` and `0.109`) with zero biological measurement of `U5`.
+These contrasts, from VanderWeele and Robins, can detect synergism but never rule it out. At 1% both miss it, at 12% only the monotonic test finds it, and at 30% both do.
 
-### Exercise 7
+### Exercise 8
 
-Show why single-exposure excess fractions can sum above `100%` when two exposures share a sufficient cause. Replace the code in the chunk to compute exact analytical excess fractions among jointly exposed individuals `(A = 1, E = 1)` for `"Mixed pies (U0=8%, U1=15%, U3=12%, U5=30%)"` and `"Pure PKU-like synergism (U0=U1=U3=0%, U5=30%)"`, reporting the excess fraction from withholding `A` (`ef_remove_a = (p11 - p01) / p11`), withholding `E` (`ef_remove_e = (p11 - p10) / p11`), their `naive_sum`, and the joint excess fraction from withholding both (`ef_joint = (p11 - p00) / p11`), rounded to three decimal places. Render.
+Change the code to compute, among people exposed to both treatments, the share of cases prevented by removing `a`, by removing `e`, and by removing both. Do it for the mixed pies from before with `u5` at 0.30, and for pure synergy, with only `u5` at 0.30. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-7
+#| label: counterfactual-response-types-and-sufficient-causes-8
 #| echo: false
 learnr2::question(
-  "Show why single-exposure excess fractions can sum above 100% when two exposures share a sufficient cause. Replace the code in the chunk to compute exact analytical excess fractions among jointly exposed individuals (A = 1, E = 1) for \"Mixed pies (U0=8%, U1=15%, U3=12%, U5=30%)\" and \"Pure PKU-like synergism (U0=U1=U3=0%, U5=30%)\", reporting the excess fraction from withholding A (ef_remove_a = (p11 - p01) / p11), withholding E (ef_remove_e = (p11 - p10) / p11), their naive_sum, and the joint excess fraction from withholding both (ef_joint = (p11 - p00) / p11), rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, among people exposed to both treatments, the share of cases prevented by removing a, by removing e, and by removing both. Do it for the mixed pies from before with u5 at 0.30, and for pure synergy, with only u5 at 0.30. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1245,7 +1295,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-7-answer
+#| label: counterfactual-response-types-and-sufficient-causes-8-answer
 #| echo: true
 tibble(
   scenario = c(
@@ -1273,19 +1323,19 @@ tibble(
 
 ###
 
-Withholding `A` prevents `63.3%` of cases and withholding `E` prevents `57.9%` in the mixed-pie cohort (`naive_sum = 1.212`, or `121.2%`), while pure phenylketonuria-style gene-diet synergism yields `100%` for each exposure separately (`naive_sum = 2.000`) because every synergistic type `8` case is prevented by removing either component. Partitioning disease into mutually exclusive genetic versus environmental percentages is therefore meaningless, whereas the true joint excess fraction (`0.846` and `1.000`) never exceeds `100%`.
+In the mixed setting, removing `a` prevents 63.3% of cases and removing `e` prevents 57.9%, which together exceed 100%. So asking what percent of a disease is due to genes and what percent to environment makes no sense.
 
-### Exercise 8
+### Exercise 9
 
-Apply both empirical synergism inequalities to `nhefs_complete` across binary `11`-year weight-gain cutoffs of `5+`, `8+`, `10+`, and `12+` kg using the stabilized four-level joint IP weights `sw` from Topic 1 and `200` nonparametric **boot** replications (`set.seed(1)`). Replace the code in the chunk to report `threshold`, `mono_est` ($p_{11} - p_{10} - p_{01} + p_{00}$), `95%` normal-approximation bounds `mono_low` and `mono_high`, `gen_est` ($p_{11} - p_{10} - p_{01}$), and `gen_se` rounded to three decimal places. Render.
+Change the code to apply both synergism tests to `nhefs_complete`, with outcomes of gaining at least 5, 8, 10, and 12 kg, using the joint weights from the first section. With `set.seed(1)`, get bootstrap standard errors from 200 replications. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-8
+#| label: counterfactual-response-types-and-sufficient-causes-9
 #| echo: false
 learnr2::question(
-  "Apply both empirical synergism inequalities to nhefs_complete across binary 11-year weight-gain cutoffs of 5+, 8+, 10+, and 12+ kg using the stabilized four-level joint IP weights sw from Topic 1 and 200 nonparametric boot replications (set.seed(1)). Replace the code in the chunk to report threshold, mono_est (p_{11} - p_{10} - p_{01} + p_{00}), 95% normal-approximation bounds mono_low and mono_high, gen_est (p_{11} - p_{10} - p_{01}), and gen_se rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to apply both synergism tests to nhefs_complete, with outcomes of gaining at least 5, 8, 10, and 12 kg, using the joint weights from the first section. With set.seed(1), get bootstrap standard errors from 200 replications. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1294,7 +1344,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-8-answer
+#| label: counterfactual-response-types-and-sufficient-causes-9-answer
 #| echo: true
 nhefs_jt <- nhefs_complete |>
   mutate(
@@ -1349,19 +1399,19 @@ tibble(
 
 ###
 
-Monotonic superadditive excess rises steadily across rarer weight-gain cutoffs from `0.035` at `5+` kg to `0.103` (`95%` CI `[0.001, 0.206]`) at `12+` kg, providing empirical evidence under monotonicity that some cohort members experience `12+` kg weight gain only when smoking cessation and physical inactivity occur together. Meanwhile, the assumption-free contrast `gen_est` stays deeply negative at common outcomes (`-0.263` at `5+` kg) and turns positive (`0.054`, `gen_se = 0.051`) only once baseline risk shrinks at `10+` and `12+` kg.
+Under monotonicity, the evidence for synergism grows with the cutoff, reaching 0.103 at 12 kg, with an interval from 0.001 to 0.206. That suggests some people gain 12 kg or more only when they both quit and are inactive.
 
-### Exercise 9
+### Exercise 10
 
-Map the exact analytical detection zones of both synergism bounds by sweeping `pu5` from `0.00` to `0.45` in steps of `0.05` while holding `pu0 = 0.08`, `pu1 = 0.15`, and `pu3 = 0.12` under independent monotonic pies. Replace the code in the chunk to print all `10` rows of `pu5`, `type8_share`, `mono_contrast`, and `gen_contrast` rounded to three decimal places. Render.
+Change the code to compute, without simulation, the type 8 share and both synergism contrasts as `pu5` goes from 0 to 0.45 in steps of 0.05, with the other pies at 0.08, 0.15, and 0.12. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-9
+#| label: counterfactual-response-types-and-sufficient-causes-10
 #| echo: false
 learnr2::question(
-  "Map the exact analytical detection zones of both synergism bounds by sweeping pu5 from 0.00 to 0.45 in steps of 0.05 while holding pu0 = 0.08, pu1 = 0.15, and pu3 = 0.12 under independent monotonic pies. Replace the code in the chunk to print all 10 rows of pu5, type8_share, mono_contrast, and gen_contrast rounded to three decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, without simulation, the type 8 share and both synergism contrasts as pu5 goes from 0 to 0.45 in steps of 0.05, with the other pies at 0.08, 0.15, and 0.12. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1370,7 +1420,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-9-answer
+#| label: counterfactual-response-types-and-sufficient-causes-10-answer
 #| echo: true
 tibble(pu5 = seq(0, 0.45, by = 0.05)) |>
   mutate(
@@ -1392,19 +1442,19 @@ tibble(pu5 = seq(0, 0.45, by = 0.05)) |>
 
 ###
 
-At `pu5 = 0`, independent single-exposure overlap pulls `mono_contrast` down to `-0.017` (`-(1 - 0.08) * 0.15 * 0.12`) and `gen_contrast` down to `-0.097` (`-0.017 - 0.080`). Consequently, `mono_contrast` crosses zero once `pu5` exceeds `2.4%` (`0.018` at `pu5 = 0.05`), whereas `gen_contrast` remains negative all the way until `pu5` exceeds `14.0%` (`0.007` at `pu5 = 0.15`).
+The monotonic contrast turns positive once `pu5` is above 2.4%, but the general contrast needs `pu5` above 14.0%. Giving up the monotonicity assumption makes synergism much harder to detect.
 
-### Exercise 10
+### Exercise 11
 
-Replace the code in the working chunk to plot those three analytical curves (`"True Type 8 Share"`, `"Monotonic Bound (p11 - p10 - p01 + p00)"`, and `"General Bound (p11 - p10 - p01)"`) across a finer grid of `pu5` from `0` to `0.45` by `0.025`, colored by quantity with points, lines, and a dashed horizontal threshold line at `0`. Render.
+Change the code to plot the type 8 share and the two contrasts against `pu5`, from 0 to 0.45 in steps of 0.025, with a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-10
+#| label: counterfactual-response-types-and-sufficient-causes-11
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to plot those three analytical curves (\"True Type 8 Share\", \"Monotonic Bound (p11 - p10 - p01 + p00)\", and \"General Bound (p11 - p10 - p01)\") across a finer grid of pu5 from 0 to 0.45 by 0.025, colored by quantity with points, lines, and a dashed horizontal threshold line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Change the code to plot the type 8 share and the two contrasts against pu5, from 0 to 0.45 in steps of 0.025, with a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1415,7 +1465,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-10-answer
+#| label: counterfactual-response-types-and-sufficient-causes-11-answer
 #| echo: true
 #| fig-alt: "Line-and-point chart plotting True Type 8 Share, Monotonic Bound (p11 - p10 - p01 + p00), and General Bound (p11 - p10 - p01) across synergistic susceptibility prevalence pu5 from 0 to 0.45, with a dashed horizontal line at zero. All three parallel lines rise linearly with pu5, with True Type 8 Share on top, Monotonic Bound crossing zero near 0.024, and General Bound crossing zero near 0.140."
 tibble(pu5 = seq(0, 0.45, by = 0.025)) |>
@@ -1446,19 +1496,19 @@ tibble(pu5 = seq(0, 0.45, by = 0.025)) |>
 
 ###
 
-All three curves share the exact slope `(1 - 0.08) * (1 - 0.15) * (1 - 0.12) = 0.688` in `pu5`, shifted vertically downward by `0.017` for competing single-pie overlap and by an additional `0.080` (`p00`) when monotonicity is dropped.
+The three lines are parallel, with slope 0.688. The monotonic contrast sits 0.017 below the true share, and the general contrast another 0.080 lower.
 
-### Exercise 11
+### Exercise 12
 
-Polish that sufficient-cause synergism detection graphic for publication. Map both color and line type to `quantity`, add a solid zero line and dotted vertical threshold lines at `0.0241` (`2.4%`) and `0.1403` (`14.0%`), format both axes as percentages via **scales**, apply a minimal theme with the legend on top and no legend title, and include a declarative title, a takeaway subtitle citing the `2.4%` monotonic and `14.0%` assumption-free `U5` detection thresholds, clear axis titles, and a source caption. Render.
+Improve the plot. Mark the two points where the contrasts cross zero, and show both axes as percentages. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-11
+#| label: counterfactual-response-types-and-sufficient-causes-12
 #| echo: false
 learnr2::question(
-  "Polish that sufficient-cause synergism detection graphic for publication. Map both color and line type to quantity, add a solid zero line and dotted vertical threshold lines at 0.0241 (2.4%) and 0.1403 (14.0%), format both axes as percentages via scales, apply a minimal theme with the legend on top and no legend title, and include a declarative title, a takeaway subtitle citing the 2.4% monotonic and 14.0% assumption-free U5 detection thresholds, clear axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Mark the two points where the contrasts cross zero, and show both axes as percentages. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1469,7 +1519,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: counterfactual-response-types-and-sufficient-causes-11-answer
+#| label: counterfactual-response-types-and-sufficient-causes-12-answer
 #| echo: true
 #| fig-alt: "Line chart comparing True Type 8 Share, Monotonic Bound (p11 - p10 - p01 + p00), and General Bound (p11 - p10 - p01) as percentages across synergistic factor U5 prevalence from 0% to 45%, with a solid horizontal zero line and dotted vertical thresholds at 2.4% and 14.0%. Monotonic superadditivity detects synergism whenever U5 exceeds 2.4%, whereas the assumption-free bound stays negative until U5 exceeds 14.0%."
 tibble(pu5 = seq(0, 0.45, by = 0.025)) |>
@@ -1513,13 +1563,38 @@ tibble(pu5 = seq(0, 0.45, by = 0.025)) |>
 
 ###
 
-Counterfactual models ask what happens when we intervene on exposures, while sufficient-component causes ask how background susceptibilities and exposures combine into mechanisms. Bridging the two reveals both the power and the limits of observational data: population risk contrasts can certify mechanistic synergism above `2.4%` (monotonic) or `14.0%` (general), yet cannot rule out weaker causal pies operating underneath.
+Population risks can prove that synergism exists, but never that it is absent. Weak synergism can always hide beneath a negative contrast.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: counterfactual-response-types-and-sufficient-causes-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the true share of synergistic type 8 people and the two contrasts that test for synergism, as the synergy factor U5 becomes more common. The monotonic contrast turns positive once U5 is above 2.4%, while the assumption-free contrast stays negative until U5 is above 14.0%.
+
+###
+
+Assuming monotonicity makes the test more sensitive. It is worth making only when it is believable that neither exposure ever prevents the outcome.
 
 ## Summary
 
-This tutorial covered Chapter 5: Interaction from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how joint interventions on two treatments separate causal interaction from single-treatment effect modification, how to estimate additive and multiplicative interaction contrasts via four-arm inverse probability weighting, and how deterministic counterfactual response types connect to sufficient-component cause synergism.
+This tutorial covered Chapter 5: Interaction from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how interaction differs from effect modification, estimated the interaction between quitting smoking and inactivity on two scales, and linked interaction to response types and sufficient-component causes.
 
-For foundational methodological work on distinguishing interaction from effect modification and testing sufficient-cause synergism, see Tyler J. VanderWeele's `2009` *Epidemiology* article [*On the Distinction Between Interaction and Effect Modification*](https://doi.org/10.1097/EDE.0b013e3181ba333c), Tyler J. VanderWeele and James M. Robins's `2007` *Epidemiology* paper [*The Identification of Synergism in the Sufficient-Component-Cause Framework*](https://doi.org/10.1097/01.ede.0000260218.66432.88), and the **WeightIt** vignette [*Estimating Effects*](https://ngreifer.github.io/WeightIt/articles/estimating-effects.html).
+For more, see Tyler J. VanderWeele's article [*On the Distinction Between Interaction and Effect Modification*](https://doi.org/10.1097/EDE.0b013e3181ba333c), Tyler J. VanderWeele and James M. Robins's paper [*The Identification of Synergism in the Sufficient-Component-Cause Framework*](https://doi.org/10.1097/01.ede.0000260218.66432.88), and the **WeightIt** vignette [*Estimating Effects*](https://ngreifer.github.io/WeightIt/articles/estimating-effects.html).
 
 ### Exercise 1
 
@@ -1543,7 +1618,7 @@ Your answer should look like `https://github.com/your-github-username/interactio
 
 ###
 
-Your completed Quarto report pairs four-arm stabilized inverse probability weighting on NHEFS smoking cessation and physical inactivity (`6.29` kg joint gain vs `4.62` kg additive benchmark, `+1.67` kg excess) with exact enumeration of the `16` counterfactual response types and empirical bounds for sufficient-cause synergism (`+0.103` monotonic excess on `12+` kg weight gain).
+Your report estimates that quitting while inactive adds 1.67 kg beyond what quitting and inactivity add separately. It also shows when data can reveal synergism and when they cannot.
 
 ### Exercise 2
 
@@ -1571,7 +1646,7 @@ Your answer should look like `https://your-github-username.github.io/interaction
 
 ###
 
-The next tutorial, "Graphical Representation of Causal Effects," introduces directed acyclic graphs to encode causal assumptions visually and translate exchangeability, confounding, and conditioning into graphical rules.
+Whether two treatments interact depends on the scale. Always say whether a reported interaction is additive or multiplicative.
 
 ## Your Answers
 

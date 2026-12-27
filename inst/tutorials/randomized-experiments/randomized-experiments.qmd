@@ -30,7 +30,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 2: Randomized Experiments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why marginal randomization makes treated and untreated groups exchangeable so association equals causation, and how standardization and inverse probability weighting recover population causal effects under conditional randomization.
+This tutorial covers Chapter 2: Randomized Experiments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn why randomization makes treated and untreated groups exchangeable, so that association equals causation, and how standardization and inverse probability weighting recover causal effects when randomization depends on a baseline variable. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -68,7 +68,7 @@ analysis_files
 
 ###
 
-Every causal study specifies an intervention, an outcome over a defined follow-up window, and a target population. Assigning that intervention with a coin flip rather than a deterministic rule prevents baseline behavioral or clinical differences from masquerading as treatment effects.
+Every causal question names an intervention, an outcome over a fixed follow-up period, and a target population. Assigning the intervention by a coin flip keeps baseline differences between people from masquerading as treatment effects.
 
 ### Exercise 2
 
@@ -97,11 +97,11 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for simulating repeated trials, computing weighted counterfactual tables, and plotting risk contrasts formatted with **scales**.
+The **tidyverse** handles the simulations, tables, and plots in this tutorial, and **scales** formats their axes as percentages.
 
 ### Exercise 3
 
-The **causaldata** package bundles both the 20-deity heart transplant table (`greek_data`) from Part I and the clinical follow-up cohort (`nhefs`) analyzed starting in Part II.
+The **causaldata** package holds `greek_data`, the 20-person heart-transplant table used in this tutorial, and `nhefs`, a real cohort used from Part II of the book on.
 
 In the R Terminal, run `?nhefs`. CP/CR.
 
@@ -109,7 +109,7 @@ In the R Terminal, run `?nhefs`. CP/CR.
 #| label: introduction-3
 #| echo: false
 learnr2::question(
-  "The causaldata package bundles both the 20-deity heart transplant table (greek_data) from Part I and the clinical follow-up cohort (nhefs) analyzed starting in Part II. In the R Terminal, run ?nhefs. CP/CR.",
+  "The causaldata package holds greek_data, the 20-person heart-transplant table used in this tutorial, and nhefs, a real cohort used from Part II of the book on. In the R Terminal, run ?nhefs. CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -138,15 +138,15 @@ Format:
 
 ###
 
-Whereas `greek_data` holds `20` stylized records representing `20` billion individuals so we can verify nonparametric formulas by hand, `nhefs` tracks `1,629` real U.S. adults across `67` baseline and longitudinal variables where random treatment assignment was impossible.
+`greek_data` is a made-up table of 20 people, small enough to check formulas by hand. `nhefs` holds 1,629 real U.S. adults and 67 variables, from a study in which nobody was randomized.
 
 ## Marginal randomization and exchangeability
 
-Even in an ideal randomized experiment with full adherence, zero loss to follow-up, and double-blind delivery, half of all individual potential outcomes remain missing. This section examines that missing-data structure on `greek_data`, simulates marginal randomization with known potential outcomes $(Y^{a=0}, Y^{a=1})$ to verify exchangeability ($Y^a \perp\!\!\perp A$), distinguishes counterfactual independence from observed outcome independence ($Y \perp\!\!\perp A$), and compares marginal randomization against deterministic and confounded assignment across sample sizes.
+Even an ideal randomized experiment observes only one of each person's two potential outcomes. This section shows that missing data in `greek_data`, then simulates randomized and non-randomized trials to see when the groups are exchangeable.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that selects `name`, treatment `a` (`1` = heart transplant, `0` = no transplant), and 5-day mortality `y` (`1` = died, `0` = survived) from `greek_data`, adds potential-outcome columns `y0` (observed `y` when `a == 0`, missing `NA` otherwise) and `y1` (observed `y` when `a == 1`, missing `NA` otherwise), and prints all `20` rows. Render.
+Start a new chunk in `analysis.qmd` that prints `name`, `a`, and `y` for all 20 rows of `greek_data`, plus two potential-outcome columns: `y0`, which shows `y` for the untreated and is missing otherwise, and `y1`, the same for the treated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -154,7 +154,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: marginal-randomization-and-exchangeability-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that selects name, treatment a (1 = heart transplant, 0 = no transplant), and 5-day mortality y (1 = died, 0 = survived) from greek_data, adds potential-outcome columns y0 (observed y when a == 0, missing NA otherwise) and y1 (observed y when a == 1, missing NA otherwise), and prints all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk in analysis.qmd that prints name, a, and y for all 20 rows of greek_data, plus two potential-outcome columns: y0, which shows y for the untreated and is missing otherwise, and y1, the same for the treated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -176,11 +176,11 @@ greek_data |>
 
 ###
 
-By consistency ($Y = Y^A$), Zeus (`a = 1`, `y = 1`) reveals `y1 = 1` while leaving `y0` missing (`NA`), whereas Rheia (`a = 0`, `y = 0`) reveals `y0 = 0` while leaving `y1` missing. Crossover trials try to observe both regimes sequentially on the same person, yet fail for irreversible treatments like organ transplants or outcomes like death and require strict no-carryover and time-invariance assumptions even for transient blood-pressure spikes.
+Each person shows only one potential outcome: Zeus was treated and died, so `y1` is 1 and `y0` is missing. Crossover trials try to observe both, but they fail for permanent treatments like a transplant and permanent outcomes like death.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize `greek_data` by treatment `a` (sorted `0`, then `1`), reporting group size `n`, `deaths`, mortality `risk`, and the associational risk difference (`assoc_rd`) and associational risk ratio (`assoc_rr`) relative to `a == 0`. Render.
+Replace the code in that chunk so that, for each value of `a`, it shows the number of people, the deaths, and the risk of death, with the risk difference and risk ratio compared with the untreated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -188,7 +188,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: marginal-randomization-and-exchangeability-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize greek_data by treatment a (sorted 0, then 1), reporting group size n, deaths, mortality risk, and the associational risk difference (assoc_rd) and associational risk ratio (assoc_rr) relative to a == 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each value of a, it shows the number of people, the deaths, and the risk of death, with the risk difference and risk ratio compared with the untreated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -215,11 +215,11 @@ greek_data |>
 
 ###
 
-Observed 5-day mortality is `0.538` (`7` of `13`) among transplanted deities versus `0.429` (`3` of `7`) among untreated deities, yielding an associational risk difference of `0.110` and an associational risk ratio of `1.26`. Those observed contrasts equal population causal effects only if the `13` treated and `7` untreated deities were exchangeable prior to treatment.
+The risk of death is 0.538 among the treated and 0.429 among the untreated, a risk ratio of 1.26. That association is a causal effect only if the two groups were exchangeable before treatment.
 
 ### Exercise 3
 
-Simulate an ideal marginally randomized experiment where both potential outcomes exist before a weighted coin (`65%` treatment probability) assigns `a`. Replace the code in that chunk to set `set.seed(1)` and generate `10,000` individuals with baseline severity `l` (`60%` probability of `1`), untreated death potential `y0` (`80%` risk when `l == 1`, `30%` when `l == 0`), treated death potential `y1` (`40%` risk when `l == 1`, `15%` when `l == 0`), marginal coin-flip treatment `a` (`65%` probability of `1`), and observed `y` (`y1` if `a == 1`, else `y0`), summarizing `n`, `prop_treated`, `risk_y0`, `risk_y1`, `causal_rd`, and `causal_rr`. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 10,000 people. Each is critical (`l`) with probability 0.60, and has a death risk without treatment (`y0`) of 0.80 if critical and 0.30 if not, and with treatment (`y1`) of 0.40 and 0.15. Treat each with probability 0.65. Show the true risks and the causal risk difference and ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -227,7 +227,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: marginal-randomization-and-exchangeability-3
 #| echo: false
 learnr2::question(
-  "Simulate an ideal marginally randomized experiment where both potential outcomes exist before a weighted coin (65% treatment probability) assigns a. Replace the code in that chunk to set set.seed(1) and generate 10,000 individuals with baseline severity l (60% probability of 1), untreated death potential y0 (80% risk when l == 1, 30% when l == 0), treated death potential y1 (40% risk when l == 1, 15% when l == 0), marginal coin-flip treatment a (65% probability of 1), and observed y (y1 if a == 1, else y0), summarizing n, prop_treated, risk_y0, risk_y1, causal_rd, and causal_rr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 10,000 people. Each is critical (l) with probability 0.60, and has a death risk without treatment (y0) of 0.80 if critical and 0.30 if not, and with treatment (y1) of 0.40 and 0.15. Treat each with probability 0.65. Show the true risks and the causal risk difference and ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -258,11 +258,11 @@ tibble(
 
 ###
 
-Across all `10,000` simulated people (`65%` assigned to active treatment), counterfactual mortality would be `0.602` if nobody received treatment (`risk_y0`) and `0.297` if everybody received treatment (`risk_y1`). The true population causal risk difference is `-0.306` and the causal risk ratio is `0.492`, matching the theoretical `-0.30` difference and `0.50` ratio from $0.60(0.40) + 0.40(0.15) = 0.30$ versus $0.60(0.80) + 0.40(0.30) = 0.60$.
+Because we simulated both potential outcomes, we know the truth: a risk of 0.602 if no one were treated and 0.297 if everyone were. The true causal risk difference is -0.306.
 
 ### Exercise 4
 
-Check whether marginal exchangeability ($Y^a \perp\!\!\perp A$) holds across the unequal `35%` untreated and `65%` treated arms in that `set.seed(1)` `10,000`-person study. Replace the code in that chunk to group the simulated cohort by `a` (sorted `0`, then `1`) and report `n`, `prop_crit` (proportion with `l == 1`), `risk_y0`, `risk_y1`, and `obs_risk` (mean of observed `y`). Render.
+Replace the code in that chunk so that it splits the same simulated people by `a` and shows, for each group, the share critical, the means of `y0` and `y1`, and the observed risk. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -270,7 +270,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: marginal-randomization-and-exchangeability-4
 #| echo: false
 learnr2::question(
-  "Check whether marginal exchangeability (Y^a independent of A) holds across the unequal 35% untreated and 65% treated arms in that set.seed(1) 10,000-person study. Replace the code in that chunk to group the simulated cohort by a (sorted 0, then 1) and report n, prop_crit (proportion with l == 1), risk_y0, risk_y1, and obs_risk (mean of observed y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it splits the same simulated people by a and shows, for each group, the share critical, the means of y0 and y1, and the observed risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -302,19 +302,44 @@ tibble(
 
 ###
 
-Both the `3,500` untreated subjects and the `6,500` treated subjects share nearly identical counterfactual mortality under no treatment (`0.608` vs `0.599`) and under treatment (`0.31` vs `0.289`), confirming mean exchangeability $E[Y^a \mid A = 1] = E[Y^a \mid A = 0]$. Combining consistency ($E[Y \mid A = a] = E[Y^a \mid A = a]$) with mean exchangeability ($E[Y^a \mid A = a] = E[Y^a]$) lets `obs_risk` (`0.608` and `0.289`) directly estimate the unobserved population counterfactual risks.
+The treated and untreated have nearly the same risk without treatment, 0.608 and 0.599, so the groups are exchangeable. That is why each group's observed risk estimates the risk the whole population would have under that treatment.
 
 ### Exercise 5
 
-Test what happens if research assistants accidentally swap the treatment labels and administer active therapy to the smaller `35%` group (`1 - a`) while giving placebo to the `65%` group. Replace the code in that chunk to set `set.seed(1)`, generate the same `10,000` individuals, reshape the original (`a_orig`) and swapped (`1 - a_orig`) assignments into `"Original (65% treated)"` and `"Swapped (35% treated)"` schemes, and summarize `risk_0`, `risk_1`, `assoc_rd`, and `assoc_rr` for each scheme. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does it mean for the treated and untreated groups to be exchangeable?
 
 ```{r}
 #| label: marginal-randomization-and-exchangeability-5
 #| echo: false
 learnr2::question(
-  "Test what happens if research assistants accidentally swap the treatment labels and administer active therapy to the smaller 35% group (1 - a) while giving placebo to the 65% group. Replace the code in that chunk to set set.seed(1), generate the same 10,000 individuals, reshape the original (a_orig) and swapped (1 - a_orig) assignments into \"Original (65% treated)\" and \"Swapped (35% treated)\" schemes, and summarize risk_0, risk_1, assoc_rd, and assoc_rr for each scheme. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does it mean for the treated and untreated groups to be exchangeable?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It means the two groups would have had the same risk under either treatment. Randomization makes the groups exchangeable, so the observed risk in each group estimates the risk everyone would have under that treatment.
+
+###
+
+Exchangeability is about potential outcomes, not observed outcomes. A treatment that works makes observed outcomes differ between the groups even when the groups are exchangeable.
+
+### Exercise 6
+
+Replace the code in that chunk so that it compares the original assignment with one in which the labels are swapped, so that 35% are treated. For each, show the risk in each group and the risk difference and ratio. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: marginal-randomization-and-exchangeability-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares the original assignment with one in which the labels are swapped, so that 35% are treated. For each, show the risk in each group and the risk difference and ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -323,7 +348,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-5-answer
+#| label: marginal-randomization-and-exchangeability-6-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -349,19 +374,19 @@ tibble(
 
 ###
 
-Reversing which group gets treated leaves the conclusions intact: `"Original (65% treated)"` estimates a risk difference of `-0.319` (`assoc_rr = 0.476`), and `"Swapped (35% treated)"` estimates `-0.289` (`assoc_rr = 0.517`), both straddling the true `-0.306` causal difference and `0.492` ratio. An unfair `65/35` coin still produces exogenous groups because every person faced the exact same `0.65` assignment probability regardless of baseline prognosis.
+Both assignments give risk differences near the true -0.306: -0.319 and -0.289. A coin need not be fair, as long as everyone faces the same probability of treatment regardless of prognosis.
 
-### Exercise 6
+### Exercise 7
 
-Verify directly that counterfactual independence ($Y^a \perp\!\!\perp A$) is fundamentally different from observed outcome independence ($Y \perp\!\!\perp A$). Replace the code in that chunk to set `set.seed(1)`, generate the same `10,000`-person marginally randomized trial, and report the correlations of `a` with `y0`, `y1`, and `y` (`cor_a_y0`, `cor_a_y1`, `cor_a_y`) alongside the between-arm mean differences (`gap_y0`, `gap_y1`, `gap_y`). Render.
+Replace the code in that chunk so that it shows how `a` relates to `y0`, `y1`, and `y`: the correlation of `a` with each, and the difference in each mean between treated and untreated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-6
+#| label: marginal-randomization-and-exchangeability-7
 #| echo: false
 learnr2::question(
-  "Verify directly that counterfactual independence (Y^a independent of A) is fundamentally different from observed outcome independence (Y independent of A). Replace the code in that chunk to set set.seed(1), generate the same 10,000-person marginally randomized trial, and report the correlations of a with y0, y1, and y (cor_a_y0, cor_a_y1, cor_a_y) alongside the between-arm mean differences (gap_y0, gap_y1, gap_y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows how a relates to y0, y1, and y: the correlation of a with each, and the difference in each mean between treated and untreated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -370,7 +395,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-6-answer
+#| label: marginal-randomization-and-exchangeability-7-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -392,19 +417,19 @@ tibble(
 
 ###
 
-Potential outcomes behave like fixed genetic traits existing before randomization, so `a` has near-zero correlation with `y0` (`-0.00897`, `gap_y0 = -0.00921`) and `y1` (`-0.0215`, `gap_y1 = -0.0206`). Observed `y = Y^A` switches between `y1` and `y0` according to `a`, producing a strong negative correlation `cor_a_y = -0.310` (`gap_y = -0.319`) precisely because treatment prevents deaths.
+Treatment is nearly uncorrelated with `y0` and `y1`, but its correlation with `y` is -0.310. Randomization makes treatment independent of the potential outcomes, and a treatment that works then makes it dependent on the observed outcome.
 
-### Exercise 7
+### Exercise 8
 
-Contrast random coin-flipping against a nonrandomized experiment that deterministically assigns active treatment only to critical patients (`a = l`) and leaves noncritical patients untreated. Replace the code in that chunk to set `set.seed(1)`, generate the same `10,000` individuals, compare `"Marginal coin flip"` (`65%` probability) against `"Deterministic (l = 1)"` (`a = l`), and report `risk_0`, `risk_1`, `assoc_rd`, `true_rd`, and `bias` (`assoc_rd - true_rd`) for each design. Render.
+Replace the code in that chunk so that it compares the coin flip with a design that treats exactly the critical patients. For each design, show the risk in each group, the observed and the true risk differences, and the bias. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-7
+#| label: marginal-randomization-and-exchangeability-8
 #| echo: false
 learnr2::question(
-  "Contrast random coin-flipping against a nonrandomized experiment that deterministically assigns active treatment only to critical patients (a = l) and leaves noncritical patients untreated. Replace the code in that chunk to set set.seed(1), generate the same 10,000 individuals, compare \"Marginal coin flip\" (65% probability) against \"Deterministic (l = 1)\" (a = l), and report risk_0, risk_1, assoc_rd, true_rd, and bias (assoc_rd - true_rd) for each design. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares the coin flip with a design that treats exactly the critical patients. For each design, show the risk in each group, the observed and the true risk differences, and the bias. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -413,7 +438,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-7-answer
+#| label: marginal-randomization-and-exchangeability-8-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -440,19 +465,19 @@ tibble(
 
 ###
 
-Deterministic assignment makes a lifesaving intervention appear lethal: treated critical patients die at `0.395` while untreated mild patients die at `0.298`, flipping the true `-0.306` risk reduction into a `+0.0966` excess mortality (`bias = 0.402`). Experimentation without randomization fails whenever the deterministic assignment rule tracks baseline prognosis.
+Treating only the critical patients makes a lifesaving treatment look harmful, with a risk difference of +0.0966 instead of -0.306. An experiment without randomization fails when its assignment rule tracks prognosis.
 
-### Exercise 8
+### Exercise 9
 
-Check why a single `20`-person trial cannot prove or disprove randomization from one realization alone. Replace the code in that chunk to set `set.seed(1)`, build a fixed `20`-person cohort with `y0` equal to `1` for the first `12` rows (`0` for the remaining `8`) and `y1` equal to `1` for the first `6` rows (`0` for the remaining `14`), run `250` independent marginal coin-flip assignments (`65%` treatment probability), and summarize `trials`, `true_rd`, `mean_rd`, `sd_rd`, `min_rd`, and `max_rd` across those `250` estimated risk differences. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it makes 20 people, with `y0` equal to 1 for the first 12 and `y1` equal to 1 for the first 6. Run 250 coin-flip trials with a 0.65 chance of treatment, and summarize the estimated risk differences. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-8
+#| label: marginal-randomization-and-exchangeability-9
 #| echo: false
 learnr2::question(
-  "Check why a single 20-person trial cannot prove or disprove randomization from one realization alone. Replace the code in that chunk to set set.seed(1), build a fixed 20-person cohort with y0 equal to 1 for the first 12 rows (0 for the remaining 8) and y1 equal to 1 for the first 6 rows (0 for the remaining 14), run 250 independent marginal coin-flip assignments (65% treatment probability), and summarize trials, true_rd, mean_rd, sd_rd, min_rd, and max_rd across those 250 estimated risk differences. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it makes 20 people, with y0 equal to 1 for the first 12 and y1 equal to 1 for the first 6. Run 250 coin-flip trials with a 0.65 chance of treatment, and summarize the estimated risk differences. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -461,7 +486,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-8-answer
+#| label: marginal-randomization-and-exchangeability-9-answer
 #| echo: true
 set.seed(1)
 cohort_20 <- tibble(
@@ -486,19 +511,19 @@ map(1:250, \(rep_id) {
 
 ###
 
-Across `250` genuine coin-flip trials of `20` people, individual estimates swing wildly from `min_rd = -0.867` to `max_rd = 0.333` (`sd_rd = 0.221`) due to random finite-sample luck, yet average `mean_rd = -0.318` right beside `true_rd = -0.3`. Randomization guarantees exchangeability *in expectation* across repeated assignments or in near-infinite populations rather than exact balance inside one tiny sample.
+The 250 estimates range from -0.867 to 0.333, yet they average -0.318, close to the true -0.3. Randomization makes groups exchangeable on average over many trials, not exactly balanced in any one small trial.
 
-### Exercise 9
+### Exercise 10
 
-Quantify how fast that random sampling variability shrinks as trial enrollment grows from `20` to `100` to `500`. Replace the code in that chunk to set `set.seed(1)`, simulate `250` marginally randomized trials (`65%` treatment probability) at each sample size `n_size` in `20`, `100`, and `500` using our prognostic data-generating process (`60%` critical `l == 1`, `y0` risks `0.80` and `0.30`, and `y1` risks `0.40` and `0.15`), and summarize `mean_rd`, `sd_rd`, and `within_05` (the proportion of estimates within `0.05` of `-0.30`) by `n_size`. Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 250 trials of the earlier design at each sample size of 20, 100, and 500. Show the mean and standard deviation of the estimates, and the share within 0.05 of -0.30. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-9
+#| label: marginal-randomization-and-exchangeability-10
 #| echo: false
 learnr2::question(
-  "Quantify how fast that random sampling variability shrinks as trial enrollment grows from 20 to 100 to 500. Replace the code in that chunk to set set.seed(1), simulate 250 marginally randomized trials (65% treatment probability) at each sample size n_size in 20, 100, and 500 using our prognostic data-generating process (60% critical l == 1, y0 risks 0.80 and 0.30, and y1 risks 0.40 and 0.15), and summarize mean_rd, sd_rd, and within_05 (the proportion of estimates within 0.05 of -0.30) by n_size. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 250 trials of the earlier design at each sample size of 20, 100, and 500. Show the mean and standard deviation of the estimates, and the share within 0.05 of -0.30. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -507,7 +532,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-9-answer
+#| label: marginal-randomization-and-exchangeability-10-answer
 #| echo: true
 set.seed(1)
 expand_grid(n_size = c(20, 100, 500), rep = 1:250) |>
@@ -531,19 +556,19 @@ expand_grid(n_size = c(20, 100, 500), rep = 1:250) |>
 
 ###
 
-Each fivefold jump in enrollment cuts `sd_rd` by $\sqrt{5} \approx 2.24$, from `0.222` at `n_size = 20` to `0.0999` at `100` and `0.0459` at `500`, lifting `within_05` from `0.228` to `0.732` while `mean_rd` stays anchored near `-0.30` (`-0.304`, `-0.297`, `-0.302`). Consistent estimation means finite-sample noise vanishes with larger $n$ once marginal randomization eliminates systematic bias.
+Each fivefold increase in sample size cuts the standard deviation by a factor of about 2.24, from 0.222 to 0.0999 to 0.0459. The mean stays near -0.30 throughout, because randomization removes systematic bias.
 
-### Exercise 10
+### Exercise 11
 
-Compare sample-size scaling under `"Marginal Randomization"` (`65%` treatment probability for everyone) against `"Confounded (Unadjusted)"` (`85%` treatment probability when `l == 1`, `20%` when `l == 0`, analyzed without adjustment) across `250` replications at `n_size` equal to `50`, `200`, and `800`. Replace the code in that chunk to set `set.seed(1)`, simulate both designs on the same `250` cohorts per `n_size`, and summarize `mean_rd`, `sd_rd`, and `bias` (`mean_rd - (-0.30)`) by `design` and `n_size`. Render.
+Replace the code in that chunk so that, with `set.seed(1)` and 250 trials at sample sizes of 50, 200, and 800, it compares the coin flip with a confounded design that treats critical patients with probability 0.85 and others with 0.20. Show each design's mean, standard deviation, and bias. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-10
+#| label: marginal-randomization-and-exchangeability-11
 #| echo: false
 learnr2::question(
-  "Compare sample-size scaling under \"Marginal Randomization\" (65% treatment probability for everyone) against \"Confounded (Unadjusted)\" (85% treatment probability when l == 1, 20% when l == 0, analyzed without adjustment) across 250 replications at n_size equal to 50, 200, and 800. Replace the code in that chunk to set set.seed(1), simulate both designs on the same 250 cohorts per n_size, and summarize mean_rd, sd_rd, and bias (mean_rd - (-0.30)) by design and n_size. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1) and 250 trials at sample sizes of 50, 200, and 800, it compares the coin flip with a confounded design that treats critical patients with probability 0.85 and others with 0.20. Show each design's mean, standard deviation, and bias. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -552,7 +577,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-10-answer
+#| label: marginal-randomization-and-exchangeability-11-answer
 #| echo: true
 set.seed(1)
 expand_grid(n_size = c(50, 200, 800), rep = 1:250) |>
@@ -585,19 +610,19 @@ expand_grid(n_size = c(50, 200, 800), rep = 1:250) |>
 
 ###
 
-Quadrupling `n_size` from `50` to `200` and again to `800` halves `sd_rd` (`0.141` to `0.0706` to `0.0366`) under both designs, yet `"Confounded (Unadjusted)"` stays stuck with a `0.255` upward bias (`mean_rd = -0.0447` at `n_size = 800`). More data shrinks random variability without ever curing non-exchangeability.
+Larger samples shrink the spread under both designs, from 0.141 to 0.0366. But the confounded design stays biased by 0.255, because more data never cure a lack of exchangeability.
 
-### Exercise 11
+### Exercise 12
 
-Replace that summary with a rough faceted histogram of the `250` estimated risk differences `rd_hat` across `n_size` (`50`, `200`, `800`), coloring overlapping `25`-bin histograms by `design` and adding a vertical dashed line at the true causal risk difference `-0.30`. Render.
+Replace the code in that chunk with histograms of the estimated risk differences, one panel per sample size and one color per design, with 25 bins and a dashed line at -0.30. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-11
+#| label: marginal-randomization-and-exchangeability-12
 #| echo: false
 learnr2::question(
-  "Replace that summary with a rough faceted histogram of the 250 estimated risk differences rd_hat across n_size (50, 200, 800), coloring overlapping 25-bin histograms by design and adding a vertical dashed line at the true causal risk difference -0.30. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with histograms of the estimated risk differences, one panel per sample size and one color per design, with 25 bins and a dashed line at -0.30. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -608,7 +633,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-11-answer
+#| label: marginal-randomization-and-exchangeability-12-answer
 #| echo: true
 #| fig-alt: "Three-panel overlapping histogram of 250 estimated mortality risk differences across sample sizes 50, 200, and 800 for Confounded (Unadjusted) and Marginal Randomization designs, with a dashed vertical line at -0.30. Marginal Randomization histograms stay centered on -0.30 and narrow sharply as sample size increases, whereas Confounded (Unadjusted) histograms narrow around -0.04 far to the right of the truth."
 set.seed(1)
@@ -640,19 +665,19 @@ expand_grid(n_size = c(50, 200, 800), rep = 1:250) |>
 
 ###
 
-At `n_size = 50`, the two sampling distributions still overlap slightly near `-0.15`, whereas by `n_size = 800` they split into two completely disjoint spikes: `"Marginal Randomization"` tightly bracketing `-0.30` and `"Confounded (Unadjusted)"` concentrating around `-0.045`.
+At 50 people the two distributions overlap. At 800 they are completely separate, one around -0.30 and the other around -0.045.
 
-### Exercise 12
+### Exercise 13
 
-Polish that three-panel sampling-distribution histogram for publication. Order facet labels as `"n = 50"`, `"n = 200"`, and `"n = 800"`, format the horizontal axis as percentages, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle contrasting convergence around the `-30%` causal effect against `-4%` unadjusted confounded convergence, clear axis labels, and a source caption. Render.
+Finish the plot. Label the panels by sample size, in order, and show the x-axis as percentages. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-12
+#| label: marginal-randomization-and-exchangeability-13
 #| echo: false
 learnr2::question(
-  "Polish that three-panel sampling-distribution histogram for publication. Order facet labels as \"n = 50\", \"n = 200\", and \"n = 800\", format the horizontal axis as percentages, apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle contrasting convergence around the -30% causal effect against -4% unadjusted confounded convergence, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Label the panels by sample size, in order, and show the x-axis as percentages. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -663,7 +688,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-12-answer
+#| label: marginal-randomization-and-exchangeability-13-answer
 #| echo: true
 #| fig-alt: "Three-panel histogram of simulated mortality risk differences across n = 50, n = 200, and n = 800 (250 trials per panel), comparing blue Marginal Randomization bars against red Confounded (Unadjusted) bars with a dashed vertical line at -30%. Marginal randomization centers on the -30% causal effect and tightens with sample size, whereas unadjusted confounded estimates tighten around -4%."
 set.seed(1)
@@ -718,9 +743,34 @@ expand_grid(n_size = c(50, 200, 800), rep = 1:250) |>
 
 ###
 
-Marginal randomization makes potential outcomes missing completely at random ($\Pr[A = 1 \mid Y^0, Y^1, L] = \Pr[A = 1]$), guaranteeing that simple group comparisons converge on `-30%`. Unadjusted `"Confounded (Unadjusted)"` estimates converge on `-4%` instead because critical patients received an `85%` treatment coin while mild patients received a `20%` coin.
+Under marginal randomization, who gets treated has nothing to do with the potential outcomes, so simple comparisons home in on -30%. The confounded design homes in on -4%, because critical patients were far more likely to be treated.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: marginal-randomization-and-exchangeability-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histograms show 250 estimated risk differences at each of three sample sizes, for a randomized and a confounded design. As the sample grows, both get narrower, but the randomized estimates center on -30% while the confounded ones center on about -4%.
+
+###
+
+The width of each histogram is random error, and its distance from the dashed line is bias. A bigger sample fixes the first but not the second.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -731,7 +781,7 @@ Simulate marginal randomization and verify exchangeability
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: marginal-randomization-and-exchangeability-13
+#| label: marginal-randomization-and-exchangeability-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Simulate marginal randomization and verify exchangeability In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -750,15 +800,15 @@ randomized-experiments $ git log --oneline -3
 
 ###
 
-Clinical trialists frequently allocate sicker candidates to experimental therapy with higher probability than healthier candidates while still randomizing within each prognostic tier, creating a *conditionally randomized experiment*.
+Trials often give sicker patients a higher chance of treatment while still randomizing within each level of severity. That design is a conditionally randomized experiment.
 
 ## Conditional randomization, standardization, and IP weighting
 
-When treatment probability depends on baseline severity $L$, treated and untreated groups are no longer marginally exchangeable ($Y^a \not\perp\!\!\perp A$), yet remain exchangeable within every level of $L$ ($Y^a \perp\!\!\perp A \mid L$). Using `greek_data` from **causaldata**, this section diagnoses conditional randomization, computes stratum-specific causal effects, implements **standardization** and **inverse probability (IP) weighting** ($W^A = 1 / f(A \mid L)$), checks their algebraic equivalence and positivity requirement, and maps how unadjusted bias shifts across allocation probabilities.
+When the chance of treatment depends on a baseline variable `l`, the groups are no longer exchangeable overall, but they are exchangeable within each level of `l`. This section uses `greek_data` to estimate causal effects with standardization and inverse probability weighting.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that prints all `20` rows of `greek_data` so you can inspect baseline critical condition `l` (`1` = critical, `0` = noncritical) alongside `name`, transplant `a`, and 5-day mortality `y`. Render.
+Start a new chunk that prints all 20 rows of `greek_data`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -766,7 +816,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that prints all 20 rows of greek_data so you can inspect baseline critical condition l (1 = critical, 0 = noncritical) alongside name, transplant a, and 5-day mortality y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that prints all 20 rows of greek_data. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -783,11 +833,11 @@ greek_data |>
 
 ###
 
-Rows `1` through `8` (`Rheia` to `Zeus`) entered the study in noncritical condition (`l = 0`), while rows `9` through `20` (`Artemis` to `Dionysus`, with row `16` stored as `"Cyclope"` in **causaldata**) entered in critical condition (`l = 1`) before transplant assignment `a` occurred.
+The first 8 people, Rheia to Zeus, were in noncritical condition (`l = 0`), and the other 12 were critical. Their condition was recorded before treatment was assigned.
 
 ### Exercise 2
 
-Inspect the conditional treatment probabilities and baseline prognosis across `l` in `greek_data`. Replace the code in that chunk to summarize `greek_data` by `l` (sorted `0`, then `1`), reporting `n`, population share `prop_pop` (`n / 20`), `treated` count, conditional treatment probability `prop_treated`, `deaths`, and overall mortality `risk`. Render.
+Replace the code in that chunk so that, for each value of `l`, it shows the number of people, their share of the 20, the number and share treated, the deaths, and the risk of death. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -795,7 +845,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-2
 #| echo: false
 learnr2::question(
-  "Inspect the conditional treatment probabilities and baseline prognosis across l in greek_data. Replace the code in that chunk to summarize greek_data by l (sorted 0, then 1), reporting n, population share prop_pop (n / 20), treated count, conditional treatment probability prop_treated, deaths, and overall mortality risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each value of l, it shows the number of people, their share of the 20, the number and share treated, the deaths, and the risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -821,11 +871,11 @@ greek_data |>
 
 ###
 
-Investigators flipped two distinct coins: `50%` (`4` of `8`) of noncritical deities (`prop_pop = 0.4`) received heart transplants versus `75%` (`9` of `12`) of critical deities (`prop_pop = 0.6`). Critical condition simultaneously raises overall 5-day mortality from `0.25` to `0.667`.
+The investigators used two coins: 50% of noncritical people got a transplant, against 75% of critical people. Critical condition also raises the risk of death from 0.25 to 0.667.
 
 ### Exercise 3
 
-Verify that this two-coin conditional design breaks marginal exchangeability across treatment arms `a`. Replace the code in that chunk to summarize `greek_data` by `a` (sorted `0`, then `1`), reporting `n`, `critical` count, `prop_crit` (proportion in critical condition), `deaths`, and `crude_risk`. Render.
+Replace the code in that chunk so that, for each value of `a`, it shows the number of people, the number and share critical, the deaths, and the risk of death. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -833,7 +883,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-3
 #| echo: false
 learnr2::question(
-  "Verify that this two-coin conditional design breaks marginal exchangeability across treatment arms a. Replace the code in that chunk to summarize greek_data by a (sorted 0, then 1), reporting n, critical count, prop_crit (proportion in critical condition), deaths, and crude_risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each value of a, it shows the number of people, the number and share critical, the deaths, and the risk of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -858,11 +908,11 @@ greek_data |>
 
 ###
 
-Critical patients make up `0.692` (`9` of `13`) of transplant recipients compared with only `0.429` (`3` of `7`) of untreated deities, explaining why `crude_risk` is higher in `a == 1` (`0.538` vs `0.429`). Rather than being missing completely at random, counterfactual outcomes under conditional randomization are *missing at random* (MAR) given `l`: $\Pr[A = 1 \mid Y^0, Y^1, L] = \Pr[A = 1 \mid L]$.
+Critical people are 0.692 of the treated but only 0.429 of the untreated, so the crude risk is higher among the treated. Under conditional randomization, treatment depends only on `l`, so the groups are exchangeable within each level of `l`.
 
 ### Exercise 4
 
-Exploit conditional exchangeability ($Y^a \perp\!\!\perp A \mid L$) by treating `greek_data` as two separate marginally randomized experiments inside `l == 0` and `l == 1`. Replace the code in that chunk to summarize `n`, `deaths`, and observed `risk` for all four `(l, a)` combinations (sorted by `l`, then `a`), computing within each stratum `l` the causal risk difference `stratum_rd` and causal risk ratio `stratum_rr` comparing `a == 1` to `a == 0`. Render.
+Replace the code in that chunk so that it shows the deaths and the risk for each combination of `l` and `a`, with the risk difference and risk ratio within each level of `l`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -870,7 +920,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-4
 #| echo: false
 learnr2::question(
-  "Exploit conditional exchangeability (Y^a independent of A given L) by treating greek_data as two separate marginally randomized experiments inside l == 0 and l == 1. Replace the code in that chunk to summarize n, deaths, and observed risk for all four (l, a) combinations (sorted by l, then a), computing within each stratum l the causal risk difference stratum_rd and causal risk ratio stratum_rr comparing a == 1 to a == 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the deaths and the risk for each combination of l and a, with the risk difference and risk ratio within each level of l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -898,11 +948,11 @@ greek_data |>
 
 ###
 
-Within noncritical deities (`l = 0`), 5-day mortality is `0.25` (`1/4`) under both `a = 0` and `a = 1`, and within critical deities (`l = 1`), 5-day mortality is `0.667` (`2/3` and `6/9`) under both `a = 0` and `a = 1`, giving `stratum_rd = 0` and `stratum_rr = 1` in every stratum. Defining the 5-day risk window matters too: over a long enough horizon among mortals, cumulative mortality reaches `1.00` in every arm, because effective therapies delay death rather than prevent it forever.
+Within each level of `l`, the risk is the same with or without a transplant: 0.25 and 0.667. The risk difference is 0 and the risk ratio is 1 in both strata.
 
 ### Exercise 5
 
-Compute the marginal counterfactual mortality risk $\Pr[Y^a = 1] = \sum_l \Pr[Y = 1 \mid L = l, A = a] \Pr[L = l]$ in the whole population via **standardization**. Replace the code in that chunk to weight each `(l, a)` stratum mortality risk by `greek_data`'s marginal stratum share $\Pr[L = l]$ (`0.4` for `l == 0`, `0.6` for `l == 1`), printing `a`, `std_risk`, `causal_rd`, and `causal_rr`. Render.
+Replace the code in that chunk so that it standardizes: for each value of `a`, average the stratum risks, weighting each level of `l` by its share of the 20 people. Show the standardized risks, their difference, and their ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -910,7 +960,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-5
 #| echo: false
 learnr2::question(
-  "Compute the marginal counterfactual mortality risk Pr[Y^a = 1] = sum_l Pr[Y = 1 | L = l, A = a] Pr[L = l] in the whole population via standardization. Replace the code in that chunk to weight each (l, a) stratum mortality risk by greek_data's marginal stratum share Pr[L = l] (0.4 for l == 0, 0.6 for l == 1), printing a, std_risk, causal_rd, and causal_rr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it standardizes: for each value of a, average the stratum risks, weighting each level of l by its share of the 20 people. Show the standardized risks, their difference, and their ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -938,11 +988,11 @@ greek_data |>
 
 ###
 
-Standardizing both arms to the whole population's `40/60` prognostic mix yields `std_risk = 0.25 * 0.4 + 0.667 * 0.6 = 0.5` under `a = 0` and `std_risk = 0.5` under `a = 1`, identifying the exact population `causal_rd = 0` and `causal_rr = 1`. Expressing an unobserved counterfactual risk purely in terms of observed probabilities $\Pr[Y = 1 \mid L = l, A = a]$ and $\Pr[L = l]$ means the causal effect is *identified*.
+Both standardized risks are 0.5, so the causal risk difference is 0. Writing a counterfactual risk in terms of observed risks and stratum shares, as here, means the causal effect is identified.
 
 ### Exercise 6
 
-Reconstruct the **inverse probability (IP) weighted** pseudo-population tree on `greek_data` using weights $W^A = 1 / f(A \mid L)$, where $f(A \mid L)$ is each deity's conditional probability of receiving their actual treatment `a` given `l`. Replace the code in that chunk to compute `f_a_l` and `ip_wt = 1 / f_a_l` within each `l`, then summarize each `(l, a)` branch (sorted by `l`, then `a`) with `f_a_l`, `ip_wt`, observed `n`, observed `deaths`, `pseudo_n` (sum of `ip_wt`), and `pseudo_deaths` (sum of `ip_wt * y`). Render.
+Replace the code in that chunk so that each person gets an inverse probability weight: one over the probability of the treatment they received, given `l`. For each combination of `l` and `a`, show the weight and the observed and weighted counts of people and deaths. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -950,7 +1000,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-6
 #| echo: false
 learnr2::question(
-  "Reconstruct the inverse probability (IP) weighted pseudo-population tree on greek_data using weights W^A = 1 / f(A | L), where f(A | L) is each deity's conditional probability of receiving their actual treatment a given l. Replace the code in that chunk to compute f_a_l and ip_wt = 1 / f_a_l within each l, then summarize each (l, a) branch (sorted by l, then a) with f_a_l, ip_wt, observed n, observed deaths, pseudo_n (sum of ip_wt), and pseudo_deaths (sum of ip_wt * y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that each person gets an inverse probability weight: one over the probability of the treatment they received, given l. For each combination of l and a, show the weight and the observed and weighted counts of people and deaths. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -979,11 +1029,11 @@ greek_data |>
 
 ###
 
-Each of the `3` untreated critical deities (`f_a_l = 0.25`) receives weight `ip_wt = 4` to stand in for all `12` critical deities (`pseudo_deaths = 8`), while each of the `9` treated critical deities (`f_a_l = 0.75`) receives weight `ip_wt = 1.33` (`4/3`) to likewise represent `12` critical deities (`pseudo_deaths = 8`). Both noncritical branches (`f_a_l = 0.5`) receive `ip_wt = 2`, scaling `4` deities with `1` death into `pseudo_n = 8` with `pseudo_deaths = 2`.
+Each of the 3 untreated critical people gets a weight of 4, so together they stand for all 12 critical people. The 9 treated critical people get weights of 1.33 and also stand for 12.
 
 ### Exercise 7
 
-Verify that `l` is now independent of `a` inside that `40`-member pseudo-population and compute the IP-weighted causal contrasts. Replace the code in that chunk to compute `ip_wt = 1 / f_a_l` on `greek_data` and summarize by `a` (sorted `0`, then `1`) the weighted size `pseudo_n`, weighted critical share `prop_crit`, `pseudo_deaths`, `ipw_risk`, `causal_rd`, and `causal_rr`. Render.
+Replace the code in that chunk so that, for each value of `a`, it shows the weighted number of people, the weighted share critical, the weighted deaths and risk, and the causal risk difference and ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -991,7 +1041,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-7
 #| echo: false
 learnr2::question(
-  "Verify that l is now independent of a inside that 40-member pseudo-population and compute the IP-weighted causal contrasts. Replace the code in that chunk to compute ip_wt = 1 / f_a_l on greek_data and summarize by a (sorted 0, then 1) the weighted size pseudo_n, weighted critical share prop_crit, pseudo_deaths, ipw_risk, causal_rd, and causal_rr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for each value of a, it shows the weighted number of people, the weighted share critical, the weighted deaths and risk, and the causal risk difference and ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1024,11 +1074,11 @@ greek_data |>
 
 ###
 
-Inside the `40`-member pseudo-population (`pseudo_n = 20` untreated and `20` treated), `prop_crit` is identically `0.6` in both arms, restoring unconditional exchangeability ($L \perp\!\!\perp A$). Ten of `20` pseudo-individuals die under each regime (`ipw_risk = 0.5`, `causal_rd = 0`, `causal_rr = 1`), and packages such as **[WeightIt](https://ngreifer.github.io/WeightIt/)** and **[marginaleffects](https://marginaleffects.com/)** extend these exact two estimators to high-dimensional observational data.
+In the weighted pseudo-population of 40, the share critical is 0.6 in both groups, so `l` no longer predicts treatment. Each group's weighted risk is 0.5, the same answer standardization gave.
 
 ### Exercise 8
 
-Test the algebraic equivalence of standardization and empirical IP weighting in a `1,000`-patient conditionally randomized trial where treatment genuinely saves lives and varies by severity. Replace the code in that chunk to set `set.seed(1)`, simulate `1,000` patients (`60%` critical `l == 1`, treatment probability `0.75` if `l == 1` and `0.25` if `l == 0`, untreated death risk `0.70` if `l == 1` and `0.30` if `l == 0`, and treated death risk `0.45` if `l == 1` and `0.20` if `l == 0`), and compare `risk_0`, `risk_1`, `rd`, and `rr` across `"True Counterfactual"`, `"Crude Associational"`, `"Standardized"`, `"IPW (Empirical)"` (using observed treatment proportions within `l`), and `"IPW (Design)"` (using known `0.75` and `0.25` design probabilities). Render.
+Replace the code in that chunk so that, with `set.seed(1)`, it simulates 1,000 patients: 60% critical, treated with probability 0.75 if critical and 0.25 if not, with death risks of 0.70 and 0.30 untreated and 0.45 and 0.20 treated. Compare the true, crude, and standardized estimates with IP weighting using the observed and the design probabilities. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1036,7 +1086,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-8
 #| echo: false
 learnr2::question(
-  "Test the algebraic equivalence of standardization and empirical IP weighting in a 1,000-patient conditionally randomized trial where treatment genuinely saves lives and varies by severity. Replace the code in that chunk to set set.seed(1), simulate 1,000 patients (60% critical l == 1, treatment probability 0.75 if l == 1 and 0.25 if l == 0, untreated death risk 0.70 if l == 1 and 0.30 if l == 0, and treated death risk 0.45 if l == 1 and 0.20 if l == 0), and compare risk_0, risk_1, rd, and rr across \"True Counterfactual\", \"Crude Associational\", \"Standardized\", \"IPW (Empirical)\" (using observed treatment proportions within l), and \"IPW (Design)\" (using known 0.75 and 0.25 design probabilities). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, with set.seed(1), it simulates 1,000 patients: 60% critical, treated with probability 0.75 if critical and 0.25 if not, with death risks of 0.70 and 0.30 untreated and 0.45 and 0.20 treated. Compare the true, crude, and standardized estimates with IP weighting using the observed and the design probabilities. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1089,11 +1139,11 @@ tibble(
 
 ###
 
-While `"Crude Associational"` nearly erases a `-0.174` lifesaving benefit (`rd = -0.0373`, `rr = 0.917`), `"Standardized"` and `"IPW (Empirical)"` agree to every decimal place (`risk_0 = 0.567`, `risk_1 = 0.381`, `rd = -0.185`, `rr = 0.673`) because $\hat{f}(a \mid l)$ cancels algebraically in $\sum_l \hat{E}[Y \mid A = a, L = l] \hat{f}(a \mid l) \hat{\Pr}[L = l] / \hat{f}(a \mid l)$. `"IPW (Design)"` (`rd = -0.195`) uses the exact coin probabilities `0.75` and `0.25`, differing slightly in finite samples whenever realized arm counts deviate from `75%` and `25%`.
+The crude estimate nearly erases the benefit, -0.0373 against a true -0.174. Standardization and IP weighting with the observed probabilities agree exactly, at -0.185, because the two methods are algebraically the same.
 
 ### Exercise 9
 
-See why both standardization and IP weighting require **positivity** ($f(a \mid l) > 0$ for every stratum with $\Pr[L = l] > 0$). Replace the code in that chunk to modify `greek_data` so every critical deity (`l == 1`) automatically receives a transplant (`a_det = 1`) while noncritical deities (`l == 0`) keep their `50/50` assignment, summarizing `n_0`, `n_1`, `f_0`, `f_1`, `risk_0`, and `risk_1` by `l`. Render.
+Replace the code in that chunk so that every critical person gets a transplant, while noncritical people keep their assignment. For each value of `l`, show the number and share in each group and the risk in each group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1101,7 +1151,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-9
 #| echo: false
 learnr2::question(
-  "See why both standardization and IP weighting require positivity (f(a | l) > 0 for every stratum with Pr[L = l] > 0). Replace the code in that chunk to modify greek_data so every critical deity (l == 1) automatically receives a transplant (a_det = 1) while noncritical deities (l == 0) keep their 50/50 assignment, summarizing n_0, n_1, f_0, f_1, risk_0, and risk_1 by l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that every critical person gets a transplant, while noncritical people keep their assignment. For each value of l, show the number and share in each group and the risk in each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1128,11 +1178,11 @@ greek_data |>
 
 ###
 
-Assigning `100%` of critical patients to transplant leaves `n_0 = 0` and `f_0 = 0` in `l = 1`, making `risk_0` undefined (`NaN`) for standardization and dividing IP weights $1 / f(0 \mid 1)$ by zero. Conditional randomization guarantees positivity by design whenever every coin assigns strictly positive probability ($0 < f(1 \mid l) < 1$) to both treatment and control.
+With every critical person treated, nobody in `l = 1` is untreated, so their risk is `NaN` and their IP weight would divide by zero. This is a failure of positivity, which both methods need.
 
 ### Exercise 10
 
-Evaluate how the crude, standardized, and IP-weighted risk differences behave across `greek_data`'s population (`40%` noncritical with `0.25` mortality and fixed `0.50` transplant probability, plus `60%` critical with `2/3` mortality under both regimes) as the critical-stratum transplant probability `p_crit` varies from `0.10` to `0.90` in steps of `0.05`. Replace the code in that chunk to compute `crude_1`, `crude_0`, `crude_rd`, `std_rd`, and `ipw_rd` across that grid and print the rows for `p_crit` in `0.10`, `0.25`, `0.50`, `0.75`, and `0.90`. Render.
+Replace the code in that chunk so that, using the risks and shares of `greek_data`, it computes the crude, standardized, and IP-weighted risk differences as the chance of treatment for critical people runs from 0.10 to 0.90, holding it at 0.50 for noncritical people. Show the rows for 0.10, 0.25, 0.50, 0.75, and 0.90. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1140,7 +1190,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-randomization-standardization-and-ip-weighting-10
 #| echo: false
 learnr2::question(
-  "Evaluate how the crude, standardized, and IP-weighted risk differences behave across greek_data's population (40% noncritical with 0.25 mortality and fixed 0.50 transplant probability, plus 60% critical with 2/3 mortality under both regimes) as the critical-stratum transplant probability p_crit varies from 0.10 to 0.90 in steps of 0.05. Replace the code in that chunk to compute crude_1, crude_0, crude_rd, std_rd, and ipw_rd across that grid and print the rows for p_crit in 0.10, 0.25, 0.50, 0.75, and 0.90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, using the risks and shares of greek_data, it computes the crude, standardized, and IP-weighted risk differences as the chance of treatment for critical people runs from 0.10 to 0.90, holding it at 0.50 for noncritical people. Show the rows for 0.10, 0.25, 0.50, 0.75, and 0.90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1168,11 +1218,11 @@ tibble(p_crit = seq(0.10, 0.90, by = 0.05)) |>
 
 ###
 
-When critical deities rarely receive transplants (`p_crit = 0.1`), `crude_rd` fabricates a `-0.208` protective effect, whereas at `p_crit = 0.5` (marginal randomization) `crude_rd` crosses `0`. At `p_crit = 0.75`, `crude_rd` reproduces `greek_data`'s `+0.110` (`0.538 - 0.429`) while `std_rd` and `ipw_rd` remain `0` across the entire grid.
+The crude difference runs from -0.208 at 0.10 to +0.110 at 0.75, the value in `greek_data`, and it crosses 0 at 0.50. The standardized and IP-weighted differences stay at 0 across the grid.
 
 ### Exercise 11
 
-Replace that table filter with a rough line plot of the three risk-difference curves (`Crude Associational`, `Standardized`, and `IP-Weighted`) across `p_crit` from `0.10` to `0.90`, mapping color and linetype to estimator and marking `greek_data`'s crude point at `(0.75, 7/13 - 3/7)`. Render.
+Replace the code in that chunk with a line plot of the three risk differences across the chance of treatment for critical people, from 0.10 to 0.90. Mark `greek_data`'s crude difference at 0.75. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1180,7 +1230,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: conditional-randomization-standardization-and-ip-weighting-11
 #| echo: false
 learnr2::question(
-  "Replace that table filter with a rough line plot of the three risk-difference curves (Crude Associational, Standardized, and IP-Weighted) across p_crit from 0.10 to 0.90, mapping color and linetype to estimator and marking greek_data's crude point at (0.75, 7/13 - 3/7). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a line plot of the three risk differences across the chance of treatment for critical people, from 0.10 to 0.90. Mark greek_data's crude difference at 0.75. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1211,11 +1261,11 @@ tibble(p_crit = seq(0.10, 0.90, by = 0.05)) |>
 
 ###
 
-Every point on the rising `"Crude Associational"` curve comes from a genuinely randomized trial, demonstrating visually why randomization conditional on `L` requires analytic adjustment unless `p_crit` equals the `0.50` noncritical allocation probability.
+Every point on the crude curve comes from a properly randomized trial. When randomization depends on `l`, the analysis must adjust for `l`, unless both strata get the same chance of treatment.
 
 ### Exercise 12
 
-Polish that conditional-randomization figure for publication. Format both axes as percentages, distinguish `"Crude Associational"`, `"Standardized"`, and `"IP-Weighted"` by color and linetype, highlight `greek_data` at `75%` (`+11%` crude vs `0%` adjusted) and the marginal-randomization crossing at `50%`, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the `-21%` to `+21%` crude swing (`+11%` at `75%`) versus `0%` adjusted causal effect, clear axis labels, and a source caption. Render.
+Finish the plot. Show both axes as percentages, give the three lines clear colors and line types, and mark `greek_data` at 75% and the crossing at 50%. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1223,7 +1273,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: conditional-randomization-standardization-and-ip-weighting-12
 #| echo: false
 learnr2::question(
-  "Polish that conditional-randomization figure for publication. Format both axes as percentages, distinguish \"Crude Associational\", \"Standardized\", and \"IP-Weighted\" by color and linetype, highlight greek_data at 75% (+11% crude vs 0% adjusted) and the marginal-randomization crossing at 50%, apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the -21% to +21% crude swing (+11% at 75%) versus 0% adjusted causal effect, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Show both axes as percentages, give the three lines clear colors and line types, and mark greek_data at 75% and the crossing at 50%. Add a title, a subtitle with the takeaway, and a caption with the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1283,13 +1333,38 @@ tibble(p_crit = seq(0.10, 0.90, by = 0.05)) |>
 
 ###
 
-Whenever randomized experiments are unethical, infeasible, or years too slow—as with scarce donor hearts—investigators turn to observational studies by viewing them as conditionally randomized experiments whose unknown treatment probabilities $f(A \mid L)$ must be estimated from data.
+When a randomized trial is unethical or too slow, as with scarce donor hearts, investigators analyze observational data as if it came from a conditionally randomized experiment. The difference is that the probabilities of treatment must then be estimated from the data.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: conditional-randomization-standardization-and-ip-weighting-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows three estimates of the risk difference as the chance of a transplant for critical people changes. The crude estimate swings from -21% to +21%, and is +11% in `greek_data` at 75%. Standardization and IP weighting stay at 0%, the true effect, everywhere.
+
+###
+
+The crude estimate is right only at 50%, where both strata get the same chance of treatment. That is marginal randomization, the design of the first section.
 
 ## Summary
 
-This tutorial covered Chapter 2: Randomized Experiments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned why marginal randomization makes treated and untreated groups exchangeable so association equals causation, and how standardization and inverse probability weighting recover population causal effects under conditional randomization.
+This tutorial covered Chapter 2: Randomized Experiments from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned why randomization makes treated and untreated groups exchangeable, so that association equals causation, and how standardization and inverse probability weighting recover causal effects when randomization depends on a baseline variable.
 
-For foundational papers behind the counterfactual experiment framework and inverse probability weighting introduced here, see Jerzy Splawa-Neyman's `1923` thesis (translated in *Statistical Science* in `1990`), [*On the Application of Probability Theory to Agricultural Experiments. Essay on Principles. Section 9*](https://doi.org/10.1214/ss/1177012031), and Daniel G. Horvitz and Donovan J. Thompson's `1952` *Journal of the American Statistical Association* article [*A Generalization of Sampling Without Replacement from a Finite Universe*](https://doi.org/10.1080/01621459.1952.10483446).
+For more, see Splawa-Neyman's 1923 thesis, translated in 1990 as [*On the Application of Probability Theory to Agricultural Experiments. Essay on Principles. Section 9*](https://doi.org/10.1214/ss/1177012031), and Horvitz and Thompson's 1952 article [*A Generalization of Sampling Without Replacement from a Finite Universe*](https://doi.org/10.1080/01621459.1952.10483446).
 
 ### Exercise 1
 
@@ -1313,7 +1388,7 @@ Your answer should look like `https://github.com/your-github-username/randomized
 
 ###
 
-Your finished report pairs `250`-trial sampling distributions under marginal randomization (`-30%` true causal risk difference vs `-4%` unadjusted confounded estimates) with exact standardization and inverse probability weighting (`0.5` risk in both arms, causal risk ratio `1.00`) on `greek_data`.
+Marginal randomization makes simple comparisons causal, and conditional randomization makes them causal within strata. Standardization and IP weighting turn those stratum comparisons back into an effect for the whole population.
 
 ### Exercise 2
 
@@ -1341,7 +1416,7 @@ Your answer should look like `https://your-github-username.github.io/randomized-
 
 ###
 
-The next tutorial, "Observational Studies," asks under what explicit conditions—conditional exchangeability, positivity, and well-defined interventions for consistency—standardization and inverse probability weighting identify causal effects when nature and doctors rather than coins assign treatment.
+Randomization guarantees exchangeability and positivity by design. An observational study can only assume them, so its conclusions are only as strong as those assumptions.
 
 ## Your Answers
 

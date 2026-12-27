@@ -31,7 +31,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 14: G-Estimation of Structural Nested Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how structural nested mean models parameterize conditional treatment effects without modeling baseline outcomes, how grid-search g-estimation inverts conditional exchangeability tests across candidate counterfactuals, and how closed-form linear g-estimation incorporates censoring weights and effect modification.
+This tutorial covers "Chapter 14: G-Estimation of Structural Nested Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how a structural nested mean model describes the effect of treatment without modeling the outcome itself, how g-estimation finds that effect by testing candidate values, and how to add censoring weights and effect modification. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -69,7 +69,7 @@ analysis_files
 
 ###
 
-Inverse probability weighting, standardization, and g-estimation form the family of g-methods designed for generalized treatment contrasts across time. Unlike inverse probability weighting of marginal models or standardization of full outcome regressions, g-estimation always pairs a treatment assignment model with an explicit structural nested model for conditional causal contrasts.
+IP weighting, standardization, and g-estimation make up the *g-methods*. G-estimation differs from the other two because it pairs a model for treatment with a structural model for the effect of treatment within levels of the confounders.
 
 ### Exercise 2
 
@@ -99,15 +99,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for iterating across parameter grids, tidying fitted coefficients, and formatting plot axes. From **causaldata**, `nhefs_complete` supplies `1,566` adult smokers with measured `1971` and `1982` body weights, while `nhefs` retains all `1,629` baseline smokers including the `63` lost to follow-up.
+`nhefs_complete` holds the 1,566 smokers whose weight was measured at follow-up, while `nhefs` keeps all 1,629, including those lost to follow-up.
 
 ## Structural nested mean models, rank preservation, and grid-search g-estimation
 
-Suppose we want to estimate the causal effect of quitting smoking ($A = 1$ versus $A = 0$) on `1971–1982` weight change ($Y$, in kg) within strata of nine baseline confounders $L$: sex, race, age, education, daily cigarettes, smoking duration, recreational exercise, daily physical activity, and baseline weight. Rather than modeling baseline weight change $E[Y^0 \mid L]$ across every covariate combination, a structural nested mean model specifies only the conditional causal shift $E[Y^a - Y^0 \mid A = a, L] = \psi a$, which we estimate on `nhefs_complete` by searching over candidate counterfactuals $H(\psi) = Y - \psi A$.
+We want the effect of quitting smoking, `qsmk`, on weight change, `wt82_71`, within levels of nine baseline confounders. A *structural nested mean model* describes only that effect, $\psi$, and g-estimation finds it by testing candidate values.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` using `nhefs_complete` to summarize by `qsmk` (`0` vs. `1`) the participant count `n`, mean weight change `mean_wt` (`wt82_71`, in kg), standard deviation `sd_wt`, mean baseline `age`, mean daily `smokeintensity` (`mean_cigs`), the count of distinct `9`-confounder combinations within that treatment arm (`group_strata` across `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71`), and the overall count of distinct `9`-confounder combinations across the entire dataset (`all_strata`), rounding decimal columns to `2` places and sorting by `qsmk`. Render.
+Start a new chunk that summarizes `nhefs_complete` by `qsmk`: the number of people, the mean and standard deviation of `wt82_71`, mean `age` and `smokeintensity`, and the number of distinct combinations of the nine confounders (`sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71`), within each group and overall. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -115,7 +115,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd using nhefs_complete to summarize by qsmk (0 vs. 1) the participant count n, mean weight change mean_wt (wt82_71, in kg), standard deviation sd_wt, mean baseline age, mean daily smokeintensity (mean_cigs), the count of distinct 9-confounder combinations within that treatment arm (group_strata across sex, race, age, education, smokeintensity, smokeyrs, exercise, active, and wt71), and the overall count of distinct 9-confounder combinations across the entire dataset (all_strata), rounding decimal columns to 2 places and sorting by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that summarizes nhefs_complete by qsmk: the number of people, the mean and standard deviation of wt82_71, mean age and smokeintensity, and the number of distinct combinations of the nine confounders (sex, race, age, education, smokeintensity, smokeyrs, exercise, active, and wt71), within each group and overall. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -149,11 +149,11 @@ nhefs_complete |>
 
 ###
 
-Quitters gained `4.53` kg on average compared with `1.98` kg among continuing smokers (`2.55` kg unadjusted difference), yet quitters were also older (`46.17` vs. `42.79` years) and smoked fewer cigarettes at baseline (`18.60` vs. `21.19` per day). Every single participant in `nhefs_complete` occupies a unique `9`-covariate profile (`all_strata = 1,566` across `1,566` rows), ruling out nonparametric stratum-by-stratum differences and requiring a structural model for $E[Y^a - Y^0 \mid A = a, L]$.
+Quitters gained 4.53 kg on average, against 1.98 kg for continuing smokers, but they were also older. Every person has a unique combination of the nine confounders, so a stratum-by-stratum comparison is impossible and we need a model.
 
 ### Exercise 2
 
-An additive rank-preserving model assumes that quitting shifts every person's outcome by an identical constant $\psi$, so each person's untreated counterfactual equals $Y_i^0 = Y_i - \psi A_i$. Replace the code in that chunk to sort `nhefs_complete` from largest to smallest `wt82_71` (breaking ties by `seqn`), compute observed rank `obs_rank`, candidate untreated outcome `H_3 = wt82_71 - 3 * qsmk` rounded to `2` decimals, and candidate rank `rank_H3` (ranking largest `H_3` as `1`), and display `seqn`, `qsmk`, `wt82_71`, `obs_rank`, `H_3`, and `rank_H3` for the top `3` and bottom `2` rows. Render.
+Replace the code to sort `nhefs_complete` from the largest `wt82_71` to the smallest, breaking ties by `seqn`. Show each person's rank, a candidate outcome equal to `wt82_71` minus 3 for quitters, and its rank, for the top 3 and bottom 2 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -161,7 +161,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-2
 #| echo: false
 learnr2::question(
-  "An additive rank-preserving model assumes that quitting shifts every person's outcome by an identical constant psi, so each person's untreated counterfactual equals Y_i^0 = Y_i - psi * A_i. Replace the code in that chunk to sort nhefs_complete from largest to smallest wt82_71 (breaking ties by seqn), compute observed rank obs_rank, candidate untreated outcome H_3 = wt82_71 - 3 * qsmk rounded to 2 decimals, and candidate rank rank_H3 (ranking largest H_3 as 1), and display seqn, qsmk, wt82_71, obs_rank, H_3, and rank_H3 for the top 3 and bottom 2 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to sort nhefs_complete from the largest wt82_71 to the smallest, breaking ties by seqn. Show each person's rank, a candidate outcome equal to wt82_71 minus 3 for quitters, and its rank, for the top 3 and bottom 2 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -185,11 +185,11 @@ nhefs_complete |>
 
 ###
 
-Participant `23522` (`qsmk = 0`) gained `48.5` kg (rank `1`), participant `6928` (`qsmk = 1`) gained `47.5` kg (rank `2`, shifting to `H_3 = 44.5` kg after subtracting `3` kg), and participant `23321` (`qsmk = 0`) lost `41.3` kg (rank `1,566`). Although constant individual shifts ($Y_i^a - Y_i^0 = \psi a$) are biologically implausible because genetics and diet make people respond differently to quitting, subtracting $\psi A_i$ links observed outcomes to candidate counterfactuals $H_i(\psi) = Y_i - \psi A_i$ whose conditional mean matches $E[Y^0 \mid A, L]$ whenever the structural nested mean model holds.
+Subtracting 3 kg from each quitter gives a candidate for the outcome they would have had without quitting, $H(\psi) = Y - \psi A$. A *rank-preserving* model, in which quitting adds the same amount to everyone, is implausible, but g-estimation does not need it.
 
 ### Exercise 3
 
-Conditional exchangeability ($Y^0 \perp\!\!\!\perp A \mid L$) can be restated on the treatment-assignment scale as $\Pr[A = 1 \mid Y^0, L] = \Pr[A = 1 \mid L]$. Replace the code in that chunk to fit a baseline logistic propensity regression for `qsmk` on `sex`, `race`, linear and quadratic `age`, categorical `education`, linear and quadratic `smokeintensity`, linear and quadratic `smokeyrs`, categorical `exercise` and `active`, and linear and quadratic `wt71` on `nhefs_complete`, summarizing predicted quitting probabilities by `qsmk` (`n`, `min_p`, `q25_p`, `median_p`, `mean_p`, `q75_p`, and `max_p`, rounded to `3` decimals). Render.
+Replace the code to fit a logistic model of `qsmk` on the nine confounders, with quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71`, and with `education`, `exercise`, and `active` as categories. Summarize the distribution of the predicted probability of quitting within each `qsmk` group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -197,7 +197,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-3
 #| echo: false
 learnr2::question(
-  "Conditional exchangeability (Y^0 independent of A given L) can be restated on the treatment-assignment scale as Pr[A = 1 | Y^0, L] = Pr[A = 1 | L]. Replace the code in that chunk to fit a baseline logistic propensity regression for qsmk on sex, race, linear and quadratic age, categorical education, linear and quadratic smokeintensity, linear and quadratic smokeyrs, categorical exercise and active, and linear and quadratic wt71 on nhefs_complete, summarizing predicted quitting probabilities by qsmk (n, min_p, q25_p, median_p, mean_p, q75_p, and max_p, rounded to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit a logistic model of qsmk on the nine confounders, with quadratic terms for age, smokeintensity, smokeyrs, and wt71, and with education, exercise, and active as categories. Summarize the distribution of the predicted probability of quitting within each qsmk group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -233,11 +233,11 @@ nhefs_complete |>
 
 ###
 
-Predicted quitting probabilities overlap broadly across `[0.051, 0.681]` for continuing smokers (`mean_p = 0.239`) and `[0.060, 0.777]` for quitters (`mean_p = 0.309`), confirming positivity across measured covariate profiles. Under conditional exchangeability, adding the true untreated counterfactual $Y^0$ as an extra predictor in $\text{logit}\,\Pr[A = 1 \mid Y^0, L] = \alpha_0 + \alpha_1 Y^0 + \alpha_2 L$ must yield slope $\alpha_1 = 0$ because $Y^0$ carries no residual information about who quits once $L$ is held fixed.
+The predicted probabilities of the two groups overlap widely, so positivity looks reasonable. Under conditional exchangeability, adding the counterfactual outcome $Y^0$ to this model would not help predict who quits.
 
 ### Exercise 4
 
-Suppose an oracle tells us the true causal effect $\psi$ is near one of four candidate numbers: `-20`, `0`, `3.5`, or `10` kg. Replace the code in that chunk to evaluate each candidate $\psi \in \{-20, 0, 3.5, 10\}$ on `nhefs_complete` by computing `H_psi = wt82_71 - psi * qsmk`, fitting the logistic propensity model for `qsmk` on `H_psi` plus the same nine confounders (including quadratic terms and categorical factors), and returning a `4`-row tibble of `psi`, `alpha1` (`H_psi` log-odds slope, `4` decimals), `std_error` (`4` decimals), Wald `z_stat` (`3` decimals), and two-sided `p_value` (`4` decimals). Render.
+Replace the code to try four candidate effects of quitting: -20, 0, 3.5, and 10 kg. For each, subtract the candidate from the weight change of quitters, add the result to the same propensity model, and show its coefficient, standard error, z statistic, and p-value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -245,7 +245,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-4
 #| echo: false
 learnr2::question(
-  "Suppose an oracle tells us the true causal effect psi is near one of four candidate numbers: -20, 0, 3.5, or 10 kg. Replace the code in that chunk to evaluate each candidate psi in c(-20, 0, 3.5, 10) on nhefs_complete by computing H_psi = wt82_71 - psi * qsmk, fitting the logistic propensity model for qsmk on H_psi plus the same nine confounders (including quadratic terms and categorical factors), and returning a 4-row tibble of psi, alpha1 (H_psi log-odds slope, 4 decimals), std_error (4 decimals), Wald z_stat (3 decimals), and two-sided p_value (4 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to try four candidate effects of quitting: -20, 0, 3.5, and 10 kg. For each, subtract the candidate from the weight change of quitters, add the result to the same propensity model, and show its coefficient, standard error, z statistic, and p-value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -279,11 +279,11 @@ map(c(-20, 0, 3.5, 10), \(psi) {
 
 ###
 
-At $\psi = 0$, $H(0) = Y$ retains the full causal weight gain of quitting, so higher $H(0)$ strongly predicts quitting ($\hat{\alpha}_1 = 0.0640$, $z = 7.493$), whereas $\psi = 10$ over-subtracts weight from quitters and induces a strong negative slope ($\hat{\alpha}_1 = -0.1348$, $z = -12.939$). Only $\psi = 3.5$ strips out almost the exact treatment shift, driving $\hat{\alpha}_1$ down to `-0.0007` ($z = -0.089$, $p = 0.9291$).
+With a candidate of 0, the candidate outcome strongly predicts quitting, and with 10 it strongly predicts not quitting. Only 3.5 kg gives a coefficient near zero, the mark of the right value of $\psi$.
 
 ### Exercise 5
 
-Without an oracle, grid-search g-estimation evaluates a sequence of candidate values $\psi$ and locates where $\hat{\alpha}_1(\psi)$ crosses zero. Replace the code in that chunk to evaluate all `31` candidate values from `2.0` to `5.0` in increments of `0.1` on `nhefs_complete`, fitting the same logistic propensity model with `H_psi = wt82_71 - psi * qsmk` at each grid point and displaying the rows where `abs(z_stat) < 1` (`psi` to `1` decimal, `alpha1` and `std_error` to `4` decimals, and `z_stat` and `p_value` to `3` decimals). Render.
+Replace the code to repeat that test for every candidate from 2.0 to 5.0 kg in steps of 0.1, and show only the rows where the z statistic is between -1 and 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -291,7 +291,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-5
 #| echo: false
 learnr2::question(
-  "Without an oracle, grid-search g-estimation evaluates a sequence of candidate values psi and locates where alpha1(psi) crosses zero. Replace the code in that chunk to evaluate all 31 candidate values from 2.0 to 5.0 in increments of 0.1 on nhefs_complete, fitting the same logistic propensity model with H_psi = wt82_71 - psi * qsmk at each grid point and displaying the rows where abs(z_stat) < 1 (psi to 1 decimal, alpha1 and std_error to 4 decimals, and z_stat and p_value to 3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to repeat that test for every candidate from 2.0 to 5.0 kg in steps of 0.1, and show only the rows where the z statistic is between -1 and 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -325,11 +325,11 @@ map(seq(2.0, 5.0, by = 0.1), \(psi) {
 
 ###
 
-Across the central region from `3.1` to `3.8` kg, $\hat{\alpha}_1(\psi)$ decreases monotonically with each `0.1` kg step while its standard error stays essentially flat at `0.0082` to `0.0083`. The slope changes sign cleanly between `psi = 3.4` ($\hat{\alpha}_1 = +0.0012$, $z = +0.140$, $p = 0.888$) and `psi = 3.5` ($\hat{\alpha}_1 = -0.0007$, $z = -0.089$, $p = 0.929$), pinning down the complete-case g-estimate between `3.4` and `3.5` kg.
+The coefficient falls steadily as the candidate rises, and it changes sign between 3.4 and 3.5 kg. That crossing is the g-estimate of $\psi$.
 
 ### Exercise 6
 
-Inverting the two-sided Wald test of $H_0\colon \alpha_1 = 0$ defines the `95%` confidence interval as every candidate $\psi$ whose Wald statistic satisfies $|z(\psi)| \le 1.96$ (equivalently $p \ge 0.05$). Replace the code in that chunk to solve numerically on `nhefs_complete` for the exact point estimate `psi_hat` where $z(\psi) = 0$ on `[3.4, 3.5]`, the lower `95%` bound `ci_low` where $z(\psi) = +1.96$ on `[2.5, 2.7]`, the upper `95%` bound `ci_high` where $z(\psi) = -1.96$ on `[4.3, 4.4]`, and the interval length `ci_width = ci_high - ci_low`, rounding all four columns to `3` decimals. Render.
+Replace the code to solve for the exact candidate where the z statistic is 0, which is the point estimate, and for the candidates where it is 1.96 and -1.96, which bound the 95% confidence interval. Show the interval's width too. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -337,7 +337,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-6
 #| echo: false
 learnr2::question(
-  "Inverting the two-sided Wald test of H_0: alpha1 = 0 defines the 95% confidence interval as every candidate psi whose Wald statistic satisfies |z(psi)| <= 1.96 (equivalently p >= 0.05). Replace the code in that chunk to solve numerically on nhefs_complete for the exact point estimate psi_hat where z(psi) = 0 on [3.4, 3.5], the lower 95% bound ci_low where z(psi) = +1.96 on [2.5, 2.7], the upper 95% bound ci_high where z(psi) = -1.96 on [4.3, 4.4], and the interval length ci_width = ci_high - ci_low, rounding all four columns to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to solve for the exact candidate where the z statistic is 0, which is the point estimate, and for the candidates where it is 1.96 and -1.96, which bound the 95% confidence interval. Show the interval's width too. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -373,11 +373,11 @@ tibble(
 
 ###
 
-Solving $z(\psi) = 0$ yields $\hat{\psi} = 3.461$ kg with a `95%` test-inversion confidence interval from `2.604` to `4.319` kg (`ci_width = 1.715` kg). Notice that g-estimation never tests whether conditional exchangeability holds in `nhefs_complete`—instead, it assumes conditional exchangeability holds and collects all parameter values $\psi$ compatible with $\alpha_1 = 0$ at the `5%` level.
+The g-estimate is 3.461 kg, and the confidence interval runs from 2.604 to 4.319 kg. G-estimation does not test conditional exchangeability but assumes it, and collects every $\psi$ compatible with it.
 
 ### Exercise 7
 
-Valid g-estimation of $\hat{\psi} = 3.461$ kg relies on conditional mean independence rather than requiring every quitter in a covariate stratum to gain an identical `3.461` kg. Replace the code in that chunk to evaluate `H_hat = wt82_71 - 3.461 * qsmk` on `nhefs_complete` and summarize within each `qsmk` group the count `n`, sample mean `mean_H`, standard deviation `sd_H`, interquartile range `iqr_H`, `10th` percentile `q10_H`, and `90th` percentile `q90_H`, rounding decimal columns to `2` places. Render.
+Replace the code to subtract 3.461 kg from the weight change of each quitter, and summarize the result within each `qsmk` group: the count, mean, standard deviation, interquartile range, and 10th and 90th percentiles. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -385,7 +385,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-7
 #| echo: false
 learnr2::question(
-  "Valid g-estimation of psi_hat = 3.461 kg relies on conditional mean independence rather than requiring every quitter in a covariate stratum to gain an identical 3.461 kg. Replace the code in that chunk to evaluate H_hat = wt82_71 - 3.461 * qsmk on nhefs_complete and summarize within each qsmk group the count n, sample mean mean_H, standard deviation sd_H, interquartile range iqr_H, 10th percentile q10_H, and 90th percentile q90_H, rounding decimal columns to 2 places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to subtract 3.461 kg from the weight change of each quitter, and summarize the result within each qsmk group: the count, mean, standard deviation, interquartile range, and 10th and 90th percentiles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -412,11 +412,11 @@ nhefs_complete |>
 
 ###
 
-Even after subtracting `3.461` kg from every quitter, `H_hat` remains noticeably more dispersed among quitters (`sd_H = 8.75` kg, `iqr_H = 9.87` kg) than among continuing smokers (`sd_H = 7.45` kg, `iqr_H = 7.93` kg) because individual responses to smoking cessation vary substantially across people. Fortunately, applying g-estimation to conditional mean contrasts never requires rank preservation or equal variances—only conditional mean independence $E[H(\beta_1) \mid A, L] = E[Y^0 \mid L]$.
+Even after the subtraction, the outcome is more spread out among quitters (standard deviation 8.75 kg) than among continuing smokers (7.45 kg), because people respond to quitting differently. G-estimation needs only conditional mean independence, not rank preservation or equal spread.
 
 ### Exercise 8
 
-When an outcome is strictly positive—such as `1982` follow-up body weight `wt82`—a multiplicative structural nested mean model $\log\{E[\text{wt82}^a \mid A = a, L] / E[\text{wt82}^0 \mid A = a, L]\} = \psi_{\text{mult}} a$ replaces subtraction with the multiplicative candidate counterfactual $H_{\text{mult}}(\psi_{\text{mult}}) = \text{wt82} \cdot \exp(-\psi_{\text{mult}} A)$. Replace the code in that chunk to solve for `psi_mult` (where the Wald $z$-statistic on `H_mult` in the same logistic propensity model equals `0` over `[0.03, 0.06]`) and its `95%` test-inversion bounds `ci_low` and `ci_high` (`4` decimals), alongside the implied percentage body-weight gain `pct_gain = 100 * (exp(psi_mult) - 1)` and kilogram gain at mean baseline weight `kg_at_mean_wt71 = mean(wt71) * (exp(psi_mult) - 1)` (`2` decimals). Render.
+Replace the code to g-estimate a multiplicative model for follow-up body weight `wt82`, in which quitting multiplies weight by a constant factor. Show the estimate, its 95% interval, the implied percent gain, and the implied gain in kg at the mean of `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -424,7 +424,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-8
 #| echo: false
 learnr2::question(
-  "When an outcome is strictly positive—such as 1982 follow-up body weight wt82—a multiplicative structural nested mean model log(E[wt82^a | A = a, L] / E[wt82^0 | A = a, L]) = psi_mult * a replaces subtraction with the multiplicative candidate counterfactual H_mult(psi_mult) = wt82 * exp(-psi_mult * A). Replace the code in that chunk to solve for psi_mult (where the Wald z-statistic on H_mult in the same logistic propensity model equals 0 over [0.03, 0.06]) and its 95% test-inversion bounds ci_low and ci_high (4 decimals), alongside the implied percentage body-weight gain pct_gain = 100 * (exp(psi_mult) - 1) and kilogram gain at mean baseline weight kg_at_mean_wt71 = mean(wt71) * (exp(psi_mult) - 1) (2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to g-estimate a multiplicative model for follow-up body weight wt82, in which quitting multiplies weight by a constant factor. Show the estimate, its 95% interval, the implied percent gain, and the implied gain in kg at the mean of wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -461,11 +461,11 @@ tibble(
 
 ###
 
-Multiplicative g-estimation yields $\hat{\psi}_{\text{mult}} = 0.0463$ (`95%` CI: `0.0347` to `0.0578`), implying that smoking cessation raises `1982` body weight by `4.73%`, or `3.35` kg at the cohort's `70.8` kg mean baseline weight. Unlike structural nested logistic models—which fail collapsibility across strata—additive and log-linear structural nested mean models preserve clean subgroup aggregation and extend directly to time-varying treatments.
+Quitting raises follow-up weight by an estimated 4.73%, or 3.35 kg at the mean baseline weight. That is close to the 3.461 kg from the additive model.
 
 ### Exercise 9
 
-If an unmeasured confounder (such as a spouse's smoking status and shared household diet) leaves $Y^0$ conditionally associated with quitting at a known non-zero log-odds slope $\alpha_1^* \neq 0$, g-estimation simply tests $H_0\colon \alpha_1 = \alpha_1^*$ instead of $\alpha_1 = 0$. Replace the code in that chunk to run a sensitivity analysis across five target non-exchangeability values `target_alpha1` in `c(-0.02, -0.01, 0, 0.01, 0.02)` on `nhefs_complete`, solving at each `target_alpha1` for `psi_hat` (where $\hat{\alpha}_1(\psi) = \alpha_1^*$) and the `95%` test-inversion bounds `ci_low` and `ci_high` (where $|\{\hat{\alpha}_1(\psi) - \alpha_1^*\} / \widehat{\text{SE}}(\psi)| = 1.96$), rounded to `2` decimals. Render.
+Suppose an unmeasured confounder leaves some association between the counterfactual outcome and quitting. Replace the code to re-solve for the estimate and its 95% interval when that coefficient is -0.02, -0.01, 0, 0.01, or 0.02 instead of 0. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -473,7 +473,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-9
 #| echo: false
 learnr2::question(
-  "If an unmeasured confounder (such as a spouse's smoking status and shared household diet) leaves Y^0 conditionally associated with quitting at a known non-zero log-odds slope alpha1* != 0, g-estimation simply tests H_0: alpha1 = alpha1* instead of alpha1 = 0. Replace the code in that chunk to run a sensitivity analysis across five target non-exchangeability values target_alpha1 in c(-0.02, -0.01, 0, 0.01, 0.02) on nhefs_complete, solving at each target_alpha1 for psi_hat (where alpha1_hat(psi) = alpha1*) and the 95% test-inversion bounds ci_low and ci_high (where |(alpha1_hat(psi) - alpha1*) / SE_hat(psi)| = 1.96), rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Suppose an unmeasured confounder leaves some association between the counterfactual outcome and quitting. Replace the code to re-solve for the estimate and its 95% interval when that coefficient is -0.02, -0.01, 0, 0.01, or 0.02 instead of 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -520,11 +520,11 @@ map(c(-0.02, -0.01, 0, 0.01, 0.02), \(a_star) {
 
 ###
 
-If smokers predisposed to heavier untreated weight gain were *more* likely to quit ($\alpha_1^* = +0.02$, roughly `22%` higher quitting odds per `+10` kg of $Y^0$), part of the observed contrast reflects baseline selection and the causal estimate drops to `2.39` kg (`95%` CI: `1.51` to `3.25` kg). Conversely, if weight-gain-prone smokers were *less* likely to quit ($\alpha_1^* = -0.02$), the true causal effect rises to `4.50` kg (`95%` CI: `3.66` to `5.35` kg), staying strictly positive across the entire sensitivity range.
+If people prone to gaining weight were more likely to quit, the estimate falls to 2.39 kg, and if they were less likely, it rises to 4.50 kg. Across this whole sensitivity range, the effect of quitting stays positive.
 
 ### Exercise 10
 
-Before plotting the full `31`-point Wald curve over `[2.0, 5.0]`, inspect the exact grid rows where the curve crosses the lower critical threshold, zero, and the upper critical threshold. Replace the code in that chunk to compute `psi` (`1` decimal), `alpha1` and `std_error` (`4` decimals), `z_stat` and `p_value` (`3` decimals), and logical `in_ci95 = abs(z_stat) <= 1.96` across `seq(2.0, 5.0, by = 0.1)` on `nhefs_complete`, displaying the `7` boundary rows `psi %in% c(2.5, 2.6, 2.7, 3.4, 3.5, 4.3, 4.4)`. Render.
+Replace the code to run the test over the whole grid from 2.0 to 5.0 kg, mark which candidates fall inside the 95% interval, and show only the rows at 2.5, 2.6, 2.7, 3.4, 3.5, 4.3, and 4.4. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -532,7 +532,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-10
 #| echo: false
 learnr2::question(
-  "Before plotting the full 31-point Wald curve over [2.0, 5.0], inspect the exact grid rows where the curve crosses the lower critical threshold, zero, and the upper critical threshold. Replace the code in that chunk to compute psi (1 decimal), alpha1 and std_error (4 decimals), z_stat and p_value (3 decimals), and logical in_ci95 = abs(z_stat) <= 1.96 across seq(2.0, 5.0, by = 0.1) on nhefs_complete, displaying the 7 boundary rows psi %in% c(2.5, 2.6, 2.7, 3.4, 3.5, 4.3, 4.4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to run the test over the whole grid from 2.0 to 5.0 kg, mark which candidates fall inside the 95% interval, and show only the rows at 2.5, 2.6, 2.7, 3.4, 3.5, 4.3, and 4.4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -567,11 +567,11 @@ map(seq(2.0, 5.0, by = 0.1), \(psi) {
 
 ###
 
-On the `0.1`-kg grid, `psi = 2.6` sits just outside the `95%` acceptance band (`z_stat = 1.969`, `p_value = 0.049`, `in_ci95 = FALSE`) while `psi = 2.7` through `4.3` all satisfy `abs(z_stat) <= 1.96` (`p_value` from `0.082` up to `0.929` and back to `0.055`), before `psi = 4.4` exits on the negative side (`z_stat = -2.144`, `p_value = 0.032`).
+On this grid, 2.6 falls just outside the interval, and 2.7 through 4.3 fall inside. A grid can only approximate the exact interval found by solving for its ends.
 
 ### Exercise 11
 
-Replace the code in that chunk with an exploratory plot of the `31`-point grid-search Wald `z_stat` on the y-axis against candidate `psi` (`2.0` to `5.0`) on the x-axis on `nhefs_complete`, showing connected points and a line overlaid with a solid horizontal reference line at `0` and dashed horizontal critical lines at `-1.96` and `+1.96`. Render.
+Replace the code with a rough plot of the z statistic against each candidate from 2.0 to 5.0 kg, with a solid line at 0 and dashed lines at -1.96 and 1.96. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -579,7 +579,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory plot of the 31-point grid-search Wald z_stat on the y-axis against candidate psi (2.0 to 5.0) on the x-axis on nhefs_complete, showing connected points and a line overlaid with a solid horizontal reference line at 0 and dashed horizontal critical lines at -1.96 and +1.96. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the z statistic against each candidate from 2.0 to 5.0 kg, with a solid line at 0 and dashed lines at -1.96 and 1.96. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -613,11 +613,11 @@ map(seq(2.0, 5.0, by = 0.1), \(psi) {
 
 ###
 
-Because `H_psi = wt82_71 - psi * qsmk` shifts quitters linearly in `psi` while baseline confounders stay fixed, the Wald $z$-statistic descends almost in a straight line from `+3.32` at `2.0` kg to `-3.49` at `5.0` kg. That smooth, strictly monotone slope guarantees a unique zero-crossing point estimate and a single contiguous `95%` confidence interval.
+The z statistic falls almost in a straight line as the candidate rises. Because it crosses each threshold only once, there is one estimate and one unbroken interval.
 
 ### Exercise 12
 
-Polish that grid-search test-inversion graphic on `nhefs_complete` into a publication-ready figure. Shade the vertical `95%` confidence interval from `2.604` to `4.319` kg, mark `z = 0` (solid), `z = ±1.96` (dashed), and `psi = 3.461` kg (dotted vertical guide), color points by `"Accepted (|z| <= 1.96)"` versus `"Rejected (|z| > 1.96)"`, format x-axis tick labels with `" kg"` suffixes, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing `3.46 kg` and `2.60 to 4.32 kg`, readable axis labels, and a source caption stating `n = 1,566`. Render.
+Improve the plot. Shade the 95% confidence interval, mark the estimate of 3.461 kg, and color the points by whether they fall inside the interval. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -625,7 +625,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-12
 #| echo: false
 learnr2::question(
-  "Polish that grid-search test-inversion graphic on nhefs_complete into a publication-ready figure. Shade the vertical 95% confidence interval from 2.604 to 4.319 kg, mark z = 0 (solid), z = +-1.96 (dashed), and psi = 3.461 kg (dotted vertical guide), color points by \"Accepted (|z| <= 1.96)\" versus \"Rejected (|z| > 1.96)\", format x-axis tick labels with \" kg\" suffixes, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing 3.46 kg and 2.60 to 4.32 kg, readable axis labels, and a source caption stating n = 1,566. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Shade the 95% confidence interval, mark the estimate of 3.461 kg, and color the points by whether they fall inside the interval. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -691,9 +691,34 @@ map(seq(2.0, 5.0, by = 0.1), \(psi) {
 
 ###
 
-Visualizing test inversion directly on the $(\psi, z)$ plane shows how g-estimation turns conditional exchangeability into inference: `17` of the `31` grid candidates (`2.7` through `4.3` kg) fall inside the shaded `2.60` to `4.32` kg acceptance band around the `3.46` kg zero crossing.
+This plot shows *test inversion*: 17 of the 31 candidates fall inside the shaded band around the 3.46 kg crossing. The interval is the set of candidates the test does not reject.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the z statistic for each candidate effect of quitting, from 2.0 to 5.0 kg. It crosses zero at 3.46 kg, and the shaded candidates, from 2.60 to 4.32 kg, form the 95% confidence interval.
+
+###
+
+The dashed lines at -1.96 and 1.96 are the usual cutoffs of a two-sided test at the 5% level. Stricter cutoffs would accept more candidates and give a wider interval.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -704,7 +729,7 @@ Estimate one-parameter SNMM via grid-search g-estimation
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-13
+#| label: structural-nested-mean-models-rank-preservation-and-grid-search-g-estimation-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Estimate one-parameter SNMM via grid-search g-estimation In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -723,15 +748,15 @@ g-estimation-snms $ git log --oneline -3
 
 ###
 
-Brute-force grid searches become expensive as soon as a structural nested model adds effect-modification interactions across two or more parameters, motivating an exact algebraic solution for linear structural nested mean models.
+For a linear structural nested mean model, the g-estimate also has an exact formula. It gives the same answer as the grid search without fitting a model for every candidate.
 
 ## Closed-form linear g-estimation, censoring weights, and effect modification
 
-Replacing repeated Wald tests with the score test of $H_0\colon \alpha_1 = 0$ turns g-estimation into a linear estimating equation in the residualized treatment $A_i^{\perp} = A_i - \widehat{E}[A \mid L_i]$. Using both `nhefs_complete` and the full `1,629`-smoker `nhefs` cohort from **causaldata**, we derive the one-step closed-form estimator $\hat{\psi} = \sum_i A_i^{\perp} Y_i / \sum_i A_i^{\perp} A_i$, incorporate inverse probability of uncensoring weights $W_i^C$ to address loss to follow-up, verify doubly robust estimation, and solve the two-parameter structural nested mean model with baseline smoking-intensity effect modification.
+This section finds the g-estimate with that exact formula, adds weights for the smokers lost to follow-up in `nhefs`, and lets the effect depend on baseline smoking intensity.
 
 ### Exercise 1
 
-At $\alpha_1 = 0$, the logistic score equation for $H_i(\psi) = Y_i - \psi A_i$ sets $\sum_i A_i^{\perp} H_i(\psi) = 0$, where $A_i^{\perp} = A_i - \widehat{\Pr}[A = 1 \mid L_i]$ is treatment orthogonalized against measured confounders. Start a new chunk in `analysis.qmd` that fits the baseline logistic propensity model for `qsmk` on the nine confounders (including quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71` and categorical indicators for `education`, `exercise`, and `active`) on `nhefs_complete`, computes `p_qsmk` and `a_perp = qsmk - p_qsmk`, and summarizes by `qsmk` the count `n`, `mean_p`, `mean_a_perp`, `sd_a_perp` (`4` decimals), and group total `sum_a_perp` (`2` decimals). Render.
+Start a new chunk that fits the same propensity model on `nhefs_complete` and computes each person's residual treatment, `qsmk` minus the predicted probability of quitting. Summarize the predicted probability and the residual within each `qsmk` group, including the residual's total. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -739,7 +764,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-1
 #| echo: false
 learnr2::question(
-  "At alpha1 = 0, the logistic score equation for H_i(psi) = Y_i - psi * A_i sets sum_i A_i^perp * H_i(psi) = 0, where A_i^perp = A_i - Pr_hat[A = 1 | L_i] is treatment orthogonalized against measured confounders. Start a new chunk in analysis.qmd that fits the baseline logistic propensity model for qsmk on the nine confounders (including quadratic terms for age, smokeintensity, smokeyrs, and wt71 and categorical indicators for education, exercise, and active) on nhefs_complete, computes p_qsmk and a_perp = qsmk - p_qsmk, and summarizes by qsmk the count n, mean_p, mean_a_perp, sd_a_perp (4 decimals), and group total sum_a_perp (2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that fits the same propensity model on nhefs_complete and computes each person's residual treatment, qsmk minus the predicted probability of quitting. Summarize the predicted probability and the residual within each qsmk group, including the residual's total. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -776,11 +801,11 @@ nhefs_complete |>
 
 ###
 
-Continuing smokers carry negative treatment residuals (`mean_a_perp = -0.2394`, `sum_a_perp = -278.45`) while quitters carry positive residuals (`mean_a_perp = 0.6912`, `sum_a_perp = +278.45`), summing to exact zero across the `1,566` participants. Because logistic maximum likelihood sets $\sum_i A_i^{\perp} L_i = 0$ for every predictor in the propensity model, $A_i^{\perp}$ is sample-orthogonal to all modeled baseline confounders.
+The residuals of continuing smokers sum to -278.45 and those of quitters to 278.45, so they cancel exactly. Logistic regression makes these residuals uncorrelated, in the sample, with every variable in the propensity model.
 
 ### Exercise 2
 
-Expanding $\sum_i A_i^{\perp} (Y_i - \psi A_i) = 0$ yields the one-step closed-form linear g-estimator $\hat{\psi} = \sum_i A_i^{\perp} Y_i / \sum_i A_i^{\perp} A_i$. Replace the code in that chunk to fit the same logistic propensity model on `nhefs_complete` and report in a single `1`-row tibble the score `numerator` ($\sum_i A_i^{\perp} Y_i$, `2` decimals), the effective treatment-variance `denominator` ($\sum_i A_i^{\perp} A_i$, `2` decimals), `psi_closed` (`4` decimals), the Wald grid-search root `psi_grid = 3.4612`, and their absolute discrepancy `abs_diff` (`4` decimals). Render.
+Replace the code to compute the closed-form g-estimate from the residual treatment, and compare it with the grid-search estimate of 3.4612 kg. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -788,7 +813,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-2
 #| echo: false
 learnr2::question(
-  "Expanding sum_i A_i^perp * (Y_i - psi * A_i) = 0 yields the one-step closed-form linear g-estimator psi_hat = sum_i(A_i^perp * Y_i) / sum_i(A_i^perp * A_i). Replace the code in that chunk to fit the same logistic propensity model on nhefs_complete and report in a single 1-row tibble the score numerator (sum_i A_i^perp * Y_i, 2 decimals), the effective treatment-variance denominator (sum_i A_i^perp * A_i, 2 decimals), psi_closed (4 decimals), the Wald grid-search root psi_grid = 3.4612, and their absolute discrepancy abs_diff (4 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute the closed-form g-estimate from the residual treatment, and compare it with the grid-search estimate of 3.4612 kg. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -820,11 +845,11 @@ nhefs_complete |>
 
 ###
 
-Dividing `numerator = 963.76` by `denominator = 278.45` produces `psi_closed = 3.4611` kg in a single propensity fit, differing from the iterative Wald root (`3.4612` kg) by just `0.0001` kg because the score test and Wald test of $\alpha_1 = 0$ share the same zero point up to higher-order curvature. Notice also that $\sum_i A_i^{\perp} A_i = \sum_i \hat{p}_i (1 - \hat{p}_i) = 278.45$ equals the sum of conditional Bernoulli variances across all `1,566` smokers.
+The closed-form estimate, 3.4611 kg, needs one propensity fit and matches the grid search to within 0.0001 kg. It solves the equation that sets the sum of residual treatment times the candidate outcome to zero.
 
 ### Exercise 3
 
-Unlike inverse probability weighting and standardization, g-estimation adjusts only for baseline confounding—not post-treatment selection bias from loss to follow-up—so we weight uncensored participants by $W_i^C = 1 / \widehat{\Pr}[C = 0 \mid A_i, L_i]$ on the full `1,629`-smoker `nhefs` cohort before running g-estimation. Replace the code in that chunk to define binary censoring indicator `cens` (`1` when `wt82` is missing, `0` otherwise) on `nhefs`, fit a logistic model for `cens` given `qsmk` and the same nine baseline confounders, restrict to uncensored participants (`cens == 0`), and summarize by `qsmk` the uncensored count `n_uncens`, weight sum `sum_w` (`2` decimals), and `min_w`, `median_w`, `mean_w`, and `max_w` (`3` decimals). Render.
+Replace the code to work with the full `nhefs`. Mark people whose `wt82` is missing as censored, fit a logistic model for censoring on `qsmk` and the nine confounders, and summarize the inverse-probability weights of the uncensored within each `qsmk` group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -832,7 +857,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-3
 #| echo: false
 learnr2::question(
-  "Unlike inverse probability weighting and standardization, g-estimation adjusts only for baseline confounding—not post-treatment selection bias from loss to follow-up—so we weight uncensored participants by W_i^C = 1 / Pr_hat[C = 0 | A_i, L_i] on the full 1,629-smoker nhefs cohort before running g-estimation. Replace the code in that chunk to define binary censoring indicator cens (1 when wt82 is missing, 0 otherwise) on nhefs, fit a logistic model for cens given qsmk and the same nine baseline confounders, restrict to uncensored participants (cens == 0), and summarize by qsmk the uncensored count n_uncens, weight sum sum_w (2 decimals), and min_w, median_w, mean_w, and max_w (3 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to work with the full nhefs. Mark people whose wt82 is missing as censored, fit a logistic model for censoring on qsmk and the nine confounders, and summarize the inverse-probability weights of the uncensored within each qsmk group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -869,11 +894,11 @@ nhefs_c |>
 
 ###
 
-Across the `1,566` uncensored participants, nonstabilized uncensoring weights stay tightly bounded between `1.002` and `1.825` (`mean_w = 1.033` in non-quitters and `1.058` in quitters) because only `63` of `1,629` smokers (`3.9%`) lacked `1982` follow-up weights. Summing `sum_w` across both arms (`1,201.40 + 426.25 = 1,627.65`) reconstructs the `1,629`-person baseline pseudo-population in which nobody is lost to follow-up.
+Only 63 of the 1,629 smokers lack a follow-up weight, so the weights stay close to 1. G-estimation adjusts for confounding but not for selection bias from loss to follow-up, which is what these weights correct.
 
 ### Exercise 4
 
-In the censoring-weighted pseudo-population, the closed-form linear g-estimator equals $\hat{\psi}_{\text{IPCW}} = \sum_{C_i = 0} W_i^C A_i^{\perp} Y_i / \sum_{C_i = 0} W_i^C A_i^{\perp} A_i$, where $\widehat{E}[A \mid L_i]$ inside $A_i^{\perp}$ can be estimated either by a $W_i^C$-weighted quasibinomial propensity regression among uncensored smokers or by an unweighted logistic propensity regression across all `1,629` baseline smokers. Replace the code in that chunk to compare three closed-form estimates on `nhefs` rounded to `3` decimals: `"Complete-case unweighted"`, `"IPCW + weighted propensity (uncensored)"`, and `"IPCW + baseline propensity (all 1,629)"`. Render.
+Replace the code to compare three closed-form estimates: the unweighted complete-case one, one that uses the censoring weights in both the propensity model and the estimate, and one that uses the weights with a propensity model fit to all 1,629 smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -881,7 +906,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-4
 #| echo: false
 learnr2::question(
-  "In the censoring-weighted pseudo-population, the closed-form linear g-estimator equals psi_IPCW = sum_{C_i=0}(W_i^C * A_i^perp * Y_i) / sum_{C_i=0}(W_i^C * A_i^perp * A_i), where E_hat[A | L_i] inside A_i^perp can be estimated either by a W_i^C-weighted quasibinomial propensity regression among uncensored smokers or by an unweighted logistic propensity regression across all 1,629 baseline smokers. Replace the code in that chunk to compare three closed-form estimates on nhefs rounded to 3 decimals: \"Complete-case unweighted\", \"IPCW + weighted propensity (uncensored)\", and \"IPCW + baseline propensity (all 1,629)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare three closed-form estimates: the unweighted complete-case one, one that uses the censoring weights in both the propensity model and the estimate, and one that uses the weights with a propensity model fit to all 1,629 smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -952,11 +977,11 @@ tibble(
 
 ###
 
-Weighting both the propensity fit and the score equation by $W_i^C$ recovers Chapter 14's canonical point estimate `3.446` kg (`3.45` kg), virtually indistinguishable from complete-case unweighted `3.461` kg and full-cohort propensity `3.511` kg. Because `qsmk` is time-fixed at baseline and censoring is modest (`3.9%`), selection adjustment shifts the estimate by less than `0.07` kg across all three valid specifications.
+Using the weights in both steps gives 3.446 kg, close to the complete-case 3.461 kg. Because censoring is rare, the three estimates differ by less than 0.07 kg.
 
 ### Exercise 5
 
-Subtracting an estimated untreated outcome model $\hat{m}_0(L_i) = \widehat{E}[Y \mid A = 0, L_i]$ inside $\sum_{C_i=0} W_i^C A_i^{\perp} \{Y_i - \hat{m}_0(L_i) - \psi A_i\} = 0$ yields a doubly robust g-estimator that stays consistent if *either* the propensity and censoring models *or* the untreated outcome regression is correctly specified. Replace the code in that chunk to fit $\hat{m}_0(L)$ by ordinary least squares on the nine confounders among uncensored non-quitters (`qsmk == 0`) in `nhefs` and compare `psi_hat` (`3` decimals) across four pairings: full propensity/IPCW with constant $m_0$, constant propensity (`w = 1`) with full $m_0(L)$, full propensity/IPCW with full $m_0(L)$ (doubly robust), and both constant (unadjusted). Render.
+Replace the code to make the estimate doubly robust: fit a linear model of `wt82_71` on the nine confounders among uncensored continuing smokers, and subtract its prediction from the outcome. Compare four versions, with each of the two models either used or replaced by a constant. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -964,7 +989,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-5
 #| echo: false
 learnr2::question(
-  "Subtracting an estimated untreated outcome model m0_hat(L_i) = E_hat[Y | A = 0, L_i] inside sum_{C_i=0} W_i^C * A_i^perp * (Y_i - m0_hat(L_i) - psi * A_i) = 0 yields a doubly robust g-estimator that stays consistent if either the propensity and censoring models or the untreated outcome regression is correctly specified. Replace the code in that chunk to fit m0_hat(L) by ordinary least squares on the nine confounders among uncensored non-quitters (qsmk == 0) in nhefs and compare psi_hat (3 decimals) across four pairings: full propensity/IPCW with constant m0, constant propensity (w = 1) with full m0(L), full propensity/IPCW with full m0(L) (doubly robust), and both constant (unadjusted). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to make the estimate doubly robust: fit a linear model of wt82_71 on the nine confounders among uncensored continuing smokers, and subtract its prediction from the outcome. Compare four versions, with each of the two models either used or replaced by a constant. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1030,19 +1055,44 @@ tibble(
 
 ###
 
-When both nuisance models are reduced to constants, the estimator collapses to the confounded unadjusted difference (`2.541` kg), whereas activating *either* the propensity/censoring models alone (`3.446` kg) *or* the untreated outcome regression alone (`3.393` kg) recovers nearly the exact doubly robust estimate (`3.452` kg). Double robustness gives analysts two independent chances at consistency while also reducing residual outcome variance in the numerator.
+With both models replaced by constants, the estimate is the unadjusted 2.541 kg. Using either model alone gives nearly the doubly robust 3.452 kg, which is the point of double robustness: two chances to get a model right.
 
 ### Exercise 6
 
-To allow the effect of quitting smoking to depend on baseline daily cigarette consumption (`smokeintensity`), we specify a two-parameter conditional contrast equation $E[Y^a - Y^0 \mid A = a, L] = \psi_1 a + \psi_2 a \cdot \text{smokeintensity}$. With $d(L_i) = (1, \text{smokeintensity}_i)^T$, the closed-form matrix solution solves $\big[\sum_{C_i=0} W_i^C A_i A_i^{\perp} d(L_i) d(L_i)^T\big] \hat{\psi} = \sum_{C_i=0} W_i^C Y_i A_i^{\perp} d(L_i)$. Replace the code in that chunk to solve this `2 x 2` IPCW system on `nhefs` and report `psi1`, `psi2`, conditional causal effects at `5`, `20`, and `40` cigarettes/day, and the standardized population mean effect across all `1,629` baseline smokers, rounded to `3` decimals. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does it mean for an estimator to be doubly robust?
 
 ```{r}
 #| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-6
 #| echo: false
 learnr2::question(
-  "To allow the effect of quitting smoking to depend on baseline daily cigarette consumption (smokeintensity), we specify the two-parameter structural nested mean model E[Y^a - Y^0 | A = a, L] = psi1 * a + psi2 * a * smokeintensity. With d(L_i) = (1, smokeintensity_i)^T, the closed-form matrix solution solves [sum_{C_i=0} W_i^C * A_i * A_i^perp * d(L_i) * d(L_i)^T] * psi_hat = sum_{C_i=0} W_i^C * Y_i * A_i^perp * d(L_i). Replace the code in that chunk to solve this 2 x 2 IPCW system on nhefs and report psi1, psi2, conditional causal effects at 5, 20, and 40 cigarettes/day, and the standardized population mean effect across all 1,629 baseline smokers, rounded to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does it mean for an estimator to be doubly robust?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A doubly robust estimator uses both a model for treatment and a model for the outcome. It gives a good estimate if either of the two models is correct, so the analyst has two chances.
+
+###
+
+The outcome model also tends to make the estimate more precise, because it removes some of the variation in weight change that the confounders explain.
+
+### Exercise 7
+
+Replace the code to let the effect of quitting depend on baseline `smokeintensity`, with one parameter for the intercept and one for the slope. Solve the two-parameter weighted system, and show the effects at 5, 20, and 40 cigarettes a day and the average over all 1,629 smokers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-7
+#| echo: false
+learnr2::question(
+  "Replace the code to let the effect of quitting depend on baseline smokeintensity, with one parameter for the intercept and one for the slope. Solve the two-parameter weighted system, and show the effects at 5, 20, and 40 cigarettes a day and the average over all 1,629 smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1051,7 +1101,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-6-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-7-answer
 #| echo: true
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
 fit_cens <- glm(
@@ -1102,19 +1152,19 @@ tibble(
 
 ###
 
-Closed-form two-parameter g-estimation yields $\hat{\psi}_1 = 2.860$ kg and $\hat{\psi}_2 = 0.030$ kg per daily cigarette, so predicted weight gain rises from `3.010` kg for a `5`-cigarette/day light smoker to `3.460` kg at `20` cigarettes/day and `4.061` kg at `40` cigarettes/day. Averaging $\hat{\psi}_1 + \hat{\psi}_2 \cdot \text{smokeintensity}_i$ across all `1,629` baseline smokers gives `3.477` kg.
+The estimated effect grows by 0.030 kg for each extra daily cigarette. Averaged over all smokers, the effect is 3.477 kg, close to the one-parameter estimate.
 
-### Exercise 7
+### Exercise 8
 
-In two-dimensional grid-search g-estimation, $(\hat{\psi}_1, \hat{\psi}_2)$ is the point where *both* $H(\psi)$ and $H(\psi) \cdot \text{smokeintensity}$ have zero weighted score covariance with residualized treatment $A^{\perp}$. Replace the code in that chunk to evaluate the main score $\sum W_i^C A_i^{\perp} H_i(b_1, b_2)$ and interaction score $\sum W_i^C A_i^{\perp} \text{smokeintensity}_i H_i(b_1, b_2)$ (`2` decimals) on `nhefs` at three parameter pairs `(b1, b2)`: `"Sharp null (0, 0)"`, `"Constant IPCW (3.446, 0)"`, and `"Two-parameter (2.860, 0.030)"` (using the exact `psi_two` vector). Render.
+Replace the code to compute the two weighted scores, one for the main effect and one for the interaction with `smokeintensity`, at three pairs of parameters: (0, 0), (3.446, 0), and the two-parameter estimate. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-7
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-8
 #| echo: false
 learnr2::question(
-  "In two-dimensional grid-search g-estimation, (psi1_hat, psi2_hat) is the point where both H(psi) and H(psi) * smokeintensity have zero weighted score covariance with residualized treatment A^perp. Replace the code in that chunk to evaluate the main score sum(W_i^C * A_i^perp * H_i(b1, b2)) and interaction score sum(W_i^C * A_i^perp * smokeintensity_i * H_i(b1, b2)) (2 decimals) on nhefs at three parameter pairs (b1, b2): \"Sharp null (0, 0)\", \"Constant IPCW (3.446, 0)\", and \"Two-parameter (2.860, 0.030)\" (using the exact psi_two vector). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute the two weighted scores, one for the main effect and one for the interaction with smokeintensity, at three pairs of parameters: (0, 0), (3.446, 0), and the two-parameter estimate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1123,7 +1173,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-7-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-8-answer
 #| echo: true
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
 fit_cens <- glm(
@@ -1174,19 +1224,19 @@ tibble(
 
 ###
 
-At the constant estimate `(3.446, 0)`, `score_main` vanishes (`0.00`) while `score_int` remains `+1,254.44`, showing residual positive covariance between $H(3.446) \cdot \text{smokeintensity}$ and quitting. Solving the `2 x 2` linear system zeroes out both `score_main` (`0`) and `score_int` (`0`) simultaneously without a two-dimensional grid search.
+At (3.446, 0), the main score is zero but the interaction score is 1,254.44, so the one-parameter estimate leaves some association. The two-parameter estimate sets both scores to zero at once.
 
-### Exercise 8
+### Exercise 9
 
-Unlike a saturated marginal structural model $E[Y^a] = \beta_0 + \beta_1 a$, a one-parameter structural nested model omits true effect modifiers at the risk of misspecification unless treatment effects are allowed to vary across $L$ and then averaged via $\hat{\beta}_1 + n^{-1} \sum_i \sum_j \hat{\beta}_{2j} L_{ij}$. Replace the code in that chunk to fit the full multi-parameter IPCW linear structural nested mean model interacting `qsmk` with main effects of all nine baseline confounders (`sex`, `race`, `age`, categorical `education`, `smokeintensity`, `smokeyrs`, categorical `exercise` and `active`, and `wt71`) on `nhefs`, summarizing parameter count `n_params`, standardized `ate_full_snmm` across all `1,629` baseline rows (`3` decimals), and `sd_cond_eff`, `q10_eff`, `median_eff`, and `q90_eff` (`2` decimals). Render.
+Replace the code to fit a structural nested mean model in which `qsmk` interacts with all nine confounders, with `education`, `exercise`, and `active` as categories. Summarize the number of parameters, the average effect over all 1,629 smokers, and the spread of the individual effects. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-8
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-9
 #| echo: false
 learnr2::question(
-  "Unlike a saturated marginal structural model E[Y^a] = beta0 + beta1 * a, a one-parameter structural nested model omits true effect modifiers at the risk of misspecification unless treatment effects are allowed to vary across L and then averaged via beta1_hat + (1/n) * sum_i sum_j beta2j_hat * L_ij. Replace the code in that chunk to fit the full multi-parameter IPCW linear structural nested mean model interacting qsmk with main effects of all nine baseline confounders (sex, race, age, categorical education, smokeintensity, smokeyrs, categorical exercise and active, and wt71) on nhefs, summarizing parameter count n_params, standardized ate_full_snmm across all 1,629 baseline rows (3 decimals), and sd_cond_eff, q10_eff, median_eff, and q90_eff (2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to fit a structural nested mean model in which qsmk interacts with all nine confounders, with education, exercise, and active as categories. Summarize the number of parameters, the average effect over all 1,629 smokers, and the spread of the individual effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1195,7 +1245,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-8-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-9-answer
 #| echo: true
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
 fit_cens <- glm(
@@ -1246,19 +1296,19 @@ tibble(
 
 ###
 
-Allowing conditional effects to vary across all `15` main-effect parameters yields individual-profile point predictions spanning `0.70` kg at the `10th` percentile to `6.24` kg at the `90th` percentile (`sd_cond_eff = 2.11` kg), while averaging across all `1,629` baseline smokers recovers `ate_full_snmm = 3.452` kg—matching the `3.446` kg one-parameter estimate to within `0.01` kg.
+The predicted effects vary widely from person to person, with a standard deviation of 2.11 kg. Averaged over all smokers, they give 3.452 kg, almost the same as the one-parameter estimate.
 
-### Exercise 9
+### Exercise 10
 
-Because censoring weights $W_i^C$ and propensity residuals $A_i^{\perp}$ are estimated in preliminary steps, nonparametric bootstrapping resamples the entire `1,629`-person `nhefs` cohort and refits all three stages together. Replace the code in that chunk to set `set.seed(1)` and run `200` bootstrap resamples of `nhefs` for the two-parameter IPCW structural nested mean model (`psi1 + psi2 * smokeintensity`), reporting `parameter`, `estimate`, `boot_se`, and normal-approximation `95%` bounds `ci_low` and `ci_high` (`3` decimals) for `"psi1 (intercept)"`, `"psi2 (per cig/day)"`, and `"Population ATE"`. Render.
+Replace the code to bootstrap the two-parameter model, with `set.seed(1)` and 200 resamples of `nhefs`, refitting all three stages each time. Show the estimate, bootstrap standard error, and 95% interval for each parameter and for the population average. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-9
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-10
 #| echo: false
 learnr2::question(
-  "Because censoring weights W_i^C and propensity residuals A_i^perp are estimated in preliminary steps, nonparametric bootstrapping resamples the entire 1,629-person nhefs cohort and refits all three stages together. Replace the code in that chunk to set set.seed(1) and run 200 bootstrap resamples of nhefs for the two-parameter IPCW structural nested mean model (psi1 + psi2 * smokeintensity), reporting parameter, estimate, boot_se, and normal-approximation 95% bounds ci_low and ci_high (3 decimals) for \"psi1 (intercept)\", \"psi2 (per cig/day)\", and \"Population ATE\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to bootstrap the two-parameter model, with set.seed(1) and 200 resamples of nhefs, refitting all three stages each time. Show the estimate, bootstrap standard error, and 95% interval for each parameter and for the population average. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1267,7 +1317,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-9-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-10-answer
 #| echo: true
 X_ps_m <- model.matrix(
   ~ sex + race + age + I(age^2) + factor(education) +
@@ -1316,19 +1366,19 @@ tibble(
 
 ###
 
-Across `200` resamples, the baseline intercept is `2.860` kg (`boot_se = 0.947`, `95%` CI: `1.004` to `4.715` kg) and the smoking-intensity slope is `0.030` kg per cigarette/day (`boot_se = 0.046`, `95%` CI: `-0.059` to `0.119`), confirming wide uncertainty around whether heavy smokers gain substantially more weight than light smokers upon quitting. Meanwhile, the standardized `Population ATE` stays tightly estimated at `3.477` kg (`boot_se = 0.468`, `95%` CI: `2.560` to `4.394` kg).
+The slope's interval includes zero, so the data cannot say whether heavy smokers gain more weight when they quit. The population average is much more precise, with a bootstrap standard error of 0.468 kg.
 
-### Exercise 10
+### Exercise 11
 
-The estimating-equation sandwich covariance $V_{\text{sand}} = M^{-1} \big(\sum_{C_i=0} U_i U_i^T\big) (M^{-1})^T$ with $U_i = W_i^C A_i^{\perp} H_i(\hat{\psi}) d(L_i)$ provides analytical standard errors (`0.961` and `0.045`, closely matching `boot_se` `0.947` and `0.046`) for conditional contrasts $(1, v) \hat{\psi}$ at any daily cigarette count $v$. Replace the code in that chunk to compute `psi_two` and `V_sand` on `nhefs` and tabulate `cigs_per_day`, `effect_kg`, `se_kg`, `ci_low`, and `ci_high` (`2` decimals) across `cigs_per_day` in `c(5, 10, 20, 30, 40, 50)`. Render.
+Replace the code to compute sandwich standard errors for the two-parameter model, and tabulate the effect, its standard error, and its 95% interval at 5, 10, 20, 30, 40, and 50 cigarettes a day. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-10
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-11
 #| echo: false
 learnr2::question(
-  "The estimating-equation sandwich covariance V_sand = M^(-1) * (sum_{C_i=0} U_i * U_i^T) * (M^(-1))^T with U_i = W_i^C * A_i^perp * H_i(psi_hat) * d(L_i) provides analytical standard errors (0.961 and 0.045, closely matching boot_se 0.947 and 0.046) for conditional contrasts (1, v) * psi_hat at any daily cigarette count v. Replace the code in that chunk to compute psi_two and V_sand on nhefs and tabulate cigs_per_day, effect_kg, se_kg, ci_low, and ci_high (2 decimals) across cigs_per_day in c(5, 10, 20, 30, 40, 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compute sandwich standard errors for the two-parameter model, and tabulate the effect, its standard error, and its 95% interval at 5, 10, 20, 30, 40, and 50 cigarettes a day. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1337,7 +1387,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-10-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-11-answer
 #| echo: true
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
 fit_cens <- glm(
@@ -1387,19 +1437,19 @@ map(c(5, 10, 20, 30, 40, 50), \(v) {
 
 ###
 
-Precision peaks near the cohort center of `20` cigarettes/day (`effect_kg = 3.46`, `se_kg = 0.52`, `95%` CI: `2.44` to `4.48` kg) and flares outward into a bow-tie shape at `5` cigarettes/day (`se_kg = 0.78`) and `50` cigarettes/day (`effect_kg = 4.36`, `se_kg = 1.54`, `95%` CI: `1.34` to `7.38` kg) where data become sparse.
+The estimate is most precise near 20 cigarettes a day, the center of the cohort, with a standard error of 0.52 kg. At 50 cigarettes a day the standard error rises to 1.54 kg, because few people smoked that much.
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in that chunk with an exploratory plot of the estimated conditional causal effect curve (`psi1 + psi2 * cigs` across `1` to `60` cigarettes/day) and its shaded `95%` sandwich confidence ribbon on `nhefs`, overlaid with a dashed horizontal reference line at the one-parameter IPCW estimate (`3.446` kg). Render.
+Replace the code with a rough plot of the estimated effect from 1 to 60 cigarettes a day, with a shaded 95% confidence band and a dashed line at the one-parameter estimate of 3.446 kg. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-11
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with an exploratory plot of the estimated conditional causal effect curve (psi1 + psi2 * cigs across 1 to 60 cigarettes/day) and its shaded 95% sandwich confidence ribbon on nhefs, overlaid with a dashed horizontal reference line at the one-parameter IPCW estimate (3.446 kg). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the estimated effect from 1 to 60 cigarettes a day, with a shaded 95% confidence band and a dashed line at the one-parameter estimate of 3.446 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1410,7 +1460,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-11-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-12-answer
 #| echo: true
 #| fig-alt: "Line chart with shaded 95% confidence band of the estimated 11-year weight gain effect of quitting smoking across baseline smoking intensities from 1 to 60 cigarettes per day in NHEFS, overlaid with a dashed horizontal line at 3.45 kg. The solid line slopes gently upward from 2.89 kg at 1 cigarette/day to 4.66 kg at 60 cigarettes/day, while the dashed 3.45 kg constant line stays entirely inside the shaded confidence band."
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
@@ -1459,19 +1509,19 @@ map(1:60, \(v) {
 
 ###
 
-Across the entire `1` to `60` cigarette/day span, the horizontal `3.446` kg one-parameter benchmark sits comfortably inside the shaded `95%` confidence ribbon of the two-parameter curve, visually confirming that `nhefs` is consistent with both modest dose-dependent amplification and a constant `3.45` kg quitting effect.
+The dashed line stays inside the band everywhere. The data are consistent both with an effect that grows with smoking intensity and with a constant effect of about 3.45 kg.
 
-### Exercise 12
+### Exercise 13
 
-Polish that conditional-effect graphic on `nhefs` into a publication-ready figure. Map color and linetype to distinguish `"Two-Parameter IPCW SNMM (2.86 + 0.030 * cigs/day)"` (solid with shaded `95%` ribbon) from `"One-Parameter IPCW SNMM (3.45 kg)"` (dashed), add a dotted zero-effect line and a bottom-axis rug of baseline `smokeintensity` (`<= 60` cigs/day), format tick labels with `" cigs/day"` and `" kg"` suffixes, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing `+3.01 kg` at `5` cigs/day versus `+4.06 kg` at `40` cigs/day, readable axis titles, and a source caption stating `n = 1,629` baseline and `1,566` uncensored smokers. Render.
+Improve the plot. Label the two estimates in a legend, and add a dotted line at zero and a rug showing baseline `smokeintensity` up to 60. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-12
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-13
 #| echo: false
 learnr2::question(
-  "Polish that conditional-effect graphic on nhefs into a publication-ready figure. Map color and linetype to distinguish \"Two-Parameter IPCW SNMM (2.86 + 0.030 * cigs/day)\" (solid with shaded 95% ribbon) from \"One-Parameter IPCW SNMM (3.45 kg)\" (dashed), add a dotted zero-effect line and a bottom-axis rug of baseline smokeintensity (<= 60 cigs/day), format tick labels with \" cigs/day\" and \" kg\" suffixes, apply a clean minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing +3.01 kg at 5 cigs/day versus +4.06 kg at 40 cigs/day, readable axis titles, and a source caption stating n = 1,629 baseline and 1,566 uncensored smokers. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the two estimates in a legend, and add a dotted line at zero and a rug showing baseline smokeintensity up to 60. Add a title, a subtitle that states the main finding, axis labels, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1482,7 +1532,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-12-answer
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-13-answer
 #| echo: true
 #| fig-alt: "Line chart with shaded blue 95% confidence band comparing the solid blue Two-Parameter IPCW SNMM curve (2.86 + 0.030 * cigs/day) against the dashed red One-Parameter IPCW SNMM line (3.45 kg) across baseline smoking intensities from 1 to 60 cigs/day for NHEFS smokers, with a bottom rug of individual cigarette counts and a dotted line at 0 kg. Point estimates rise from +3.01 kg at 5 cigs/day to +4.06 kg at 40 cigs/day while the band stays strictly above 0 kg and encloses the 3.45 kg constant benchmark everywhere."
 nhefs_c <- nhefs |> mutate(cens = as.integer(is.na(wt82)))
@@ -1577,13 +1627,38 @@ map(1:60, \(v) {
 
 ###
 
-Pairing the bottom-axis rug with the shaded sandwich band explains why the `0.52` kg standard error at `20` cigs/day triples to `1.54` kg at `50` cigs/day: most NHEFS participants cluster at `10`, `20`, `30`, and `40` cigarettes/day (one-half to two packs), leaving very few quitters past two packs a day.
+The rug shows why the band widens: most smokers reported round numbers between half a pack and two packs a day, and very few quitters smoked more.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: closed-form-linear-g-estimation-censoring-weights-and-effect-modification-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the estimated weight gain from quitting at each level of baseline smoking, with a shaded 95% band. The effect rises from about 3.01 kg at 5 cigarettes a day to 4.06 kg at 40, and the band always contains the constant estimate of 3.45 kg.
+
+###
+
+A model with more parameters can describe effect modification, but each extra parameter costs precision. Here the data are consistent with the simpler one-parameter model.
 
 ## Summary
 
-This tutorial covered "Chapter 14: G-Estimation of Structural Nested Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how structural nested mean models parameterize conditional treatment effects without modeling baseline outcomes, how grid-search g-estimation inverts conditional exchangeability tests across candidate counterfactuals, and how closed-form linear g-estimation incorporates censoring weights and effect modification.
+This tutorial covered "Chapter 14: G-Estimation of Structural Nested Models" from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how a structural nested mean model describes the effect of treatment, how g-estimation finds that effect by test inversion or in closed form, and how to add censoring weights and effect modification.
 
-For foundational derivations and modern extensions of structural nested models, see James M. Robins's `1994` *Communications in Statistics — Theory and Methods* article [*Correcting for Non-Compliance in Randomized Trials Using Structural Nested Mean Models*](https://doi.org/10.1080/03610929408831393) and Stijn Vansteelandt and Marshall Joffe's `2014` *Statistical Science* review [*Structural Nested Models and G-Estimation: The Partially Realized Promise*](https://doi.org/10.1214/14-STS493).
+For more, see Robins's [*Correcting for Non-Compliance in Randomized Trials Using Structural Nested Mean Models*](https://doi.org/10.1080/03610929408831393) and Vansteelandt and Joffe's [*Structural Nested Models and G-Estimation: The Partially Realized Promise*](https://doi.org/10.1214/14-STS493).
 
 ### Exercise 1
 
@@ -1607,7 +1682,7 @@ Your answer should look like `https://github.com/your-github-username/g-estimati
 
 ###
 
-Across every g-method applied to NHEFS—inverse probability weighting (`~3.4` to `3.5` kg), parametric g-formula standardization (`~3.5` kg), complete-case grid-search g-estimation (`3.46` kg), censoring-weighted closed-form g-estimation (`3.45` kg), and doubly robust g-estimation (`3.45` kg)—smoking cessation consistently increases `11`-year body weight by roughly `3.5` kg.
+In NHEFS, IP weighting, standardization, and g-estimation all estimate that quitting adds roughly 3.5 kg over 11 years. Agreement among methods that rest on different models makes the estimate more credible.
 
 ### Exercise 2
 
@@ -1635,7 +1710,7 @@ Your answer should look like `https://your-github-username.github.io/g-estimatio
 
 ###
 
-Completing the three g-methods on time-fixed smoking cessation sets up direct comparison with conventional outcome regression and propensity-score adjustment as well as longitudinal structural nested models under treatment-confounder feedback.
+G-estimation models the effect of treatment directly, so it never needs a model for the outcome under no treatment. Adding one, as in the doubly robust estimator, gives a second chance at a correct model.
 
 ## Your Answers
 

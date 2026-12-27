@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 15: Outcome Regression and Propensity Scores from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn when conditional outcome regression estimates stratum-specific versus marginal causal effects and how propensity score stratification, spline adjustment, standardization, and caliper matching adjust for baseline confounding in the National Health and Nutrition Examination Survey Data I Epidemiologic Follow-Up Study (NHEFS).
+This tutorial covers Chapter 15: Outcome Regression and Propensity Scores from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn when an outcome regression estimates an effect within strata and when it estimates an average effect, and how propensity scores adjust for confounding through stratification, regression, standardization, and matching. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Conventional outcome regression and propensity score methods dominate applied empirical research for point treatments measured at baseline. Unlike inverse probability weighting, the parametric g-formula, and g-estimation, standard regression and propensity matching fail when time-varying treatments create treatment-confounder feedback across follow-up visits.
+Outcome regression and propensity scores are the most common ways to adjust for baseline confounding. They work for a treatment given once, but unlike IP weighting, the g-formula, and g-estimation, they fail for treatments that change over time.
 
 ### Exercise 2
 
@@ -103,15 +103,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)** and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **causaldata**, **broom**, and **scales** for modeling NHEFS weight change (`1971`–`1982`). Pairing **marginaleffects** with **MatchIt** (a cousin of **[WeightIt](https://ngreifer.github.io/WeightIt/)** for propensity balancing) lets us compare conditional regression slopes, standardized marginal contrasts, and matched-pair estimates in one workflow.
+**MatchIt** pairs treated and untreated people with similar propensity scores, and its companion **[WeightIt](https://ngreifer.github.io/WeightIt/)** weights them instead. **marginaleffects** turns a fitted model into effects averaged over people.
 
 ## Conditional outcome regression and effect modification
 
-When baseline covariates $L$ suffice for conditional exchangeability and positivity, fitting an outcome model $E[Y \mid A, C = 0, L] = \alpha_0 + \alpha_1 A + \alpha_2 A L + \alpha_3 L$ directly estimates within-stratum treatment effects without inverse probability weights. Using the `1,566` uncensored complete-case smokers in `nhefs_complete`, this section contrasts additive and interaction outcome regressions, separates causal treatment parameters from baseline nuisance parameters, and shows why predictive variable selection corrupts causal inference.
+When the baseline covariates are enough for conditional exchangeability, a regression of the outcome on treatment and covariates estimates the effect of treatment directly. This section fits such models to `nhefs_complete` and shows which of their coefficients have a causal meaning.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that keeps `seqn`, `qsmk`, `wt82_71`, `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71` from `nhefs_complete` and prints the tibble. Render.
+Add a new chunk to `analysis.qmd` that prints `nhefs_complete`, keeping `seqn`, `qsmk`, `wt82_71`, `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -119,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that keeps seqn, qsmk, wt82_71, sex, race, age, education, smokeintensity, smokeyrs, exercise, active, and wt71 from nhefs_complete and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk to analysis.qmd that prints nhefs_complete, keeping seqn, qsmk, wt82_71, sex, race, age, education, smokeintensity, smokeyrs, exercise, active, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -139,11 +139,11 @@ nhefs_complete |>
 
 ###
 
-Each of the `1,566` rows in `nhefs_complete` represents an adult cigarette smoker interviewed in `1971` and weighed again in `1982` with complete data on smoking cessation (`qsmk`, coded `1` for quitters and `0` for continuing smokers), eleven-year weight change (`wt82_71`, in kilograms), and all nine baseline confounders $L$. Conditioning on the entire vector $L$ turns a structural model into a "faux marginal structural model" whose stabilized inverse probability weights equal `1` for everyone.
+Each of the 1,566 rows is a smoker seen in 1971 and again in 1982. `qsmk` is 1 for quitters, `wt82_71` is weight change in kilograms, and the other variables, apart from the id `seqn`, are the nine baseline confounders.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize `nhefs_complete` by `qsmk`, reporting group size `n`, the mean and standard deviation of `wt82_71`, and the baseline means of `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
+Replace the code in that chunk so that, for quitters and for continuing smokers, it shows the number of people, the mean and standard deviation of `wt82_71`, and the mean `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -151,7 +151,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize nhefs_complete by qsmk, reporting group size n, the mean and standard deviation of wt82_71, and the baseline means of age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that, for quitters and for continuing smokers, it shows the number of people, the mean and standard deviation of wt82_71, and the mean age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -177,11 +177,11 @@ nhefs_complete |>
 
 ###
 
-The `403` quitters gained `4.53` kg on average (`SD = 8.75`) compared with `1.98` kg (`SD = 7.45`) among the `1,163` continuing smokers, an unadjusted difference of `2.54` kg. Quitters also entered the cohort `3.4` years older (`46.2` vs. `42.8` years) and smoked fewer cigarettes per day (`18.6` vs. `21.2`), and older adults tend to gain less weight over a decade, creating downward confounding in the raw contrast.
+Quitters gained 4.53 kg against 1.98 kg for continuing smokers, a crude difference of 2.54 kg. Quitters were also older, and older adults tend to gain less weight, so the crude difference understates the effect.
 
 ### Exercise 3
 
-Replace the code in that chunk to compare two ordinary least squares regressions of `wt82_71` on `nhefs_complete`: an unadjusted model with `qsmk` alone, and an additive multivariable model adjusting for `sex`, `race`, categorical `education`, categorical `exercise`, categorical `active`, and linear plus quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Extract the `qsmk` row with `95%` confidence intervals from each model and display them together (`model`, `estimate`, `std.error`, `conf.low`, `conf.high`). Render.
+Replace the code in that chunk so that it compares the `qsmk` coefficient from two linear regressions of `wt82_71`: on `qsmk` alone, and on `qsmk` plus the nine confounders. Treat `education`, `exercise`, and `active` as categories, and add squares of `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -189,7 +189,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare two ordinary least squares regressions of wt82_71 on nhefs_complete: an unadjusted model with qsmk alone, and an additive multivariable model adjusting for sex, race, categorical education, categorical exercise, categorical active, and linear plus quadratic terms for age, smokeintensity, smokeyrs, and wt71. Extract the qsmk row with 95% confidence intervals from each model and display them together (model, estimate, std.error, conf.low, conf.high). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares the qsmk coefficient from two linear regressions of wt82_71: on qsmk alone, and on qsmk plus the nine confounders. Treat education, exercise, and active as categories, and add squares of age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -221,11 +221,11 @@ bind_rows(
 
 ###
 
-Adjusting for all nine baseline confounders shifts the estimated smoking-cessation weight gain from `2.54` kg (`95%` CI `[1.66, 3.43]`) up to `3.46` kg (`95%` CI `[2.60, 4.32]`). Because the additive model omits product terms between `qsmk` and $L$, it assumes zero effect modification on the additive scale, making `3.46` kg an estimate of both every covariate stratum's conditional effect and the population average treatment effect.
+Adjusting for the nine confounders raises the estimate from 2.54 kg to 3.46 kg. The model has no product terms between `qsmk` and the confounders, so it assumes the same effect in every stratum, and 3.46 kg is also the average effect.
 
 ### Exercise 4
 
-Replace the code in that chunk to fit that same additive multivariable model and display the coefficient rows (`term`, `estimate`, `std.error`, `conf.low`, `conf.high`) for `qsmk`, `age`, `smokeintensity`, and `wt71`. Render.
+Replace the code in that chunk so that it shows the adjusted model's coefficients for `qsmk`, `age`, `smokeintensity`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -233,7 +233,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit that same additive multivariable model and display the coefficient rows (term, estimate, std.error, conf.low, conf.high) for qsmk, age, smokeintensity, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the adjusted model's coefficients for qsmk, age, smokeintensity, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -257,11 +257,11 @@ lm(
 
 ###
 
-Under conditional counterfactual expectation $E[Y^{a, c=0} \mid L] = \beta_0 + \beta_1 a + \beta_3 L$, only $\hat{\beta}_1 = 3.46$ kg carries a causal interpretation under conditional exchangeability of `qsmk` given $L$. Baseline coefficients such as `age` (`0.363`) and `wt71` (`0.037`) are nuisance parameters describing how untreated counterfactual weight change $E[Y^{a=0, c=0} \mid L]$ varies across $L$, and reading them as causal effects commits the "Table 2 fallacy" because $L$ itself remains unadjusted for upstream confounders and conditions on downstream mediators like `qsmk`.
+Only the `qsmk` coefficient, 3.46 kg, has a causal meaning. The coefficients for `age` and `wt71` describe how weight change varies with baseline traits, and reading them as causal effects is called the Table 2 fallacy.
 
 ### Exercise 5
 
-Replace the code in that chunk to test how nuisance-parameter functional forms affect the treatment slope: compare the `qsmk` estimate and `95%` confidence interval across an unadjusted model, a model with linear terms only for `age`, `smokeintensity`, `smokeyrs`, and `wt71` (plus `sex`, `race`, categorical `education`, `exercise`, and `active`), and the full specification adding quadratic terms for those four continuous confounders. Render.
+Replace the code in that chunk so that it compares the `qsmk` estimate from three models: no confounders, the nine confounders without squared terms, and the nine confounders with them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -269,7 +269,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to test how nuisance-parameter functional forms affect the treatment slope: compare the qsmk estimate and 95% confidence interval across an unadjusted model, a model with linear terms only for age, smokeintensity, smokeyrs, and wt71 (plus sex, race, categorical education, exercise, and active), and the full specification adding quadratic terms for those four continuous confounders. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares the qsmk estimate from three models: no confounders, the nine confounders without squared terms, and the nine confounders with them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -309,11 +309,11 @@ bind_rows(
 
 ###
 
-Adding quadratic baseline terms nudges the estimated smoking-cessation effect from `3.38` kg (`95%` CI `[2.52, 4.25]`) to `3.46` kg (`[2.60, 4.32]`) because age and baseline weight relate nonlinearly to subsequent weight change. Outcome regression trades away sensitivity to treatment-model misspecification (the nuisance model in IP weighting and g-estimation) in exchange for requiring an accurate functional form for $E[Y^{a=0, c=0} \mid L]$.
+Adding the squared terms moves the estimate from 3.38 kg to 3.46 kg. Outcome regression is only as good as its model of how the confounders relate to the outcome.
 
 ### Exercise 6
 
-Replace the code in that chunk to extend the full quadratic outcome regression with a product term between `qsmk` and `smokeintensity`, displaying the tidy coefficient rows (`term`, `estimate`, `std.error`, `conf.low`, `conf.high`) for both `qsmk` terms. Render.
+Replace the code in that chunk so that the full model also lets the effect of `qsmk` depend on `smokeintensity`. Show the two coefficients that involve `qsmk`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -321,7 +321,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to extend the full quadratic outcome regression with a product term between qsmk and smokeintensity, displaying the tidy coefficient rows (term, estimate, std.error, conf.low, conf.high) for both qsmk terms. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that the full model also lets the effect of qsmk depend on smokeintensity. Show the two coefficients that involve qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -345,11 +345,11 @@ lm(
 
 ###
 
-Once the product term `qsmk:smokeintensity` (`0.047` kg per daily cigarette, `95%` CI `[-0.022, 0.116]`) enters the regression, the main `qsmk` coefficient drops to `2.56` kg (`[0.97, 4.15]`) with a nearly doubled standard error (`0.809` vs. `0.438`). That `2.56` kg figure no longer estimates the average treatment effect in the cohort, because it extrapolates the quitting contrast to a baseline smoking intensity of `0` cigarettes per day.
+With the product term in the model, the main `qsmk` coefficient falls to 2.56 kg. It is now the effect for someone who smokes 0 cigarettes a day, which describes nobody in this cohort of smokers.
 
 ### Exercise 7
 
-Replace the code in that chunk to fit the `qsmk` by `smokeintensity` interaction model and use **marginaleffects** to compute the conditional causal effect of quitting (`estimate`, `std.error`, `conf.low`, `conf.high`) at baseline smoking intensities of `5`, `20`, and `40` cigarettes per day. Render.
+Replace the code in that chunk so that it uses **marginaleffects** with this interaction model to estimate the effect of quitting for people who smoke 5, 20, and 40 cigarettes a day. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -357,7 +357,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit the qsmk by smokeintensity interaction model and use marginaleffects to compute the conditional causal effect of quitting (estimate, std.error, conf.low, conf.high) at baseline smoking intensities of 5, 20, and 40 cigarettes per day. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses marginaleffects with this interaction model to estimate the effect of quitting for people who smoke 5, 20, and 40 cigarettes a day. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -386,11 +386,11 @@ comparisons(
 
 ###
 
-Evaluating $\hat{\beta}_1 + \hat{\beta}_2 \cdot \text{smokeintensity}$ yields an estimated weight gain from quitting of `2.79` kg (`95%` CI `[1.48, 4.10]`) among `5`-cigarette-per-day light smokers, `3.49` kg (`[2.63, 4.35]`) at a pack per day (`20`), and `4.43` kg (`[2.76, 6.09]`) at two packs per day (`40`). Precision peaks near `20` cigarettes per day (`SE = 0.439`), right at the center of the empirical smoking-intensity distribution, and widens toward both extremes.
+The estimated effect of quitting rises from 2.79 kg at 5 cigarettes a day to 4.43 kg at 40. The estimate is most precise near 20 cigarettes a day, the center of the data.
 
 ### Exercise 8
 
-Replace the code in that chunk to compare three estimates from the interaction specification side by side (`quantity`, `estimate`, `std.error`, `conf.low`, `conf.high`): the uncentered `qsmk` main slope, the `qsmk` main slope when `smokeintensity` in the interaction is centered at its sample mean, and the standardized marginal average treatment effect averaged across all `1,566` individuals via **marginaleffects**. Render.
+Replace the code in that chunk so that it compares three numbers from the interaction model: the `qsmk` coefficient, the `qsmk` coefficient when `smokeintensity` is centered at its mean, and the effect averaged over all 1,566 people. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -398,7 +398,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare three estimates from the interaction specification side by side (quantity, estimate, std.error, conf.low, conf.high): the uncentered qsmk main slope, the qsmk main slope when smokeintensity in the interaction is centered at its sample mean, and the standardized marginal average treatment effect averaged across all 1,566 individuals via marginaleffects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares three numbers from the interaction model: the qsmk coefficient, the qsmk coefficient when smokeintensity is centered at its mean, and the effect averaged over all 1,566 people. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -439,11 +439,11 @@ bind_rows(
 
 ###
 
-Centering `smokeintensity` at its cohort mean (`20.5` cigarettes/day) moves the `qsmk` main slope from `2.56` kg (`SE = 0.809`) to `3.52` kg (`SE = 0.440`, `95%` CI `[2.65, 4.38]`), matching the standardized marginal average treatment effect across all `1,566` smokers. That exact agreement holds only for linear models with linear interactions, whereas logistic and nonlinear link functions require standardization over the empirical distribution of $L$ to recover the marginal effect.
+Centering `smokeintensity` at its mean of 20.5 moves the coefficient to 3.52 kg, the same as the average effect. That agreement holds only for linear models, so other models need standardization to get an average effect.
 
 ### Exercise 9
 
-Replace the code in that chunk to use the interaction outcome model (`fit_int`) and **marginaleffects** to compare three marginal target estimands side by side (`target`, `estimate`, `std.error`, `conf.low`, `conf.high`): the average treatment effect in the entire `1,566`-person cohort (ATE), the average effect among the `403` actual quitters (ATT), and the average effect among the `1,163` continuing smokers (ATU). Render.
+Replace the code in that chunk so that it uses the interaction model to estimate three average effects: in the whole cohort, among the quitters, and among the continuing smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -451,7 +451,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to use the interaction outcome model (fit_int) and marginaleffects to compare three marginal target estimands side by side (target, estimate, std.error, conf.low, conf.high): the average treatment effect in the entire 1,566-person cohort (ATE), the average effect among the 403 actual quitters (ATT), and the average effect among the 1,163 continuing smokers (ATU). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses the interaction model to estimate three average effects: in the whole cohort, among the quitters, and among the continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -488,11 +488,11 @@ bind_rows(
 
 ###
 
-Because actual quitters smoked fewer cigarettes per day at baseline than continuing smokers (`18.6` vs. `21.2`) and smoking intensity positively modifies quitting weight gain, the estimated ATT (`3.43` kg, `95%` CI `[2.57, 4.29]`) sits slightly below both the overall ATE (`3.52` kg) and the ATU (`3.55` kg). Whenever treatment effects vary across $L$, two valid estimators can differ purely because one weights strata by the full cohort and the other weights strata by the treated subgroup.
+The effect among quitters, 3.43 kg, is slightly below the effect in the whole cohort, 3.52 kg, because quitters smoked less at baseline. When effects vary across people, the answer depends on whose average you want.
 
 ### Exercise 10
 
-Replace the code in that chunk to test why predictive variable-selection criteria fail in causal outcome regression: set `set.seed(1)`, simulate a post-treatment follow-up clinic indicator `clinic_followup = rbinom(n(), 1, plogis(-1.5 + 1.8 * qsmk + 0.12 * wt82_71))` caused by both quitting and weight gain, and compare model $R^2$ (`r_sq`) and the `qsmk` estimate (`estimate`, `std.error`, `conf.low`, `conf.high`) between the valid baseline-confounder OLS model and an OLS model that also includes `clinic_followup`. Render.
+Replace the code in that chunk so that it adds a made-up `clinic_followup`, drawn with `set.seed(1)` as `rbinom(n(), 1, plogis(-1.5 + 1.8 * qsmk + 0.12 * wt82_71))`, so that quitting and weight gain both cause it. Compare the R-squared and the `qsmk` estimate of the adjusted model with and without it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -500,7 +500,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: conditional-outcome-regression-and-effect-modification-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to test why predictive variable-selection criteria fail in causal outcome regression: set set.seed(1), simulate a post-treatment follow-up clinic indicator clinic_followup = rbinom(n(), 1, plogis(-1.5 + 1.8 * qsmk + 0.12 * wt82_71)) caused by both quitting and weight gain, and compare model R^2 (r_sq) and the qsmk estimate (estimate, std.error, conf.low, conf.high) between the valid baseline-confounder OLS model and an OLS model that also includes clinic_followup. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adds a made-up clinic_followup, drawn with set.seed(1) as rbinom(n(), 1, plogis(-1.5 + 1.8 qsmk + 0.12 wt82_71)), so that quitting and weight gain both cause it. Compare the R-squared and the qsmk estimate of the adjusted model with and without it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -547,11 +547,11 @@ bind_rows(
 
 ###
 
-Conditioning on the post-treatment collider `clinic_followup` boosts in-sample $R^2$ from `0.147` to `0.228`, so automated stepwise or machine-learning feature selectors built for prediction would retain it eagerly. Yet opening the collider path $A \rightarrow \text{clinic\_followup} \leftarrow Y$ slashes the estimated quitting effect from `3.46` kg (`[2.60, 4.32]`) to `1.21` kg (`[0.32, 2.10]`), proving that higher predictive accuracy never validates a causal adjustment set.
+Adding `clinic_followup` raises R-squared from 0.147 to 0.228 but drags the estimate from 3.46 kg to 1.21 kg. A variable caused by both treatment and outcome is a collider, and a better fit never justifies adjusting for one.
 
 ### Exercise 11
 
-Replace the code in that chunk to build a rough plot showing how the conditional quitting effect and its `95%` confidence band from the `qsmk` by `smokeintensity` interaction model vary across baseline smoking intensities from `5` to `50` cigarettes per day, overlaid with a dashed horizontal line at the `3.46` kg constant-effect estimate from the additive model. Render.
+Replace the code in that chunk with a plot of the effect of quitting from the interaction model, with its 95% confidence band, across 5 to 50 cigarettes a day. Add a dashed line at 3.46 kg, the estimate from the model without interaction. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -559,7 +559,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: conditional-outcome-regression-and-effect-modification-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to build a rough plot showing how the conditional quitting effect and its 95% confidence band from the qsmk by smokeintensity interaction model vary across baseline smoking intensities from 5 to 50 cigarettes per day, overlaid with a dashed horizontal line at the 3.46 kg constant-effect estimate from the additive model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of the effect of quitting from the interaction model, with its 95% confidence band, across 5 to 50 cigarettes a day. Add a dashed line at 3.46 kg, the estimate from the model without interaction. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -594,11 +594,11 @@ comparisons(
 
 ###
 
-The upward-sloping interaction line crosses the flat `3.46` kg additive-model benchmark right near `19` cigarettes per day, where the bulk of NHEFS smokers cluster. Above `35` cigarettes per day, sparse data widen the `95%` confidence ribbon past `3` kg in vertical span even under a strict linear interaction constraint.
+The line crosses the 3.46 kg benchmark near 19 cigarettes a day, where most smokers are. Above 35 cigarettes a day the data are sparse, and the band widens.
 
 ### Exercise 12
 
-Polish that conditional outcome-regression figure into a publication-ready graphic. Map color and linetype to distinguish `"Interaction Model E[Y^1 - Y^0 | L]"` (solid with a shaded `95%` band) from `"No-Interaction Benchmark (3.46 kg)"` (dashed), format the horizontal axis in `" cigs/day"` and the vertical axis in `" kg"`, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `2.79` kg (`5` cigs/day) and `4.43` kg (`40` cigs/day) conditional estimates against `3.46` kg, readable axis labels, and a source caption. Render.
+Finish the plot. Give the two lines a legend, and label the axes in cigarettes a day and kg. Add a title, a subtitle with the takeaway, and a caption naming NHEFS as the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -606,7 +606,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: conditional-outcome-regression-and-effect-modification-12
 #| echo: false
 learnr2::question(
-  "Polish that conditional outcome-regression figure into a publication-ready graphic. Map color and linetype to distinguish \"Interaction Model E[Y^1 - Y^0 | L]\" (solid with a shaded 95% band) from \"No-Interaction Benchmark (3.46 kg)\" (dashed), format the horizontal axis in \" cigs/day\" and the vertical axis in \" kg\", apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 2.79 kg (5 cigs/day) and 4.43 kg (40 cigs/day) conditional estimates against 3.46 kg, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Give the two lines a legend, and label the axes in cigarettes a day and kg. Add a title, a subtitle with the takeaway, and a caption naming NHEFS as the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -683,9 +683,34 @@ comparisons(
 
 ###
 
-Plotting both fits side by side clarifies what outcome regression buys and risks: omitting interactions collapses every stratum and the marginal ATE onto `3.46` kg, whereas adding product terms exposes potential heterogeneity across smoking intensity while remaining vulnerable to baseline nuisance-model misspecification.
+Without a product term, the model forces every stratum's effect to equal 3.46 kg. With one, it can show how the effect changes with smoking intensity, but it still depends on getting the rest of the model right.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: conditional-outcome-regression-and-effect-modification-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the estimated weight gain from quitting at each level of baseline smoking. The effect rises from 2.79 kg at 5 cigarettes a day to 4.43 kg at 40, and crosses the 3.46 kg estimate of the model without interaction near 19 cigarettes a day.
+
+###
+
+Effect modification means that the effect of a treatment differs across levels of another variable. Here heavier smokers seem to gain more from quitting, though the 95% interval for the product term, from -0.022 to 0.116, includes zero.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -696,7 +721,7 @@ Estimate conditional and marginal effects via outcome regression
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: conditional-outcome-regression-and-effect-modification-13
+#| label: conditional-outcome-regression-and-effect-modification-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Estimate conditional and marginal effects via outcome regression In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -715,15 +740,15 @@ a4c91e2 (HEAD -> main, origin/main) Estimate conditional and marginal effects vi
 
 ###
 
-Rather than modeling how nine baseline confounders directly predict eleven-year weight change, propensity score methods shift the parametric modeling burden onto predicting treatment assignment $\Pr[A = 1 \mid L]$ and compressing $L$ into a single scalar balancing score.
+Propensity score methods move the modeling from the outcome to the treatment. They model each person's probability of quitting given the nine confounders, and that one number stands in for all nine.
 
 ## Propensity scores: overlap, stratification, and matching
 
-Paul Rosenbaum and Donald Rubin (`1983`) proved that if baseline covariates $L$ render treatment groups conditionally exchangeable ($Y^a \perp\!\!\!\perp A \mid L$), then conditioning on the scalar propensity score $e(L) = \Pr[A = 1 \mid L]$ (written $\pi(L)$ in *What If*) also suffices for conditional exchangeability ($Y^a \perp\!\!\!\perp A \mid e(L)$). This section estimates $\hat{e}(L)$ via logistic regression on `nhefs_complete`, diagnoses empirical overlap and upper-tail nonpositivity, compares decile stratification, spline regression, standardization, and `1:1` caliper matching, and visualizes propensity overlap across `1,566` smokers.
+Rosenbaum and Rubin (1983) showed that if the covariates make treatment groups exchangeable, so does a single number, the propensity score: each person's probability of treatment given those covariates. This section estimates propensity scores in `nhefs_complete`, checks their overlap, and uses them to estimate the effect of quitting.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that fits a logistic regression of `qsmk` on `sex`, `race`, categorical `education`, categorical `exercise`, categorical `active`, and linear plus quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71` on `nhefs_complete`, computes each smoker's predicted propensity score `ps`, and summarizes `n`, `min_ps`, `mean_ps`, `sd_ps`, `median_ps`, and `max_ps` by `qsmk`. Render.
+Start a new chunk that fits a logistic regression of `qsmk` on the nine confounders, with the same categories and squared terms. For quitters and for continuing smokers, summarize each person's predicted probability of quitting, the propensity score. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -731,7 +756,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: propensity-scores-overlap-stratification-and-matching-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that fits a logistic regression of qsmk on sex, race, categorical education, categorical exercise, categorical active, and linear plus quadratic terms for age, smokeintensity, smokeyrs, and wt71 on nhefs_complete, computes each smoker's predicted propensity score ps, and summarizes n, min_ps, mean_ps, sd_ps, median_ps, and max_ps by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that fits a logistic regression of qsmk on the nine confounders, with the same categories and squared terms. For quitters and for continuing smokers, summarize each person's predicted probability of quitting, the propensity score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -765,11 +790,11 @@ nhefs_complete |>
 
 ###
 
-In a `1:1` randomized clinical trial, the true propensity score equals `0.500` for every participant regardless of $L$. Across `nhefs_complete`, actual quitters (`qsmk == 1`) average an estimated quitting probability of `0.309` (range `0.060` to `0.777`) versus `0.239` (range `0.051` to `0.681`) among continuing smokers, quantifying systematic confounding by baseline traits $L$.
+In a randomized trial with equal arms, everyone's propensity score would be 0.5. Here quitters average 0.309 and continuing smokers 0.239, so baseline traits predict who quits.
 
 ### Exercise 2
 
-Replace the code in that chunk to attach `ps` from that same logistic model and inspect the empirical positivity boundaries: keep the smoker with the lowest overall `ps` alongside every smoker whose `ps` exceeds the maximum `ps` observed among continuing smokers (`qsmk == 0`), sorted by `ps`, displaying `seqn`, `qsmk`, `age`, `sex`, `smokeintensity`, `smokeyrs`, `wt71`, `ps`, and `wt82_71`. Render.
+Replace the code in that chunk so that it shows the smoker with the lowest propensity score and every smoker whose score is above the highest score among continuing smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -777,7 +802,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: propensity-scores-overlap-stratification-and-matching-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to attach ps from that same logistic model and inspect the empirical positivity boundaries: keep the smoker with the lowest overall ps alongside every smoker whose ps exceeds the maximum ps observed among continuing smokers (qsmk == 0), sorted by ps, displaying seqn, qsmk, age, sex, smokeintensity, smokeyrs, wt71, ps, and wt82_71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the smoker with the lowest propensity score and every smoker whose score is above the highest score among continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -805,11 +830,11 @@ nhefs_complete |>
 
 ###
 
-Participant `22941` (`32` years old, `40` cigarettes/day) carries the lowest estimated propensity score at `0.051`, while participant `24949` (`72` years old, `4` cigarettes/day for `7` years) reaches `0.777`. Three quitters (`seqn` `14983`, `24817`, and `24949`, with `ps` from `0.717` to `0.777`) sit above the highest continuing-smoker propensity (`0.681`), creating an upper tail with zero untreated observations where regression extrapolates smoothly while strict matching drops cases.
+Three quitters have scores from 0.717 to 0.777, above the highest score among continuing smokers, 0.681. No untreated person resembles them, so a regression must extrapolate to them and matching must drop them.
 
 ### Exercise 3
 
-Replace the code in that chunk to check the balancing-score property ($A \perp\!\!\!\perp L \mid e(L)$): compare baseline group means of `age`, `smokeintensity`, `smokeyrs`, and `wt71` plus the standard deviation of `smokeintensity` (`sd_cigs`) by `qsmk` in the full unadjusted cohort versus inside the narrow propensity band `0.23 <= ps <= 0.27`. Render.
+Replace the code in that chunk so that it compares quitters with continuing smokers on mean `age`, `smokeintensity`, `smokeyrs`, and `wt71`, and on the spread of `smokeintensity`, first in the whole cohort and then among people with scores from 0.23 to 0.27. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -817,7 +842,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: propensity-scores-overlap-stratification-and-matching-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to check the balancing-score property (A independent of L given e(L)): compare baseline group means of age, smokeintensity, smokeyrs, and wt71 plus the standard deviation of smokeintensity (sd_cigs) by qsmk in the full unadjusted cohort versus inside the narrow propensity band 0.23 <= ps <= 0.27. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares quitters with continuing smokers on mean age, smokeintensity, smokeyrs, and wt71, and on the spread of smokeintensity, first in the whole cohort and then among people with scores from 0.23 to 0.27. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -866,19 +891,44 @@ bind_rows(
 
 ###
 
-Inside `0.23 <= ps <= 0.27`, individual smokers still vary widely in daily cigarettes (`sd_cigs` around `10.5`), because two very different covariate profiles can produce the same quitting probability. Yet group means align closely between quitters and continuing smokers (`45.4` vs. `45.2` years of age and `73.5` vs. `73.2` kg baseline weight, down from `3.4`-year and `2.1`-kg unadjusted gaps), illustrating how a balancing score equalizes covariate *distributions* without requiring identical individuals.
+Within the narrow band, quitters and continuing smokers have nearly the same mean age, 45.4 and 45.2 years. That makes the propensity score a balancing score: people with the same score have, on average, the same covariates, even though they differ one by one.
 
 ### Exercise 4
 
-Replace the code in that chunk to partition all `1,566` smokers into `10` equal-sized propensity-score deciles (`ps_decile`) and summarize each decile's continuing-smoker count `n_0`, quitter count `n_1`, group mean propensity scores `mean_ps_0` and `mean_ps_1`, and within-decile mean weight-gain contrast `diff_wt`, printing all `10` rows. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does it mean that the propensity score is a balancing score?
 
 ```{r}
 #| label: propensity-scores-overlap-stratification-and-matching-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to partition all 1,566 smokers into 10 equal-sized propensity-score deciles (ps_decile) and summarize each decile's continuing-smoker count n_0, quitter count n_1, group mean propensity scores mean_ps_0 and mean_ps_1, and within-decile mean weight-gain contrast diff_wt, printing all 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does it mean that the propensity score is a balancing score?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It means that among people with the same propensity score, treated and untreated people have, on average, the same baseline covariates. Comparing them at the same score therefore adjusts for those covariates.
+
+###
+
+The propensity score balances only the covariates in its model. An unmeasured confounder stays as unbalanced as it was before.
+
+### Exercise 5
+
+Replace the code in that chunk so that it splits all 1,566 smokers into 10 equal-sized groups by propensity score. For each decile, show the number of continuing smokers and of quitters, each group's mean score, and the difference in mean weight change. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propensity-scores-overlap-stratification-and-matching-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it splits all 1,566 smokers into 10 equal-sized groups by propensity score. For each decile, show the number of continuing smokers and of quitters, each group's mean score, and the difference in mean weight change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -887,7 +937,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-4-answer
+#| label: propensity-scores-overlap-stratification-and-matching-5-answer
 #| echo: true
 ps_fit <- glm(
   qsmk ~ sex + race + age + I(age^2) + factor(education) +
@@ -916,19 +966,19 @@ nhefs_complete |>
 
 ###
 
-Across the `10` deciles (`156` to `157` smokers per stratum), the number of quitters climbs steadily from `11` in decile `1` to `76` in decile `10`, while stratum-specific weight-gain differences bounce noisily from `0.21` kg in decile `1` to `5.84` kg in decile `7`. Notice decile `10`, where quitters still average a noticeably higher propensity score than continuing smokers (`0.520` vs. `0.486`), showing how coarsening a continuous score into bins leaves residual confounding inside wide tail strata.
+Quitters rise from 11 in the first decile to 76 in the tenth. Within the tenth decile, quitters still have higher scores than continuing smokers, 0.520 against 0.486, so wide bins leave some confounding behind.
 
-### Exercise 5
+### Exercise 6
 
-Replace the code in that chunk to compare two decile-based propensity estimators (`method`, `estimate`, `std.error`, `conf.low`, `conf.high`): an additive regression of `wt82_71` on `qsmk` and categorical `ps_decile` indicators, versus a decile-interaction model (`qsmk` crossed with `ps_decile`) standardized across all `1,566` individuals using **marginaleffects**. Render.
+Replace the code in that chunk so that it estimates the effect of quitting two ways from the deciles: a regression of `wt82_71` on `qsmk` and the decile, and a model that lets the effect differ by decile, averaged over all 1,566 people. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-5
+#| label: propensity-scores-overlap-stratification-and-matching-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare two decile-based propensity estimators (method, estimate, std.error, conf.low, conf.high): an additive regression of wt82_71 on qsmk and categorical ps_decile indicators, versus a decile-interaction model (qsmk crossed with ps_decile) standardized across all 1,566 individuals using marginaleffects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it estimates the effect of quitting two ways from the deciles: a regression of wt82_71 on qsmk and the decile, and a model that lets the effect differ by decile, averaged over all 1,566 people. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -937,7 +987,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-5-answer
+#| label: propensity-scores-overlap-stratification-and-matching-6-answer
 #| echo: true
 ps_fit <- glm(
   qsmk ~ sex + race + age + I(age^2) + factor(education) +
@@ -968,19 +1018,19 @@ bind_rows(
 
 ###
 
-Pooling across decile indicators without product terms estimates a `3.36` kg (`95%` CI `[2.46, 4.26]`) quitting effect by weighting deciles according to within-decile treatment variance (`n_0 * n_1 / (n_0 + n_1)`), whereas standardizing the decile-interaction model weights every decile equally (`1/10` each) and yields `3.29` kg (`[2.33, 4.25]`). Both sit slightly below the `3.46`–`3.52` kg full-regression estimates because `10` discrete bins imperfectly adjust for continuous propensity variation within deciles `1` and `10`.
+The two decile estimates are 3.36 kg and 3.29 kg, a little below the 3.46 kg from outcome regression. Ten bins only roughly adjust for a continuous score.
 
-### Exercise 6
+### Exercise 7
 
-Replace the code in that chunk to keep `ps` continuous rather than binning it, comparing three outcome models side by side (`method`, `estimate`, `std.error`, `conf.low`, `conf.high`): linear covariate adjustment (`wt82_71` on `qsmk` and linear `ps`), natural cubic spline adjustment (`wt82_71` on `qsmk` and a `4`-degree-of-freedom natural cubic spline of `ps`), and propensity standardization (`qsmk` interacted with that `4`-degree-of-freedom natural cubic spline of `ps`, averaged over all `1,566` individuals). Render.
+Replace the code in that chunk so that it adjusts for the propensity score as a continuous variable, three ways: a linear term, a natural spline with 4 degrees of freedom, and that spline interacted with `qsmk` and averaged over everyone. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-6
+#| label: propensity-scores-overlap-stratification-and-matching-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to keep ps continuous rather than binning it, comparing three outcome models side by side (method, estimate, std.error, conf.low, conf.high): linear covariate adjustment (wt82_71 on qsmk and linear ps), natural cubic spline adjustment (wt82_71 on qsmk and a 4-degree-of-freedom natural cubic spline of ps), and propensity standardization (qsmk interacted with that 4-degree-of-freedom natural cubic spline of ps, averaged over all 1,566 individuals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adjusts for the propensity score as a continuous variable, three ways: a linear term, a natural spline with 4 degrees of freedom, and that spline interacted with qsmk and averaged over everyone. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -989,7 +1039,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-6-answer
+#| label: propensity-scores-overlap-stratification-and-matching-7-answer
 #| echo: true
 ps_fit <- glm(
   qsmk ~ sex + race + age + I(age^2) + factor(education) +
@@ -1021,19 +1071,19 @@ bind_rows(
 
 ###
 
-Conditioning on continuous $\hat{e}(L)$ eliminates within-bin coarsening bias and brings the estimates right back to `3.45` kg (`[2.55, 4.36]`) for linear `ps`, `3.41` kg (`[2.51, 4.31]`) for additive cubic splines, and `3.38` kg (`[2.42, 4.34]`) after standardizing over treatment-by-spline interactions. Because $\hat{e}(L)$ compresses nine confounders into one dimension, flexible splines easily protect against nonlinear relationships between propensity and weight gain, though standard errors above ignore first-stage uncertainty in estimating $\hat{e}(L)$.
+Using the score as a continuous variable brings the estimates back to between 3.38 kg and 3.45 kg. These standard errors ignore the uncertainty from estimating the propensity score itself.
 
-### Exercise 7
+### Exercise 8
 
-Replace the code in that chunk to perform `1:1` nearest-neighbor propensity score matching without replacement using **MatchIt** on `nhefs_complete` (with the same nine-confounder quadratic logistic formula and a `0.1` standard-deviation caliper), print the matched-versus-unmatched sample count matrix, and summarize `n`, `min_ps`, `mean_ps`, and `max_ps` of the matched propensity score (`distance`) by `qsmk`. Render.
+Replace the code in that chunk so that it uses **MatchIt** to match each quitter to one continuing smoker with a similar propensity score, using the nine confounders and a caliper of 0.1. Show how many people were matched, and the matched scores in each group. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-7
+#| label: propensity-scores-overlap-stratification-and-matching-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to perform 1:1 nearest-neighbor propensity score matching without replacement using MatchIt on nhefs_complete (with the same nine-confounder quadratic logistic formula and a 0.1 standard-deviation caliper), print the matched-versus-unmatched sample count matrix, and summarize n, min_ps, mean_ps, and max_ps of the matched propensity score (distance) by qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it uses MatchIt to match each quitter to one continuing smoker with a similar propensity score, using the nine confounders and a caliper of 0.1. Show how many people were matched, and the matched scores in each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1042,7 +1092,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-7-answer
+#| label: propensity-scores-overlap-stratification-and-matching-8-answer
 #| echo: true
 m_out <- matchit(
   qsmk ~ sex + race + age + I(age^2) + factor(education) +
@@ -1067,19 +1117,19 @@ match.data(m_out) |>
 
 ###
 
-Pairing each quitter to one continuing smoker within `0.1` propensity standard deviations retains `387` matched pairs (`774` total smokers), discarding `776` surplus continuing smokers and excluding `16` high-propensity quitters whose scores lack nearby untreated matches (capping `max_ps` at `0.666` instead of `0.777`). While caliper pruning enforces overlap automatically, it defines the analytic population by an opaque propensity threshold rather than clinically transportable criteria like age or smoking duration.
+Matching keeps 387 pairs and drops 16 quitters with no close match, so the highest matched score is 0.666 instead of 0.777. The matched sample is now defined by a propensity cutoff rather than by traits like age.
 
-### Exercise 8
+### Exercise 9
 
-Replace the code in that chunk to verify covariate balance before and after `1:1` caliper matching: compare the group means of propensity score, `age`, `smokeintensity`, and `wt71` by `qsmk` in the unmatched `1,566`-person cohort versus the `774`-person matched dataset. Render.
+Replace the code in that chunk so that it compares quitters with continuing smokers on mean propensity score, `age`, `smokeintensity`, and `wt71`, before and after matching. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-8
+#| label: propensity-scores-overlap-stratification-and-matching-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to verify covariate balance before and after 1:1 caliper matching: compare the group means of propensity score, age, smokeintensity, and wt71 by qsmk in the unmatched 1,566-person cohort versus the 774-person matched dataset. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it compares quitters with continuing smokers on mean propensity score, age, smokeintensity, and wt71, before and after matching. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1088,7 +1138,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-8-answer
+#| label: propensity-scores-overlap-stratification-and-matching-9-answer
 #| echo: true
 m_out <- matchit(
   qsmk ~ sex + race + age + I(age^2) + factor(education) +
@@ -1126,19 +1176,19 @@ bind_rows(
 
 ###
 
-Matching shrinks the mean propensity gap between quitters and continuing smokers from `0.070` (`0.309` vs. `0.239`) down to `0.001` (`0.297` vs. `0.296`), closing the `3.4`-year age gap to `-0.4` years (`45.7` vs. `46.1`) and the `2.6`-cigarette gap to `-0.6` cigarettes (`18.9` vs. `19.5`). Notice that matched continuing smokers shift to look like actual quitters (`46.1` years, `19.5` cigarettes/day), confirming that `1:1` matching of untreated controls to treated cases targets an effect close to the ATT among matchable quitters.
+Matching shrinks the gap in mean propensity score from 0.070 to 0.001. The matched continuing smokers now look like the quitters, so matching estimates an effect close to the effect among the quitters.
 
-### Exercise 9
+### Exercise 10
 
-Replace the code in that chunk to assemble a five-row synthesis table (`estimator`, `estimate`, `std.error`, `conf.low`, `conf.high`) comparing standardized multivariable outcome regression (`qsmk * smokeintensity` + confounders), pooled propensity-decile regression, propensity cubic-spline OLS, propensity cubic-spline standardization, and `1:1` caliper propensity matching (with pair-clustered standard errors on `subclass` via **marginaleffects**). Render.
+Replace the code in that chunk so that it puts five estimates of the effect of quitting in one table: standardized outcome regression, propensity deciles, the propensity spline, propensity spline standardization, and matching, with standard errors clustered on matched pairs. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-9
+#| label: propensity-scores-overlap-stratification-and-matching-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to assemble a five-row synthesis table (estimator, estimate, std.error, conf.low, conf.high) comparing standardized multivariable outcome regression (qsmk * smokeintensity + confounders), pooled propensity-decile regression, propensity cubic-spline OLS, propensity cubic-spline standardization, and 1:1 caliper propensity matching (with pair-clustered standard errors on subclass via marginaleffects). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it puts five estimates of the effect of quitting in one table: standardized outcome regression, propensity deciles, the propensity spline, propensity spline standardization, and matching, with standard errors clustered on matched pairs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1147,7 +1197,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-9-answer
+#| label: propensity-scores-overlap-stratification-and-matching-10-answer
 #| echo: true
 fit_int <- lm(
   wt82_71 ~ qsmk * smokeintensity + I(smokeintensity^2) + sex + race +
@@ -1206,19 +1256,19 @@ bind_rows(
 
 ###
 
-All five Chapter 15 estimators cluster tightly between `3.36` kg and `3.55` kg, matching the ~`3.4` to `3.5` kg estimates from IP weighting, the parametric g-formula, and g-estimation in Chapters 12–14. Notice the bias-variance and target-population contrast: `1:1` caliper matching estimates `3.55` kg (`95%` CI `[2.46, 4.63]`) with a `26%` larger standard error (`0.555` vs. `0.440`) because discarding `792` unmatched observations sacrifices sample size to enforce local pair balance.
+All five estimates lie between 3.36 kg and 3.55 kg. Matching has a 26% larger standard error, because it throws away the people who have no match.
 
-### Exercise 10
+### Exercise 11
 
-Replace the code in that chunk to test why maximizing treatment prediction hurts propensity score estimation: set `set.seed(1)`, simulate a hospital-assignment indicator `clinic_indicator = rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15))` that strongly predicts quitting without affecting weight change directly, and compare the treated-minus-untreated mean propensity gap (`ps_gap`) and spline-adjusted `qsmk` estimate (`estimate`, `std.error`, `conf.low`, `conf.high`) when `clinic_indicator` is excluded versus included in the propensity model. Render.
+Replace the code in that chunk so that it adds a made-up `clinic_indicator` that predicts quitting but not weight change, drawn with `set.seed(1)` as `rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15))`. Compare the propensity score gap and the spline-adjusted `qsmk` estimate with and without it in the propensity model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-10
+#| label: propensity-scores-overlap-stratification-and-matching-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to test why maximizing treatment prediction hurts propensity score estimation: set set.seed(1), simulate a hospital-assignment indicator clinic_indicator = rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15)) that strongly predicts quitting without affecting weight change directly, and compare the treated-minus-untreated mean propensity gap (ps_gap) and spline-adjusted qsmk estimate (estimate, std.error, conf.low, conf.high) when clinic_indicator is excluded versus included in the propensity model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it adds a made-up clinic_indicator that predicts quitting but not weight change, drawn with set.seed(1) as rbinom(n(), 1, if_else(qsmk == 1, 0.85, 0.15)). Compare the propensity score gap and the spline-adjusted qsmk estimate with and without it in the propensity model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1227,7 +1277,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-10-answer
+#| label: propensity-scores-overlap-stratification-and-matching-11-answer
 #| echo: true
 set.seed(1)
 nhefs_trap <- nhefs_complete |>
@@ -1274,19 +1324,19 @@ bind_rows(
 
 ###
 
-Adding a strong non-confounder predictor of treatment (`clinic_indicator`, analogous to Hospital Aceso versus Hospital Panacea) widens the propensity gap from `0.070` to `0.456`, pushing treated scores toward `1` and untreated scores toward `0`. Destroying overlap inflates the causal standard error by `32%` (`0.607` vs. `0.460`) without removing any confounding, demonstrating why propensity models aim for covariate balance rather than maximum classification accuracy.
+Adding the indicator widens the propensity gap from 0.070 to 0.456 and makes the standard error 32% larger, with no confounding removed. A propensity model should balance confounders, not predict treatment as well as possible.
 
-### Exercise 11
+### Exercise 12
 
-Replace the code in that chunk to build a rough mirrored histogram of estimated propensity scores `ps` (using `0.025`-wide bins anchored at `0`), plotting continuing smokers (`qsmk == 0`) with upward counts above zero, quitters (`qsmk == 1`) with negated downward counts below zero, a solid horizontal axis line at `0`, and a dashed vertical line at the maximum untreated propensity score (`0.681`). Render.
+Replace the code in that chunk with a mirrored histogram of the propensity scores, continuing smokers above zero and quitters below, with bins 0.025 wide starting at 0. Add a dashed line at the highest score among continuing smokers. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-11
+#| label: propensity-scores-overlap-stratification-and-matching-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to build a rough mirrored histogram of estimated propensity scores ps (using 0.025-wide bins anchored at 0), plotting continuing smokers (qsmk == 0) with upward counts above zero, quitters (qsmk == 1) with negated downward counts below zero, a solid horizontal axis line at 0, and a dashed vertical line at the maximum untreated propensity score (0.681). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a mirrored histogram of the propensity scores, continuing smokers above zero and quitters below, with bins 0.025 wide starting at 0. Add a dashed line at the highest score among continuing smokers. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1297,7 +1347,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-11-answer
+#| label: propensity-scores-overlap-stratification-and-matching-12-answer
 #| echo: true
 #| fig-alt: "Mirrored histogram of estimated propensity scores from 0.05 to 0.78 across 1,566 NHEFS smokers, with upward bars showing 1,163 continuing smokers peaking near 0.18 to 0.22 and downward bars showing 403 quitters shifted right toward 0.25 to 0.35. A vertical dashed line at 0.681 marks the highest continuing-smoker propensity score, leaving three small downward quitter bars beyond it."
 ps_fit <- glm(
@@ -1330,19 +1380,19 @@ nhefs_ps |>
 
 ###
 
-Mirroring counts across zero lets us inspect common support at a glance without smaller quitter bars disappearing behind the `3`-times-larger continuing-smoker distribution. Both groups overlap continuously across `0.060` to `0.681`, while the `3` quitters to the right of the dashed `0.681` line expose the exact tail where untreated empirical support runs out.
+Mirroring keeps the smaller group of quitters from hiding behind the continuing smokers. The 3 quitters to the right of the dashed line at 0.681 are where untreated support runs out.
 
-### Exercise 12
+### Exercise 13
 
-Polish that mirrored propensity-score histogram into a publication-ready graphic. Map fill to distinguish `"Continued Smoking (A = 0, mean = 23.9%)"` (top) from `"Quit Smoking (A = 1, mean = 30.9%)"` (bottom), label the dashed `68.1%` positivity cutoff, format the horizontal axis as percentages and the vertical axis with positive counts on both sides of zero, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the `30.9%` versus `23.9%` group means and `68.1%` upper overlap bound, readable axis labels, and a source caption stating group sizes. Render.
+Finish the plot. Add a legend for the two groups, label the dashed line, and show the x-axis as percentages and all counts as positive. Add a title, a subtitle with the takeaway, and a caption with the source and group sizes. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-12
+#| label: propensity-scores-overlap-stratification-and-matching-13
 #| echo: false
 learnr2::question(
-  "Polish that mirrored propensity-score histogram into a publication-ready graphic. Map fill to distinguish \"Continued Smoking (A = 0, mean = 23.9%)\" (top) from \"Quit Smoking (A = 1, mean = 30.9%)\" (bottom), label the dashed 68.1% positivity cutoff, format the horizontal axis as percentages and the vertical axis with positive counts on both sides of zero, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the 30.9% versus 23.9% group means and 68.1% upper overlap bound, readable axis labels, and a source caption stating group sizes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Add a legend for the two groups, label the dashed line, and show the x-axis as percentages and all counts as positive. Add a title, a subtitle with the takeaway, and a caption with the source and group sizes. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1353,7 +1403,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-scores-overlap-stratification-and-matching-12-answer
+#| label: propensity-scores-overlap-stratification-and-matching-13-answer
 #| echo: true
 #| fig-alt: "Mirrored histogram of estimated propensity scores (in percent) comparing 1,163 continuing smokers (slate-gray upward bars, mean 23.9%) and 403 quitters (blue downward bars, mean 30.9%) in the NHEFS cohort. Both distributions overlap continuously from 6% to a labeled red dashed line at 68.1% (maximum untreated propensity), with 3 quitters extending up to 77.7%."
 ps_fit <- glm(
@@ -1423,13 +1473,38 @@ nhefs_ps |>
 
 ###
 
-Broad common support from `6.0%` to `68.1%` explains why outcome regression, propensity splines, standardization, and caliper matching all converge near `3.4` to `3.6` kg on the single-time-point NHEFS treatment. When positivity erodes in real-world studies, defining eligibility with substantive baseline traits (such as restricting age and smoking duration) preserves clinical transportability far better than trimming on an opaque propensity cutoff.
+The scores overlap from 6.0% to 68.1%, which is why every method in this tutorial gives nearly the same answer. When overlap is poor, restricting eligibility by traits like age works better than trimming on a propensity cutoff.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: propensity-scores-overlap-stratification-and-matching-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram shows the propensity scores of continuing smokers above the line and of quitters below it. Quitters have higher scores on average, 30.9% against 23.9%, and the two groups overlap from about 6% to 68.1%, with 3 quitters above that.
+
+###
+
+Overlap, also called common support, is positivity seen through the propensity score. Where only one group has scores, the data cannot compare treated and untreated people.
 
 ## Summary
 
-This tutorial covered Chapter 15: Outcome Regression and Propensity Scores from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned when conditional outcome regression estimates stratum-specific versus marginal causal effects and how propensity score stratification, spline adjustment, standardization, and caliper matching adjust for baseline confounding in the NHEFS cohort.
+This tutorial covered Chapter 15: Outcome Regression and Propensity Scores from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned when an outcome regression estimates an effect within strata and when it estimates an average effect, and how propensity scores adjust for confounding through stratification, regression, standardization, and matching.
 
-For foundational methodological treatments of balancing scores and post-matching inference, see Paul R. Rosenbaum and Donald B. Rubin's `1983` *Biometrika* paper [*The central role of the propensity score in observational studies for causal effects*](https://doi.org/10.1093/biomet/70.1.41) and Noah Greifer's **MatchIt** vignette [*Estimating Effects After Matching*](https://kosukeimai.github.io/MatchIt/articles/estimating-effects.html).
+For more, see Rosenbaum and Rubin's 1983 paper [*The central role of the propensity score in observational studies for causal effects*](https://doi.org/10.1093/biomet/70.1.41) and the **MatchIt** vignette [*Estimating Effects After Matching*](https://kosukeimai.github.io/MatchIt/articles/estimating-effects.html).
 
 ### Exercise 1
 
@@ -1453,7 +1528,7 @@ Your answer should look like `https://github.com/your-github-username/outcome-re
 
 ###
 
-Across `1,566` NHEFS smokers, conditional outcome regression (`3.46` kg additive, `3.52` kg standardized with smoking-intensity interaction), propensity spline adjustment (`3.41` kg), propensity standardization (`3.38` kg), and `1:1` caliper matching (`3.55` kg) agree closely because conditional exchangeability and `6.0%`–`68.1%` propensity overlap hold at baseline.
+Outcome regression, propensity splines, propensity standardization, and matching all estimate about 3.4 to 3.6 kg here. They agree because the propensity scores overlap well and the same nine confounders feed every method.
 
 ### Exercise 2
 
@@ -1481,7 +1556,7 @@ Your answer should look like `https://your-github-username.github.io/outcome-reg
 
 ###
 
-Every outcome-regression and propensity-score estimator in this report rests on conditional exchangeability given measured covariates $L$, meaning unmeasured baseline confounders cannot be removed by modeling $\hat{e}(L)$ alone.
+Every estimator in this report assumes that the nine measured confounders are enough for conditional exchangeability. No propensity model can remove confounding by a variable that was never measured.
 
 ## Your Answers
 

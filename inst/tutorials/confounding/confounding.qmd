@@ -34,7 +34,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 7: Confounding from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how shared causes open noncausal backdoor paths between treatment and outcome, how Pearl's backdoor criterion guides valid confounding adjustment on the NHEFS smoking-cessation cohort, and why traditional associative confounder checklists fail under pre-treatment M-bias.
+This tutorial covers Chapter 7: Confounding from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You will learn how common causes of treatment and outcome create confounding, how to adjust for it in the NHEFS smoking cohort, and why adjusting for every associated variable can backfire. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -72,7 +72,7 @@ analysis_files
 
 ###
 
-In randomized trials, a coin flip assigns treatment, severing any causal link from baseline traits into treatment assignment. In observational data, baseline factors that influence both treatment selection and health outcomes entangle causal effects with noncausal associations regardless of how large the sample grows.
+In a randomized trial, a coin decides treatment, so no baseline trait can affect it. In observational data, traits that affect both treatment and outcome mix the causal effect with other associations, however large the sample.
 
 ### Exercise 2
 
@@ -105,15 +105,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping tables, tidying confidence intervals, and labeling plot axes. Pairing **causaldata** with **WeightIt**, **MatchIt**, and **marginaleffects** equips us to compare standardization, inverse probability weighting, outcome regression, and propensity-score subclassification on the NHEFS cohort.
+**causaldata** holds `nhefs_complete`, the smoking cohort of the first section. **WeightIt**, **MatchIt**, and **marginaleffects** give three ways to adjust for confounders: weighting, subclassification, and standardization.
 
 ## Backdoor adjustment for confounding in the NHEFS cohort
 
-In a causal directed acyclic graph (DAG), confounding stems from shared upstream causes affecting both treatment $A$ and outcome $Y$, opening noncausal *backdoor paths*—paths linking $A$ and $Y$ with an arrowhead pointing into $A$. Using the `1,566`-person complete-case National Health and Nutrition Examination Survey Data I Epidemiologic Follow-up Study (`nhefs_complete` from **causaldata**), this section diagnoses why unadjusted weight gain understates the causal effect of quitting smoking and applies Pearl's backdoor criterion across regression, standardization, inverse probability weighting, and subclassification.
+*Confounding* comes from common causes of treatment and outcome, which open *backdoor paths* between them. This section asks how much quitting smoking changes weight gain in `nhefs_complete`, and adjusts for confounders in several ways.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that displays `nhefs_complete` restricted to eight core columns: participant ID (`seqn`), smoking cessation between `1971` and `1982` (`qsmk`), `11`-year weight change in kilograms (`wt82_71`), `1971` baseline weight (`wt71`), `age`, `sex`, `1971` daily cigarettes (`smokeintensity`), and years smoked (`smokeyrs`). Render.
+Start a new chunk that shows `nhefs_complete` with eight columns: `seqn`, quitting smoking `qsmk`, weight change `wt82_71`, baseline weight `wt71`, `age`, `sex`, cigarettes per day `smokeintensity`, and years of smoking `smokeyrs`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -121,7 +121,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that displays nhefs_complete restricted to eight core columns: participant ID (seqn), smoking cessation between 1971 and 1982 (qsmk), 11-year weight change in kilograms (wt82_71), 1971 baseline weight (wt71), age, sex, 1971 daily cigarettes (smokeintensity), and years smoked (smokeyrs). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that shows nhefs_complete with eight columns: seqn, quitting smoking qsmk, weight change wt82_71, baseline weight wt71, age, sex, cigarettes per day smokeintensity, and years of smoking smokeyrs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -138,11 +138,11 @@ nhefs_complete |>
 
 ###
 
-Each of the `1,566` adult baseline smokers in `nhefs_complete` has complete follow-up weight records from `1971` to `1982`, where `qsmk == 1` indicates quitting before the `1982` interview and `wt82_71` records weight change in kilograms (`wt82 - wt71`). Whenever baseline traits like `age` or `smokeintensity` influence both quitting (`qsmk`) and `11`-year weight change (`wt82_71`), they form open backdoor paths $A \leftarrow L \rightarrow Y$ alongside the causal path $A \rightarrow Y$.
+Each of the 1,566 rows is a smoker in 1971 whose weight was measured again in 1982, and `wt82_71` is the change in kilograms. A trait such as `age` that affects both quitting and weight change opens a *backdoor path* from treatment to outcome.
 
 ### Exercise 2
 
-Replace the code in the working chunk to summarize weight trajectories across `qsmk` (`0` for continuing smokers, `1` for quitters), reporting participant count `n`, mean `1971` weight (`mean_wt71`), mean `1982` weight (`mean_wt82`), mean weight change (`mean_gain`), SD of weight change (`sd_gain`), and the unadjusted mean difference versus continuing smokers (`diff`). Render.
+Change the code to compare quitters and continuing smokers (`qsmk`): the number of people, mean weight in 1971 and 1982, the mean and standard deviation of weight change, and the difference in mean change from continuing smokers. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -150,7 +150,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-2
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to summarize weight trajectories across qsmk (0 for continuing smokers, 1 for quitters), reporting participant count n, mean 1971 weight (mean_wt71), mean 1982 weight (mean_wt82), mean weight change (mean_gain), SD of weight change (sd_gain), and the unadjusted mean difference versus continuing smokers (diff). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare quitters and continuing smokers (qsmk): the number of people, mean weight in 1971 and 1982, the mean and standard deviation of weight change, and the difference in mean change from continuing smokers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -176,11 +176,11 @@ nhefs_complete |>
 
 ###
 
-Adults who quit smoking (`403` participants) gained `4.53` kg on average compared with `1.98` kg among continuing smokers (`1,163` participants), yielding an unadjusted association of `2.54` kg. Karl Pearson (`1899`) labeled confounded correlations "spurious" and Udny Yule (`1903`) called them "illusory," yet this `2.54` kg gap is a genuine population difference—it simply mixes the causal effect of quitting with baseline differences between quitters and continuing smokers.
+Quitters gained 4.53 kg on average against 1.98 kg for continuing smokers, a difference of 2.54 kg. That difference is real, but it mixes the effect of quitting with the baseline differences between the two groups.
 
 ### Exercise 3
 
-Check whether quitters and continuing smokers are marginally exchangeable by comparing eight `1971` baseline characteristics across `qsmk`: mean `age`, percentage female (`sex == 1`), mean `smokeintensity`, mean `smokeyrs`, mean `wt71`, percentage reporting little or no exercise (`exercise == 2`), percentage reporting an inactive daily routine (`active == 2`), and percentage with a college degree (`education == 5`). Format an eight-row table with columns `covariate`, `qsmk_0`, `qsmk_1`, and `diff` (`qsmk_1 - qsmk_0`). Render.
+Change the code to compare quitters and continuing smokers on eight baseline traits: mean `age`, percent female, mean `smokeintensity`, mean `smokeyrs`, mean `wt71`, percent with `exercise` of 2 (little or none), percent with `active` of 2 (inactive), and percent with `education` of 5 (college). Show one row per trait, with a column for each group and their difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -188,7 +188,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-3
 #| echo: false
 learnr2::question(
-  "Check whether quitters and continuing smokers are marginally exchangeable by comparing eight 1971 baseline characteristics across qsmk: mean age, percentage female (sex == 1), mean smokeintensity, mean smokeyrs, mean wt71, percentage reporting little or no exercise (exercise == 2), percentage reporting an inactive daily routine (active == 2), and percentage with a college degree (education == 5). Format an eight-row table with columns covariate, qsmk_0, qsmk_1, and diff (qsmk_1 - qsmk_0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare quitters and continuing smokers on eight baseline traits: mean age, percent female, mean smokeintensity, mean smokeyrs, mean wt71, percent with exercise of 2 (little or none), percent with active of 2 (inactive), and percent with education of 5 (college). Show one row per trait, with a column for each group and their difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -219,11 +219,11 @@ nhefs_complete |>
 
 ###
 
-Quitters entered the study `3.39` years older (`46.2` vs. `42.8` years), `7.99` percentage points less often female (`45.4%` vs. `53.4%`), smoking `2.59` fewer cigarettes per day (`18.6` vs. `21.2`) after `1.94` more years of cumulative smoking (`26.0` vs. `24.1`), and `2.05` kg heavier (`72.4` vs. `70.3` kg). Much like healthy worker bias in occupational cohorts or confounding by indication in clinical prescribing, these baseline imbalances show that $Y^a \perp\!\!\!\perp A$ fails marginally.
+Quitters were 3.39 years older and smoked 2.59 fewer cigarettes a day, so the two groups are not exchangeable. Confounding by indication in medicine and the healthy worker effect in job studies are other examples of the same problem.
 
 ### Exercise 4
 
-Determine the *direction* of confounding bias from `age`, `smokeyrs`, and `smokeintensity` using signed causal diagrams. Replace the code in the working chunk to compute a three-row table reporting each variable's marginal linear slope predicting `qsmk` (`slope_to_qsmk`), its conditional linear slope predicting `wt82_71` holding `qsmk` constant (`slope_to_wt_gain`), the pair of arrow signs (`+ / -` or `- / +`), and whether their product predicts positive (upward) or negative (downward) confounding. Render.
+Change the code to find the direction of confounding by `age`, `smokeyrs`, and `smokeintensity`. For each, show its slope in a regression of `qsmk` on it alone, its slope in a regression of `wt82_71` on it and `qsmk`, the signs of the two slopes, and whether their product is positive or negative. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -231,7 +231,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-4
 #| echo: false
 learnr2::question(
-  "Determine the direction of confounding bias from age, smokeyrs, and smokeintensity using signed causal diagrams. Replace the code in the working chunk to compute a three-row table reporting each variable's marginal linear slope predicting qsmk (slope_to_qsmk), its conditional linear slope predicting wt82_71 holding qsmk constant (slope_to_wt_gain), the pair of arrow signs (+ / - or - / +), and whether their product predicts positive (upward) or negative (downward) confounding. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to find the direction of confounding by age, smokeyrs, and smokeintensity. For each, show its slope in a regression of qsmk on it alone, its slope in a regression of wt82_71 on it and qsmk, the signs of the two slopes, and whether their product is positive or negative. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -258,11 +258,11 @@ map(c("age", "smokeyrs", "smokeintensity"), \(v) {
 
 ###
 
-Older smokers (`+0.00450` per year on `qsmk`) and longer-term smokers (`+0.00258` per year) quit at higher rates yet gained substantially less weight with aging (`-0.163` and `-0.123` kg per year), whereas heavier daily smokers quit less often (`-0.00357` per cigarette) yet gained slightly more weight (`+0.0290` kg per cigarette). Because every pair of arrows along $A \leftarrow L \rightarrow Y$ carries opposite signs, omitting these common causes creates *negative confounding* that pulls the unadjusted `2.54` kg contrast downward.
+Older and longer-term smokers quit more often but gained less weight, while heavier smokers quit less often but gained more. Each pair of slopes has opposite signs, so leaving these variables out causes *negative confounding* that pulls the 2.54 kg estimate down.
 
 ### Exercise 5
 
-Apply Pearl's backdoor criterion across five nested linear outcome models for `wt82_71` on `qsmk`: (1) unadjusted, (2) adding linear and quadratic `age` plus `sex`, (3) adding linear and quadratic `smokeintensity` and `smokeyrs`, (4) adding linear and quadratic `wt71`, and (5) the full eight-covariate backdoor set adding categorical `exercise`, `active`, and `education`. Display a five-row table with `adjustment_set`, `estimate`, `std.error`, `conf.low`, and `conf.high` for `qsmk`. Render.
+Change the code to compare five linear regressions of `wt82_71` on `qsmk`, adding confounders step by step. Start with none, then add `age`, its square, and `sex`, then `smokeintensity` and `smokeyrs` with their squares, then `wt71` and its square, and finally `exercise`, `active`, and `education`. Show the `qsmk` estimate and its confidence interval for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -270,7 +270,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-5
 #| echo: false
 learnr2::question(
-  "Apply Pearl's backdoor criterion across five nested linear outcome models for wt82_71 on qsmk: (1) unadjusted, (2) adding linear and quadratic age plus sex, (3) adding linear and quadratic smokeintensity and smokeyrs, (4) adding linear and quadratic wt71, and (5) the full eight-covariate backdoor set adding categorical exercise, active, and education. Display a five-row table with adjustment_set, estimate, std.error, conf.low, and conf.high for qsmk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare five linear regressions of wt82_71 on qsmk, adding confounders step by step. Start with none, then add age, its square, and sex, then smokeintensity and smokeyrs with their squares, then wt71 and its square, and finally exercise, active, and education. Show the qsmk estimate and its confidence interval for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -315,11 +315,11 @@ list(
 
 ###
 
-Blocking the `age` and `sex` backdoor paths alone raises the `qsmk` estimate by `+0.56` kg from `2.54` kg (`95%` CI `[1.66, 3.43]`) to `3.10` kg (`[2.25, 3.96]`), confirming the negative confounding predicted by our signed diagram. Sequentially adding smoking history (`3.26` kg), baseline weight (`3.38` kg), and physical activity plus education reaches `3.42` kg (`[2.56, 4.27]`) under conditional exchangeability $Y^a \perp\!\!\!\perp A \mid L$.
+Adjusting for age and sex alone raises the estimate from 2.54 to 3.10 kg, as the signs predicted. The full set of confounders, which we assume satisfies the *backdoor criterion*, gives 3.42 kg.
 
 ### Exercise 6
 
-Estimate the standardized counterfactual means $\text{E}[Y^{a=0}]$, $\text{E}[Y^{a=1}]$, and population average causal effect $\text{E}[Y^{a=1}] - \text{E}[Y^{a=0}]$ via the g-formula over the full eight-covariate backdoor set, allowing an interaction between `qsmk` and `smokeintensity` alongside quadratic terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Display a three-row table with `quantity`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Change the code to apply the g-formula with the full set of confounders and the same squares, letting the effect of `qsmk` vary with `smokeintensity`. Show the mean weight change if everyone quit, if no one quit, and the difference, each with a confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -327,7 +327,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-6
 #| echo: false
 learnr2::question(
-  "Estimate the standardized counterfactual means E[Y^(a=0)], E[Y^(a=1)], and population average causal effect E[Y^(a=1)] - E[Y^(a=0)] via the g-formula over the full eight-covariate backdoor set, allowing an interaction between qsmk and smokeintensity alongside quadratic terms for age, smokeintensity, smokeyrs, and wt71. Display a three-row table with quantity, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to apply the g-formula with the full set of confounders and the same squares, letting the effect of qsmk vary with smokeintensity. Show the mean weight change if everyone quit, if no one quit, and the difference, each with a confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -369,11 +369,11 @@ bind_rows(
 
 ###
 
-When $L$ satisfies Pearl's backdoor criterion, standardization identifies $\text{E}[Y^a] = \sum_l \text{E}[Y \mid A = a, L = l]\Pr[L = l]$ by averaging stratum-specific predictions across the entire `1,566`-person covariate distribution. Allowing heavier smokers to experience larger post-cessation rebound estimates `5.24` kg (`[4.51, 5.98]`) if everyone quit versus `1.77` kg (`[1.34, 2.19]`) if everyone continued smoking, an average causal effect of `3.47` kg (`[2.62, 4.33]`).
+*Standardization* averages the predicted outcome over the whole cohort, once with everyone set to quit and once with no one. It gives 5.24 kg if everyone quit and 1.77 kg if no one did, an average causal effect of 3.47 kg.
 
 ### Exercise 7
 
-Estimate stabilized inverse probability weights for `qsmk` from a logistic propensity model over the same eight-covariate backdoor set (with quadratic continuous terms). Print a one-row distribution summary of the stabilized weights (`min_sw`, `q25_sw`, `median_sw`, `mean_sw`, `q75_sw`, `max_sw`) followed by the IP-weighted linear contrast of `wt82_71` on `qsmk` with robust standard errors and `95%` confidence bounds. Render.
+Change the code to compute stabilized inverse probability weights for `qsmk` with **WeightIt**, using the same confounders and squares. Summarize the weights, then estimate the weighted difference in `wt82_71` between quitters and continuing smokers, with robust standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -381,7 +381,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-7
 #| echo: false
 learnr2::question(
-  "Estimate stabilized inverse probability weights for qsmk from a logistic propensity model over the same eight-covariate backdoor set (with quadratic continuous terms). Print a one-row distribution summary of the stabilized weights (min_sw, q25_sw, median_sw, mean_sw, q75_sw, max_sw) followed by the IP-weighted linear contrast of wt82_71 on qsmk with robust standard errors and 95% confidence bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute stabilized inverse probability weights for qsmk with WeightIt, using the same confounders and squares. Summarize the weights, then estimate the weighted difference in wt82_71 between quitters and continuing smokers, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -418,11 +418,11 @@ lm_weightit(wt82_71 ~ qsmk, data = nhefs_complete, weightit = w_nhefs) |>
 
 ###
 
-Stabilized weights from **WeightIt** center tightly around `mean_sw = 0.999` with range `[0.355, 3.07]`, confirming that positivity holds without extreme propensity outliers. Regressing `wt82_71` on `qsmk` in that weighted pseudo-population estimates `3.42` kg (`std.error = 0.473`, `95%` CI `[2.49, 4.34]`), matching outcome regression (`3.42` kg) and standardization (`3.47` kg).
+The weights range from 0.355 to 3.07, so no one dominates the weighted pseudo-population. The weighted estimate of 3.42 kg matches the regression.
 
 ### Exercise 8
 
-Confirm graphically-motivated covariate balance in the IP-weighted pseudo-population. Replace the code in the working chunk to compute stabilized weights for the full eight-covariate backdoor set and display a four-row table across `age`, `smokeintensity`, `smokeyrs`, and `wt71` comparing the unweighted quitter-minus-continuer difference (`unwt_diff`), the IP-weighted difference (`ipw_diff`), and the IP-weighted group means (`ipw_cont` and `ipw_quit`). Render.
+Change the code to check balance after weighting. For `age`, `smokeintensity`, `smokeyrs`, and `wt71`, show the unweighted and the weighted difference between quitters and continuing smokers, and each group's weighted mean. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -430,7 +430,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-8
 #| echo: false
 learnr2::question(
-  "Confirm graphically-motivated covariate balance in the IP-weighted pseudo-population. Replace the code in the working chunk to compute stabilized weights for the full eight-covariate backdoor set and display a four-row table across age, smokeintensity, smokeyrs, and wt71 comparing the unweighted quitter-minus-continuer difference (unwt_diff), the IP-weighted difference (ipw_diff), and the IP-weighted group means (ipw_cont and ipw_quit). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to check balance after weighting. For age, smokeintensity, smokeyrs, and wt71, show the unweighted and the weighted difference between quitters and continuing smokers, and each group's weighted mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -471,11 +471,11 @@ nhefs_complete |>
 
 ###
 
-Inverse probability weighting eliminates measured confounding by constructing a pseudo-population in which arrows from $L$ into treatment $A$ are effectively deleted. Baseline imbalances of `3.39` years in `age`, `-2.59` daily cigarettes, `1.94` smoking years, and `2.05` kg in `wt71` shrink to `0.141` years (`43.8` vs. `43.6`), `-0.238` cigarettes (`20.3` vs. `20.5`), `0.0380` years (`24.6` vs. `24.6`), and `-0.108` kg (`70.7` vs. `70.8`).
+Weighting shrinks the age gap from 3.39 years to 0.141, and the other gaps shrink just as much. In the weighted pseudo-population, the confounders no longer predict quitting.
 
 ### Exercise 9
 
-Test how a *surrogate confounder*—a coarse proxy caused by an underlying confounder rather than lying directly on the backdoor path—partially reduces bias when exact confounder measurements are unavailable. Compare three linear regressions that all adjust for `sex`, `smokeintensity` (linear and quadratic), `wt71` (linear and quadratic), `exercise`, `active`, and `education`: (1) omitting `age` and `smokeyrs` completely, (2) adding only the binary indicator `older` (`age > 50`), and (3) adding full continuous `age` and `smokeyrs` (linear and quadratic). Render.
+Change the code to compare three regressions of `wt82_71` on `qsmk`, each adjusting for `sex`, `smokeintensity`, `wt71`, `exercise`, `active`, and `education`, with squares of `smokeintensity` and `wt71`. The first leaves out `age` and `smokeyrs`, the second adds only `older` (age over 50), and the third adds `age` and `smokeyrs` with their squares. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -483,7 +483,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-9
 #| echo: false
 learnr2::question(
-  "Test how a surrogate confounder—a coarse proxy caused by an underlying confounder rather than lying directly on the backdoor path—partially reduces bias when exact confounder measurements are unavailable. Compare three linear regressions that all adjust for sex, smokeintensity (linear and quadratic), wt71 (linear and quadratic), exercise, active, and education: (1) omitting age and smokeyrs completely, (2) adding only the binary indicator older (age > 50), and (3) adding full continuous age and smokeyrs (linear and quadratic). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare three regressions of wt82_71 on qsmk, each adjusting for sex, smokeintensity, wt71, exercise, active, and education, with squares of smokeintensity and wt71. The first leaves out age and smokeyrs, the second adds only older (age over 50), and the third adds age and smokeyrs with their squares. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -522,11 +522,11 @@ list(
 
 ###
 
-Leaving aging out entirely drops the `qsmk` estimate from `3.42` kg down to `2.89` kg (`[2.01, 3.77]`), leaving `0.53` kg of residual downward bias. Conditioning on the coarse binary proxy `older` recovers `70%` of that missing adjustment at `3.26` kg (`[2.40, 4.13]`), illustrating why investigators adjust for measured proxies (`income` for socioeconomic status, or `older` for continuous aging) while recognizing that noisy surrogates leave residual confounding.
+Leaving age out entirely gives 2.89 kg, while the coarse indicator `older` gets back to 3.26 kg. A *surrogate confounder* like this removes part of the bias but leaves some residual confounding.
 
 ### Exercise 10
 
-Synthesize the two overarching families of confounding adjustment on the full eight-covariate backdoor set in a four-row comparison table: two *g-methods* (g-formula standardization with `qsmk * smokeintensity`, and stabilized IP weighting) alongside two *stratification-based methods* (conditional outcome OLS, and `10`-stratum propensity-score subclassification with cluster-robust standard errors). Display `family`, `method`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Change the code to compare four estimates with the full set of confounders: the g-formula, stabilized inverse probability weighting, outcome regression, and propensity-score subclassification into 10 strata with **MatchIt**. Show each estimate with its confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -534,7 +534,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-10
 #| echo: false
 learnr2::question(
-  "Synthesize the two overarching families of confounding adjustment on the full eight-covariate backdoor set in a four-row comparison table: two g-methods (g-formula standardization with qsmk * smokeintensity, and stabilized IP weighting) alongside two stratification-based methods (conditional outcome OLS, and 10-stratum propensity-score subclassification with cluster-robust standard errors). Display family, method, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare four estimates with the full set of confounders: the g-formula, stabilized inverse probability weighting, outcome regression, and propensity-score subclassification into 10 strata with MatchIt. Show each estimate with its confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -574,11 +574,11 @@ bind_rows(
 
 ###
 
-Across this point-treatment study, g-methods (`3.47` kg via **marginaleffects** g-formula and `3.42` kg via **WeightIt** stabilized IPW) and stratification-based estimators (`3.42` kg via outcome OLS and `3.46` kg via **MatchIt** propensity-score subclassification) agree within `0.05` kg. Unlike conventional stratification, which conditions inside subsets of $L$, g-methods simulate a marginal population free of $L \rightarrow A$ arrows and extend cleanly to longitudinal treatments with treatment-confounder feedback.
+All four methods agree within 0.05 kg, between 3.42 and 3.47. The g-methods, the first two, also extend to treatments that change over time, where ordinary stratification fails.
 
 ### Exercise 11
 
-Build a rough horizontal point-and-interval plot comparing the estimated weight-gain effect of `qsmk` and its `95%` confidence interval across seven specifications ordered from top to bottom: `1. Unadjusted`, `2. + Age & Sex`, `3. + Smoking History`, `4. + Baseline Weight`, `5. Full Backdoor (OLS)`, `6. Full Backdoor (G-Formula)`, and `7. Full Backdoor (IPW)`, adding a dashed vertical reference line at the unadjusted `2.54` kg estimate. Render.
+Replace the code with a rough plot of the `qsmk` estimate and its confidence interval for seven analyses: the unadjusted and three partly adjusted regressions, the full regression, the g-formula, and inverse probability weighting. Add a dashed line at the unadjusted 2.54 kg. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -586,7 +586,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-11
 #| echo: false
 learnr2::question(
-  "Build a rough horizontal point-and-interval plot comparing the estimated weight-gain effect of qsmk and its 95% confidence interval across seven specifications ordered from top to bottom: 1. Unadjusted, 2. + Age & Sex, 3. + Smoking History, 4. + Baseline Weight, 5. Full Backdoor (OLS), 6. Full Backdoor (G-Formula), and 7. Full Backdoor (IPW), adding a dashed vertical reference line at the unadjusted 2.54 kg estimate. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough plot of the qsmk estimate and its confidence interval for seven analyses: the unadjusted and three partly adjusted regressions, the full regression, the g-formula, and inverse probability weighting. Add a dashed line at the unadjusted 2.54 kg. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -639,11 +639,11 @@ bind_rows(
 
 ###
 
-Placing all seven specifications against the `2.54` kg dashed unadjusted benchmark shows a monotonic rightward progression as negative backdoor paths are closed, stabilizing just above `3.4` kg once age, sex, smoking history, and baseline weight are accounted for.
+The estimates move steadily right as each backdoor path is closed. They settle just above 3.4 kg once age, sex, smoking history, and baseline weight are in.
 
 ### Exercise 12
 
-Polish that seven-specification plot into a publication-ready graphic. Color-code `"Unadjusted"`, `"Sequential Backdoor OLS"`, and `"Full Backdoor G-Methods"`, format x-axis tick labels with `" kg"` suffixes, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing `2.54 kg` unadjusted versus `3.42-3.47 kg` after full backdoor adjustment, human-readable axis labels, and a source caption noting `1971-1982` and `n = 1,566`. Render.
+Improve the plot. Color the estimates by group (unadjusted, step-by-step regressions, and g-methods), show the axis in kg, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -651,7 +651,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-12
 #| echo: false
 learnr2::question(
-  "Polish that seven-specification plot into a publication-ready graphic. Color-code \"Unadjusted\", \"Sequential Backdoor OLS\", and \"Full Backdoor G-Methods\", format x-axis tick labels with \" kg\" suffixes, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing 2.54 kg unadjusted versus 3.42-3.47 kg after full backdoor adjustment, human-readable axis labels, and a source caption noting 1971-1982 and n = 1,566. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Color the estimates by group (unadjusted, step-by-step regressions, and g-methods), show the axis in kg, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -722,9 +722,34 @@ bind_rows(
 
 ###
 
-Merely asserting that an observational finding "might be confounded" is a logical truism rather than a scientific critique. Scientific criticism names a plausible shared cause—such as baseline `age` or `smokeintensity`—and traces how its arrows alter the estimate so analysts can block the path or bound residual bias.
+Saying that a finding "might be confounded" is true of every observational study and adds nothing. A useful critique names a plausible common cause, such as `age`, and says which way it would move the estimate.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the estimated effect of quitting smoking on weight gain from seven analyses. The unadjusted estimate is 2.54 kg, and it rises to between 3.42 and 3.47 kg once all the confounders are adjusted for.
+
+###
+
+A variable is worth adjusting for when it helps block a backdoor path. Whether it does depends on the causal diagram, not on its associations alone.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -735,7 +760,7 @@ Adjust for backdoor confounding in NHEFS weight gain
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-13
+#| label: backdoor-adjustment-for-confounding-in-the-nhefs-cohort-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Adjust for backdoor confounding in NHEFS weight gain In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -754,15 +779,15 @@ confounding $ git log --oneline -3
 
 ###
 
-Controlling for every measured pre-treatment variable associated with $A$ and $Y$ sounds safe at first glance, yet causal diagrams reveal pre-treatment structures where conditioning *creates* bias where none existed.
+Adjusting for every pre-treatment variable associated with treatment and outcome sounds safe. Causal diagrams show cases where that adjustment creates bias instead of removing it.
 
 ## Simulating M-bias and why associative confounder checklists fail
 
-Before causal diagrams became standard, textbooks defined a confounder by a three-item associative checklist: (1) associated with treatment $A$, (2) associated with outcome $Y$ among the untreated, and (3) not on the causal pathway from $A$ to $Y$. This section simulates **M-bias** ($U_1 \rightarrow A$, $U_1 \rightarrow L$, $U_2 \rightarrow L$, $U_2 \rightarrow Y$, where pre-treatment $L$ is a collider), reads counterfactual exchangeability off Single-World Intervention Graphs (SWIGs), explores butterfly bias, descendant overadjustment, negative outcome controls, and Pearl's front-door criterion, and contrasts Fork Confounding against M-Bias across `200` Monte Carlo studies.
+Older textbooks called a variable a confounder if it was associated with the treatment, associated with the outcome, and not on the causal path between them. This section simulates *M-bias*, where a variable passes that checklist and adjusting for it causes bias.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that sets `set.seed(1)` and simulates `5,000` individuals from an M-bias DAG with true causal effect `2.0`: draw independent standard normal latent causes $U_1$ and $U_2$, pre-treatment binary collider $L = \mathbb{I}(1.5 U_1 + 1.5 U_2 + \varepsilon_L > 0)$, binary treatment $A = \mathbb{I}(1.5 U_1 + \varepsilon_A > 0)$, counterfactual outcomes $Y^{a=0} = 2.0 U_2 + \varepsilon_Y$ and $Y^{a=1} = 2.0 + Y^{a=0}$ (with independent standard normal noises $\varepsilon_L, \varepsilon_A, \varepsilon_Y$ drawn in that order), and observed outcome $Y = A Y^{a=1} + (1 - A) Y^{a=0}$. Summarize `n`, `prop_l1`, `prop_a1`, `true_ate` (mean of $Y^{a=1} - Y^{a=0}$), and `mean_y`. Render.
+Start a new chunk that uses `set.seed(1)` to simulate 5,000 people from an M-bias diagram with a true effect of 2.0. Draw, in this order, standard normal `u1` and `u2`, a binary `l` that is 1 when `1.5 * u1 + 1.5 * u2` plus noise is positive, a binary `a` that is 1 when `1.5 * u1` plus noise is positive, and `y_a0` equal to `2.0 * u2` plus noise, with `y_a1` 2.0 higher. All noise is standard normal. Add the observed `y`, and show the share with `l` and with `a` equal to 1, the true effect, and the mean of `y`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -770,7 +795,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that sets set.seed(1) and simulates 5,000 individuals from an M-bias DAG with true causal effect 2.0: draw independent standard normal latent causes U1 and U2, pre-treatment binary collider L = I(1.5 U1 + 1.5 U2 + eps_L > 0), binary treatment A = I(1.5 U1 + eps_A > 0), counterfactual outcomes Y^(a=0) = 2.0 U2 + eps_Y and Y^(a=1) = 2.0 + Y^(a=0) (with independent standard normal noises eps_L, eps_A, eps_Y drawn in that order), and observed outcome Y = A Y^(a=1) + (1 - A) Y^(a=0). Summarize n, prop_l1, prop_a1, true_ate (mean of Y^(a=1) - Y^(a=0)), and mean_y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate 5,000 people from an M-bias diagram with a true effect of 2.0. Draw, in this order, standard normal u1 and u2, a binary l that is 1 when 1.5 u1 + 1.5 u2 plus noise is positive, a binary a that is 1 when 1.5 u1 plus noise is positive, and y_a0 equal to 2.0 u2 plus noise, with y_a1 2.0 higher. All noise is standard normal. Add the observed y, and show the share with l and with a equal to 1, the true effect, and the mean of y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -803,11 +828,11 @@ tibble(
 
 ###
 
-Sander Greenland, Judea Pearl, and James Robins (`1999`) highlighted this five-node graph—later dubbed *M-bias* by Greenland (`2003`)—where $U_1$ represents, say, health-conscious habits driving both clinic screening $L$ (`49.5%`) and physical activity $A$ (`50.1%`), while occult pre-disease $U_2$ independently triggers screening $L$ and raises outcome $Y$. Because $A$ and $Y$ share no common cause, the sole backdoor path $A \leftarrow U_1 \rightarrow L \leftarrow U_2 \rightarrow Y$ is naturally blocked at collider $L$.
+`u1` causes both `l` and `a`, and `u2` causes both `l` and `y`, but `a` and `y` share no cause. The only backdoor path, from `a` through `u1`, `l`, and `u2` to `y`, is blocked because `l` is a *collider* on it.
 
 ### Exercise 2
 
-Run the traditional associative confounder checklist on pre-treatment $L$ using only observable columns $(L, A, Y)$ from that `set.seed(1)` simulation. Group by `l` (`0` vs. `1`) and summarize participant count `n`, treatment prevalence `prop_treated`, untreated outcome mean `mean_y_untreated` ($A = 0$), and treated outcome mean `mean_y_treated` ($A = 1$). Render.
+Change the code to apply the old confounder checklist to `l`, using only `l`, `a`, and `y`. For each value of `l`, show the number of people, the share treated, and the mean `y` among the untreated and among the treated. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -815,7 +840,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-2
 #| echo: false
 learnr2::question(
-  "Run the traditional associative confounder checklist on pre-treatment L using only observable columns (L, A, Y) from that set.seed(1) simulation. Group by l (0 vs. 1) and summarize participant count n, treatment prevalence prop_treated, untreated outcome mean mean_y_untreated (A = 0), and treated outcome mean mean_y_treated (A = 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to apply the old confounder checklist to l, using only l, a, and y. For each value of l, show the number of people, the share treated, and the mean y among the untreated and among the treated. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -849,11 +874,11 @@ tibble(
 
 ###
 
-Pre-treatment $L$ passes every single item on the traditional confounder checklist: treatment prevalence jumps more than twofold from `31.8%` (`l == 0`) to `68.8%` (`l == 1`) via shared cause $U_1$, untreated mean $Y$ jumps by `2.40` units (`-0.746` to `1.65`) via shared cause $U_2$, and $L$ precedes $A$ in time so it cannot lie on $A \rightarrow Y$. Any automated statistical screening rule therefore flags $L$ as a mandatory confounder.
+`l` passes every item of the checklist: the share treated rises from 31.8% to 68.8% across `l`, the untreated outcome differs too, and `l` comes before treatment. A statistical screening rule would call it a confounder.
 
 ### Exercise 3
 
-Test what happens when you obey versus resist that checklist on the `set.seed(1)` M-bias dataset. Compare four linear regressions of `y` on `a`—(1) unadjusted, (2) adjusted for collider `l`, (3) adjusted for `l` and `u1`, and (4) adjusted for `l` and `u2`—displaying `model`, `estimate`, `bias` (`estimate - 2`), `conf.low`, and `conf.high`. Render.
+Change the code to compare four regressions of `y` on `a`: unadjusted, adjusted for `l`, adjusted for `l` and `u1`, and adjusted for `l` and `u2`. Show each estimate, its bias from 2, and its confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -861,7 +886,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-3
 #| echo: false
 learnr2::question(
-  "Test what happens when you obey versus resist that checklist on the set.seed(1) M-bias dataset. Compare four linear regressions of y on a—(1) unadjusted, (2) adjusted for collider l, (3) adjusted for l and u1, and (4) adjusted for l and u2—displaying model, estimate, bias (estimate - 2), conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare four regressions of y on a: unadjusted, adjusted for l, adjusted for l and u1, and adjusted for l and u2. Show each estimate, its bias from 2, and its confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -900,19 +925,44 @@ list(
 
 ###
 
-Leaving $L$ unadjusted recovers `2.02` (`95%` CI `[1.90, 2.15]`, bias `0.0217`), whereas adjusting for collider $L$ opens $A \leftarrow U_1 \rightarrow L \leftarrow U_2 \rightarrow Y$ and slashes the estimate to `1.16` (`[1.05, 1.28]`, bias `-0.836`). That `42%` shift also exposes why "change-in-estimate" rules fail: comparing `1.16` to `2.02` tricks analysts into declaring confounding when adjustment itself induced collider-stratification selection bias, which disappears (`1.97` or `1.98`) only if unmeasured $U_1$ or $U_2$ re-blocks the path.
+The unadjusted estimate is 2.02, but adjusting for `l` opens the path through the collider and drops it to 1.16. Adding either `u1` or `u2` blocks that path again, and the estimate returns near 2.
 
 ### Exercise 4
 
-Inspect counterfactual exchangeability directly on Thomas Richardson and James Robins's (`2013`) Single-World Intervention Graph (SWIG) under intervention $a = 0$, where treatment splits into natural $A$ and fixed $a = 0$ while outcome becomes $Y^{a=0}$. Using the `set.seed(1)` M-bias data, compute treated-minus-untreated differences ($A = 1$ minus $A = 0$) in mean $U_1$ (`diff_u1`), mean $U_2$ (`diff_u2`), and counterfactual mean $Y^{a=0}$ (`diff_ya0`) marginally and within strata `L = 0` and `L = 1`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is M-bias?
 
 ```{r}
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-4
 #| echo: false
 learnr2::question(
-  "Inspect counterfactual exchangeability directly on Thomas Richardson and James Robins's (2013) Single-World Intervention Graph (SWIG) under intervention a = 0, where treatment splits into natural A and fixed a = 0 while outcome becomes Y^(a=0). Using the set.seed(1) M-bias data, compute treated-minus-untreated differences (A = 1 minus A = 0) in mean U1 (diff_u1), mean U2 (diff_u2), and counterfactual mean Y^(a=0) (diff_ya0) marginally and within strata L = 0 and L = 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is M-bias?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+M-bias happens when a variable measured before treatment is a collider of two causes, one of the treatment and one of the outcome. Leaving it alone gives the right answer, but adjusting for it opens a backdoor path and biases the estimate.
+
+###
+
+The *change-in-estimate* rule calls a variable a confounder when adjusting for it changes the estimate. Here adjusting for `l` moved the estimate from 2.02 to 1.16, and the rule would pick the wrong one.
+
+### Exercise 5
+
+Change the code to compare the treated and the untreated on mean `u1`, mean `u2`, and mean `y_a0`, overall and within each level of `l`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-5
+#| echo: false
+learnr2::question(
+  "Change the code to compare the treated and the untreated on mean u1, mean u2, and mean y_a0, overall and within each level of l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -921,7 +971,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-4-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-5-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -958,19 +1008,19 @@ bind_rows(
 
 ###
 
-On the SWIG under intervention $a = 0$, collider $L$ d-separates natural treatment $A$ from counterfactual $Y^{a=0}$ along $Y^{a=0} \leftarrow U_2 \rightarrow L \leftarrow U_1 \rightarrow A$, so marginal exchangeability $Y^{a=0} \perp\!\!\!\perp A$ holds (`diff_ya0 = 0.0217`). Conditioning on `L = 1` means an untreated person with low $U_1$ needed high $U_2$ to cross the screening threshold, driving `diff_u2` negative (`-0.448`) and violating conditional exchangeability (`diff_ya0 = -0.924` in `L = 1` and `-0.751` in `L = 0`).
+Overall, the untreated outcome `y_a0` barely differs between treated and untreated, by 0.0217, so the groups are exchangeable. Within each level of `l` they are not: among those with `l` of 1, an untreated person needed a high `u2` to get there.
 
-### Exercise 5
+### Exercise 6
 
-Verify Greenland and Robins's (`1986`) finding that unconditional population effects can be identified even when conditional subgroup effects within levels of $L$ are not. On the `set.seed(1)` M-bias simulation, compare `true_effect` (mean of $Y^{a=1} - Y^{a=0}$), `observed_contrast` ($\text{E}[Y \mid A = 1] - \text{E}[Y \mid A = 0]$), and `discrepancy` (`observed_contrast - true_effect`) across the overall population and within `L = 0` and `L = 1`. Render.
+Change the code to compare the true effect with the observed difference in `y` between treated and untreated, overall and within each level of `l`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-5
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-6
 #| echo: false
 learnr2::question(
-  "Verify Greenland and Robins's (1986) finding that unconditional population effects can be identified even when conditional subgroup effects within levels of L are not. On the set.seed(1) M-bias simulation, compare true_effect (mean of Y^(a=1) - Y^(a=0)), observed_contrast (E[Y | A = 1] - E[Y | A = 0]), and discrepancy (observed_contrast - true_effect) across the overall population and within L = 0 and L = 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compare the true effect with the observed difference in y between treated and untreated, overall and within each level of l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -979,7 +1029,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-5-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-6-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -1015,19 +1065,19 @@ bind_rows(
 
 ###
 
-Even though the true causal effect equals `2` overall and inside both screening strata, observed subgroup differences equal `1.25` in `Subgroup L = 0` (`discrepancy = -0.751`) and `1.08` in `Subgroup L = 1` (`discrepancy = -0.924`). Standardizing those two biased subgroup contrasts across $\Pr[L = l]$ cannot recover the `2.02` population effect because $Y^a \perp\!\!\!\perp A \mid L$ fails in every stratum of $L$.
+The true effect is 2 overall and in both strata, but the observed differences within strata are 1.25 and 1.08. The population effect is identified here, even though the effects within levels of `l` are not.
 
-### Exercise 6
+### Exercise 7
 
-Test why Pearl's backdoor criterion forbids conditioning on *descendants* of treatment $A$, even when zero collider paths are opened. Replace the code in the working chunk to set `set.seed(1)` and simulate `5,000` observations with randomized binary $A \sim \text{Bernoulli}(0.5)$, post-treatment mediator $L = 1.5 A + \varepsilon_L$, and outcome $Y = 2.0 L + \varepsilon_Y$ (with independent standard normal $\varepsilon_L, \varepsilon_Y$, giving true total effect $1.5 \times 2.0 = 3.0$), comparing `y` regressed on `a` alone versus `y` regressed on `a` and descendant `l`. Render.
+Replace the simulation with a randomized trial, using `set.seed(1)` and 5,000 people. Draw `a` with probability 0.5, a mediator `l` equal to `1.5 * a` plus standard normal noise, and `y` equal to `2.0 * l` plus noise, so the true effect is 3.0. Compare the regression of `y` on `a` with the one that adds `l`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-6
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-7
 #| echo: false
 learnr2::question(
-  "Test why Pearl's backdoor criterion forbids conditioning on descendants of treatment A, even when zero collider paths are opened. Replace the code in the working chunk to set set.seed(1) and simulate 5,000 observations with randomized binary A ~ Bernoulli(0.5), post-treatment mediator L = 1.5 A + eps_L, and outcome Y = 2.0 L + eps_Y (with independent standard normal eps_L, eps_Y, giving true total effect 1.5 x 2.0 = 3.0), comparing y regressed on a alone versus y regressed on a and descendant l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with a randomized trial, using set.seed(1) and 5,000 people. Draw a with probability 0.5, a mediator l equal to 1.5 a plus standard normal noise, and y equal to 2.0 l plus noise, so the true effect is 3.0. Compare the regression of y on a with the one that adds l. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1036,7 +1086,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-6-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-7-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -1058,19 +1108,19 @@ bind_rows(
 
 ###
 
-Unadjusted regression recovers the `3.01` total effect (`95%` CI `[2.88, 3.13]`), whereas conditioning on post-treatment mediator $L$ blocks $A \rightarrow L \rightarrow Y$ and collapses `a` to `0.00687` (`[-0.0614, 0.0751]`). On the SWIG under intervention $a$, any descendant of $A$ becomes counterfactual $L^a$ while factual $L$ vanishes from the graph, showing that causal topology—not clock order—governs valid adjustment.
+The unadjusted regression recovers 3.01, but adjusting for `l`, which the treatment causes, blocks the causal path and drops the estimate to 0.00687. A variable that the treatment affects is never a confounder.
 
-### Exercise 7
+### Exercise 8
 
-Simulate *butterfly bias*—where $L$ is simultaneously a pre-treatment collider on $U_1 \rightarrow L \leftarrow U_2$ and a direct cause of treatment ($L \rightarrow A$)—alongside two measured intermediate covariates $W_1$ ($U_1 \rightarrow W_1 \rightarrow A$) and $W_2$ ($U_2 \rightarrow W_2 \rightarrow Y$). Set `set.seed(1)` for `5,000` observations with $U_1, U_2 \sim \mathcal{N}(0, 1)$, $W_1 = 1.2 U_1 + \mathcal{N}(0, 0.5^2)$, $W_2 = 1.2 U_2 + \mathcal{N}(0, 0.5^2)$, $L = \mathbb{I}(1.5 U_1 + 1.5 U_2 + \varepsilon_L > 0)$, $A = \mathbb{I}(1.2 W_1 + 1.2 L + \varepsilon_A > 0)$, and $Y = 2.0 A + 2.0 W_2 + \varepsilon_Y$ (standard normal $\varepsilon_L, \varepsilon_A, \varepsilon_Y$), comparing five regressions of `y` on `a`: unadjusted, `+ L only`, `+ W1 only`, `+ L + W1`, and `+ W2 only`. Render.
+Replace the simulation with one of *butterfly bias*, using `set.seed(1)` and 5,000 people. Draw, in order, standard normal `u1` and `u2`, then `w1` and `w2` equal to 1.2 times `u1` and `u2` plus normal noise with standard deviation 0.5, then `l` as in the M-bias simulation. Then `a` is 1 when `1.2 * w1 + 1.2 * l` plus noise is positive, and `y` is `2.0 * a + 2.0 * w2` plus noise. Compare five regressions of `y` on `a`: unadjusted, adding `l`, adding `w1`, adding `l` and `w1`, and adding `w2`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-7
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-8
 #| echo: false
 learnr2::question(
-  "Simulate butterfly bias—where L is simultaneously a pre-treatment collider on U1 -> L <- U2 and a direct cause of treatment (L -> A)—alongside two measured intermediate covariates W1 (U1 -> W1 -> A) and W2 (U2 -> W2 -> Y). Set set.seed(1) for 5,000 observations with U1, U2 ~ N(0, 1), W1 = 1.2 U1 + N(0, 0.5^2), W2 = 1.2 U2 + N(0, 0.5^2), L = I(1.5 U1 + 1.5 U2 + eps_L > 0), A = I(1.2 W1 + 1.2 L + eps_A > 0), and Y = 2.0 A + 2.0 W2 + eps_Y (standard normal eps_L, eps_A, eps_Y), comparing five regressions of y on a: unadjusted, + L only, + W1 only, + L + W1, and + W2 only. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with one of butterfly bias, using set.seed(1) and 5,000 people. Draw, in order, standard normal u1 and u2, then w1 and w2 equal to 1.2 times u1 and u2 plus normal noise with standard deviation 0.5, then l as in the M-bias simulation. Then a is 1 when 1.2 w1 + 1.2 l plus noise is positive, and y is 2.0 a + 2.0 w2 plus noise. Compare five regressions of y on a: unadjusted, adding l, adding w1, adding l and w1, and adding w2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1079,7 +1129,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-7-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-8-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -1110,19 +1160,19 @@ list(
 
 ###
 
-Adding $L \rightarrow A$ makes bias intractable with $L$ alone: leaving $L$ out leaves $A \leftarrow L \leftarrow U_2 \rightarrow W_2 \rightarrow Y$ open (`2.67`), while conditioning on $L$ alone opens the M-collider downward (`1.02`) and conditioning on $W_1$ alone leaves the $L$ path open (`3.25`). Measuring either $W_2$ alone (`2.00`, `[1.94, 2.06]`) or $(L, W_1)$ jointly (`1.89`, `[1.69, 2.09]`) blocks every backdoor path, showing why being a "confounder" is relative to the rest of the adjustment set.
+Now `l` also causes treatment, so leaving it out biases the estimate to 2.67 and adjusting for it alone gives 1.02. Adjusting for `w2` alone, or for `l` and `w1` together, blocks every backdoor path and lands near 2.
 
-### Exercise 8
+### Exercise 9
 
-When unmeasured confounding $U$ leaves no valid backdoor set, alternative assumptions can still identify causal effects—starting with *negative outcome controls* and *difference-in-differences*. Set `set.seed(1)` for `5,000` observations with unmeasured $U \sim \mathcal{N}(0, 1)$, binary treatment $A = \mathbb{I}(1.0 U + \varepsilon_A > 0)$, pre-treatment outcome $C = 1.5 U + \varepsilon_C$ (where $A$ has zero causal effect), and post-treatment outcome $Y = 2.0 A + 1.5 U + \varepsilon_Y$ (standard normal noises), summarizing `post_diff` ($\text{E}[Y \mid A = 1] - \text{E}[Y \mid A = 0]$), `placebo_pre_diff` ($\text{E}[C \mid A = 1] - \text{E}[C \mid A = 0]$), and `did_att_estimate` (`post_diff - placebo_pre_diff`). Render.
+Replace the simulation with one in which an unmeasured `u` confounds treatment, using `set.seed(1)` and 5,000 people. Draw standard normal `u`, a binary `a` that is 1 when `u` plus noise is positive, a pre-treatment outcome `c_pre` equal to `1.5 * u` plus noise, and `y_post` equal to `2.0 * a + 1.5 * u` plus noise. Compute the treated-minus-untreated difference in `y_post`, the same difference in `c_pre`, and the first minus the second. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-8
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-9
 #| echo: false
 learnr2::question(
-  "When unmeasured confounding U leaves no valid backdoor set, alternative assumptions can still identify causal effects—starting with negative outcome controls and difference-in-differences. Set set.seed(1) for 5,000 observations with unmeasured U ~ N(0, 1), binary treatment A = I(1.0 U + eps_A > 0), pre-treatment outcome C = 1.5 U + eps_C (where A has zero causal effect), and post-treatment outcome Y = 2.0 A + 1.5 U + eps_Y (standard normal noises), summarizing post_diff (E[Y | A = 1] - E[Y | A = 0]), placebo_pre_diff (E[C | A = 1] - E[C | A = 0]), and did_att_estimate (post_diff - placebo_pre_diff). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with one in which an unmeasured u confounds treatment, using set.seed(1) and 5,000 people. Draw standard normal u, a binary a that is 1 when u plus noise is positive, a pre-treatment outcome c_pre equal to 1.5 u plus noise, and y_post equal to 2.0 a + 1.5 * u plus noise. Compute the treated-minus-untreated difference in y_post, the same difference in c_pre, and the first minus the second. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1131,7 +1181,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-8-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-9-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -1150,19 +1200,19 @@ tibble(
 
 ###
 
-Because future treatment $A$ cannot cause pre-treatment $C$, the `1.76` gap on $C$ directly detects unmeasured confounding by $U$ and quantifies its additive magnitude. Under additive equi-confounding ($\text{E}[Y^{a=0} \mid A = 1] - \text{E}[Y^{a=0} \mid A = 0] = \text{E}[C \mid A = 1] - \text{E}[C \mid A = 0]$), subtracting `1.76` from the confounded `3.71` post-treatment contrast recovers `1.95` for the causal effect in the treated.
+Treatment cannot cause `c_pre`, so its gap of 1.76 measures the confounding by `u`, which makes `c_pre` a *negative outcome control*. Subtracting it from the 3.71 gap in `y_post` gives 1.95, the *difference-in-differences* estimate.
 
-### Exercise 9
+### Exercise 10
 
-Test Judea Pearl's (`1995`) *front-door criterion* when unmeasured binary $U \sim \text{Bernoulli}(0.5)$ confounds binary $A$ and $Y$, yet $A$'s entire effect on $Y$ passes through an unconfounded binary mediator $M$ ($A \rightarrow M \rightarrow Y$ and $A \leftarrow U \rightarrow Y$). Set `set.seed(1)` for `5,000` observations with $\Pr[A = 1 \mid U] = \text{logit}^{-1}(-1.0 + 2.0 U)$, $\Pr[M = 1 \mid A] = 0.80 A + 0.20 (1 - A)$, and $\Pr[Y = 1 \mid M, U] = \text{logit}^{-1}(-1.8 + 1.6 M + 1.8 U)$, comparing the exact theoretical counterfactual risks, the naive unadjusted risks, and Pearl's front-door formula $\sum_m \Pr[M = m \mid A = a] \sum_{a'} \Pr[Y = 1 \mid M = m, A = a'] \Pr[A = a']$ in a three-row table (`approach`, `risk_a0`, `risk_a1`, `risk_diff`). Render.
+Replace the simulation with a front-door setting, using `set.seed(1)` and 5,000 people. Draw a binary `u` with probability 0.5, `a` with probability `plogis(-1.0 + 2.0 * u)`, a mediator `m` with probability 0.80 if treated and 0.20 if not, and `y` with probability `plogis(-1.8 + 1.6 * m + 1.8 * u)`. Compare the true risks, the naive risks, and the front-door formula's risks under treatment and no treatment. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-9
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-10
 #| echo: false
 learnr2::question(
-  "Test Judea Pearl's (1995) front-door criterion when unmeasured binary U ~ Bernoulli(0.5) confounds binary A and Y, yet A's entire effect on Y passes through an unconfounded binary mediator M (A -> M -> Y and A <- U -> Y). Set set.seed(1) for 5,000 observations with Pr[A = 1 | U] = logit^-1(-1.0 + 2.0 U), Pr[M = 1 | A] = 0.80 A + 0.20 (1 - A), and Pr[Y = 1 | M, U] = logit^-1(-1.8 + 1.6 M + 1.8 U), comparing the exact theoretical counterfactual risks, the naive unadjusted risks, and Pearl's front-door formula sum_m Pr[M = m | A = a] sum_a' Pr[Y = 1 | M = m, A = a'] Pr[A = a'] in a three-row table (approach, risk_a0, risk_a1, risk_diff). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with a front-door setting, using set.seed(1) and 5,000 people. Draw a binary u with probability 0.5, a with probability plogis(-1.0 + 2.0 u), a mediator m with probability 0.80 if treated and 0.20 if not, and y with probability plogis(-1.8 + 1.6 m + 1.8 * u). Compare the true risks, the naive risks, and the front-door formula's risks under treatment and no treatment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1171,7 +1221,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-9-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-10-answer
 #| echo: true
 set.seed(1)
 n <- 5000
@@ -1215,23 +1265,19 @@ tibble(
 
 ###
 
-Unmeasured $U$ inflates the naive risk difference to `0.351` (`0.651` vs. `0.300`), nearly double the `0.192` true counterfactual risk difference (`0.577` vs. `0.385`). Chaining the unconfounded $A \rightarrow M$ step with the $A$-standardized $M \rightarrow Y$ step recovers `0.182` (`0.559` vs. `0.377`) without observing $U$, provided $M$ shares no unmeasured causes with $A$ or $Y$ and mediates `100%` of $A$'s effect.
+The naive risk difference of 0.351 is nearly double the true 0.192. The *front-door criterion* recovers 0.182 without measuring `u`, because the whole effect of `a` runs through `m`, which shares no unmeasured cause with `a` or `y`.
 
-### Exercise 10
+### Exercise 11
 
-Run a `200`-replication Monte Carlo experiment (`set.seed(1)`, `n = 1,000` per replication) comparing `"Unadjusted"` (`y ~ a`) versus `"Adjusted for L"` (`y ~ a + l`) across two worlds with true causal effect `2.0`:
-1. `"Fork (L -> A, Y)"`: $L \sim \text{Bernoulli}(0.5)$, $A = \mathbb{I}(-0.75 + 1.5 L + \varepsilon_A > 0)$, $Y = 2.0 A + 1.8 L + \varepsilon_Y$.
-2. `"M-Bias (U1->L<-U2)"`: $U_1, U_2 \sim \mathcal{N}(0, 1)$, $L = \mathbb{I}(1.5 U_1 + 1.5 U_2 + \varepsilon_L > 0)$, $A = \mathbb{I}(1.5 U_1 + \varepsilon_A > 0)$, $Y = 2.0 A + 2.0 U_2 + \varepsilon_Y$.
-
-Summarize `mean_est`, `bias` (`mean_est - 2.0`), `rmse`, and `cov_95` (`95%` confidence interval coverage of `2.0`) across the four DAG-by-strategy cells. Render.
+Replace the code with 200 simulated studies of 1,000 people each, calling `set.seed(1)` once, with a true effect of 2.0. In each study, simulate a fork world (`l` with probability 0.5, `a` equal to 1 when `-0.75 + 1.5 * l` plus noise is positive, and `y` equal to `2.0 * a + 1.8 * l` plus noise), then an M-bias world as before but with `y` equal to `2.0 * a + 2.0 * u2` plus noise. For each world, compare the unadjusted and `l`-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-10
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-11
 #| echo: false
 learnr2::question(
-  "Run a 200-replication Monte Carlo experiment (set.seed(1), n = 1,000 per replication) comparing \"Unadjusted\" (y ~ a) versus \"Adjusted for L\" (y ~ a + l) across two worlds with true causal effect 2.0: 1. \"Fork (L -> A, Y)\": L ~ Bernoulli(0.5), A = I(-0.75 + 1.5 L + eps_A > 0), Y = 2.0 A + 1.8 L + eps_Y. 2. \"M-Bias (U1->L<-U2)\": U1, U2 ~ N(0, 1), L = I(1.5 U1 + 1.5 U2 + eps_L > 0), A = I(1.5 U1 + eps_A > 0), Y = 2.0 A + 2.0 U2 + eps_Y. Summarize mean_est, bias (mean_est - 2.0), rmse, and cov_95 (95% confidence interval coverage of 2.0) across the four DAG-by-strategy cells. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with 200 simulated studies of 1,000 people each, calling set.seed(1) once, with a true effect of 2.0. In each study, simulate a fork world (l with probability 0.5, a equal to 1 when -0.75 + 1.5 l plus noise is positive, and y equal to 2.0 a + 1.8 l plus noise), then an M-bias world as before but with y equal to 2.0 a + 2.0 * u2 plus noise. For each world, compare the unadjusted and l-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1240,7 +1286,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-10-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-11-answer
 #| echo: true
 set.seed(1)
 map(1:200, \(rep_id) {
@@ -1280,19 +1326,19 @@ map(1:200, \(rep_id) {
 
 ###
 
-Although pre-treatment $L$ correlates strongly with $A$ and $Y$ in both worlds, adjusting for $L$ lifts `95%` interval coverage from `0` to `0.97` (`mean_est = 2.00`, `rmse = 0.0743`) under the Fork DAG while crashing coverage from `0.97` (`mean_est = 2.02`) down to `0` (`mean_est = 1.18`, `bias = -0.823`) under M-Bias. Prior subject-matter causal assumptions—made explicit and criticizable in a DAG—separate helpful adjustment from harmful collider conditioning.
+Adjusting for `l` raises coverage from 0 to 0.97 in the fork world but drops it from 0.97 to 0 in the M-bias world. In both worlds `l` is associated with `a` and `y`, so only the causal diagram says whether to adjust.
 
-### Exercise 11
+### Exercise 12
 
-Using that exact `set.seed(1)` `200`-replication Monte Carlo simulation, build a rough two-panel density plot faceted by `dag` comparing the sampling distributions of `"Unadjusted"` and `"Adjusted for L"` estimates against a dashed vertical reference line at `2.0`. Render.
+Replace the code with a rough density plot of the estimates from the 200 studies, one panel per world, filled by whether the regression adjusted for `l`, with a dashed line at 2.0. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-11
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-12
 #| echo: false
 learnr2::question(
-  "Using that exact set.seed(1) 200-replication Monte Carlo simulation, build a rough two-panel density plot faceted by dag comparing the sampling distributions of \"Unadjusted\" and \"Adjusted for L\" estimates against a dashed vertical reference line at 2.0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough density plot of the estimates from the 200 studies, one panel per world, filled by whether the regression adjusted for l, with a dashed line at 2.0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1303,7 +1349,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-11-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-12-answer
 #| echo: true
 #| fig-alt: "Two-panel density plot of 200 Monte Carlo treatment effect estimates faceted by Fork Confounding and M-Bias Collider, with a dashed vertical line at 2.0. In the Fork panel the Adjusted for L density centers on 2.0 while Unadjusted shifts right near 3.0, whereas in the M-Bias panel Unadjusted centers on 2.0 while Adjusted for L shifts left near 1.2."
 set.seed(1)
@@ -1344,19 +1390,19 @@ map(1:200, \(rep_id) {
 
 ###
 
-Side-by-side facets expose the mirror-image reversal across the two causal structures: the `Adjusted for L` curve centers squarely on `2.0` under Fork Confounding while jumping nearly a full unit below `2.0` under M-Bias.
+The adjusted estimates center on 2.0 in the fork world but sit nearly a full unit below it in the M-bias world. The two panels are mirror images.
 
-### Exercise 12
+### Exercise 13
 
-Polish that two-panel Monte Carlo density plot into a publication-ready graphic. Apply `theme_minimal()` with the legend on top, remove the y-axis completely (no label, text, ticks, or horizontal grid lines, since density height is not directly interpretable), mark `2.0` with a dashed vertical line, and add a clear title, a takeaway subtitle citing `+0.97` bias removed under Fork Confounding (`97%` coverage) versus `-0.82` collider bias induced under M-Bias (`0%` coverage), a readable x-axis title, and a source caption detailing the simulation (`200` replications, `n = 1,000`, `seed = 1`). Render.
+Improve the plot. Remove the y-axis text, ticks, and horizontal grid lines, since the height of a density means little here, put the legend on top, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-12
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-13
 #| echo: false
 learnr2::question(
-  "Polish that two-panel Monte Carlo density plot into a publication-ready graphic. Apply theme_minimal() with the legend on top, remove the y-axis completely (no label, text, ticks, or horizontal grid lines, since density height is not directly interpretable), mark 2.0 with a dashed vertical line, and add a clear title, a takeaway subtitle citing +0.97 bias removed under Fork Confounding (97% coverage) versus -0.82 collider bias induced under M-Bias (0% coverage), a readable x-axis title, and a source caption detailing the simulation (200 replications, n = 1,000, seed = 1). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Remove the y-axis text, ticks, and horizontal grid lines, since the height of a density means little here, put the legend on top, and add a title, a subtitle that states the main finding, an axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1367,7 +1413,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-12-answer
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-13-answer
 #| echo: true
 #| fig-alt: "Two-panel density chart comparing Unadjusted (blue) and Adjusted for L (red) treatment effect estimates across 200 simulated studies under Fork Confounding and M-Bias Collider, with a dashed vertical reference line at 2.00 and no y-axis ticks. Adjusting for L centers estimates on 2.00 under Fork Confounding (removing +0.97 bias, 97% coverage) while shifting estimates down to 1.18 under M-Bias (-0.82 bias, 0% coverage)."
 set.seed(1)
@@ -1442,13 +1488,38 @@ map(1:200, \(rep_id) {
 
 ###
 
-Data alone never tell an analyst whether $L$ is a fork common cause or an M-bias collider, because both generate positive associations between $L$, $A$, and $Y$. Drawing the causal diagram forces subject-matter assumptions out into the open where peers can inspect, test, and debate them.
+Data alone cannot tell a fork from an M-bias collider, because both produce associations between `l`, `a`, and `y`. Drawing the causal diagram puts those assumptions where others can check and debate them.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the estimates from 200 simulated studies in two worlds, unadjusted and adjusted for L. In the fork world, adjusting for L centers the estimates on the true 2.0. In the M-bias world, adjusting for L pulls them well below 2.0, while the unadjusted estimates are right.
+
+###
+
+In a fork, `l` is a common cause of treatment and outcome, so adjusting for it removes bias. In M-bias, `l` is a common effect of their causes, so adjusting for it creates bias.
 
 ## Summary
 
-This tutorial covered Chapter 7: Confounding from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You have learned how shared causes open noncausal backdoor paths between treatment and outcome, how Pearl's backdoor criterion guides valid confounding adjustment on the NHEFS smoking-cessation cohort, and why traditional associative confounder checklists fail under pre-treatment M-bias.
+This tutorial covered Chapter 7: Confounding from [*Causal Inference: What If*](https://miguelhernan.org/whatifbook) by Miguel A. Hernán and James M. Robins. You learned how common causes of treatment and outcome create confounding, how to adjust for it in the NHEFS smoking cohort, and why adjusting for every associated variable can backfire.
 
-For foundational papers behind these graphical criteria, see Judea Pearl's `1995` *Biometrika* article [*Causal Diagrams for Empirical Research*](https://doi.org/10.1093/biomet/82.4.669) and Sander Greenland, Judea Pearl, and James M. Robins's `1999` *Epidemiology* article [*Causal Diagrams for Epidemiologic Research*](https://doi.org/10.1097/00001648-199901000-00008).
+For more, see Pearl's [*Causal Diagrams for Empirical Research*](https://doi.org/10.1093/biomet/82.4.669), and [*Causal Diagrams for Epidemiologic Research*](https://doi.org/10.1097/00001648-199901000-00008) by Greenland, Pearl, and Robins.
 
 ### Exercise 1
 
@@ -1472,7 +1543,7 @@ Your answer should look like `https://github.com/your-github-username/confoundin
 
 ###
 
-Your finished report pairs sequential backdoor adjustment on `1,566` NHEFS adults—lifting smoking-cessation weight gain from `2.54` kg unadjusted to `3.42`–`3.47` kg across regression, g-formula, IP weighting, and propensity-score subclassification—with `200`-study Monte Carlo evidence showing why pre-treatment colliders defeat purely statistical confounder checklists.
+Your report shows the estimate for quitting rising from 2.54 kg to between 3.42 and 3.47 kg with adjustment, and a simulation in which adjustment does harm. Both results rest on the causal diagram the analyst is willing to defend.
 
 ### Exercise 2
 
@@ -1500,7 +1571,7 @@ Your answer should look like `https://your-github-username.github.io/confounding
 
 ###
 
-The next tutorial, "Selection Bias," examines how conditioning on common effects of treatment (or its causes) and the outcome (or its causes)—including censoring and differential loss to follow-up—breaks exchangeability in both randomized trials and observational studies.
+A related bias comes from conditioning on a common effect of treatment and outcome, such as staying in a study until the end. Losing people to follow-up in that way can break exchangeability even in a randomized trial.
 
 ## Your Answers
 

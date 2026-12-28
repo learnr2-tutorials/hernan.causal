@@ -288,7 +288,7 @@ Every extra variable raises the R-squared, up to 0.918 for `C_post`, yet all thr
 
 ### Exercise 4
 
-Compare the sharp null with the real effect. Add an outcome `Y_null` on which `A` has no effect, a collider built from it, and two descendants of the outcomes. Adjusting for `L`, estimate the effect of `A` while also conditioning on the collider or on the descendant, under each outcome.
+Add a sharp-null outcome `Y_null`, a collider built from it, and a descendant of each outcome. Adjusting for `L`, estimate the effect of `A` on `Y_null` and on `Y`, each time also conditioning on either its collider or its descendant.
 
 - `Y_null` is 1.5 `L` + 2 `P` + 1.5 `U2` + noise with standard deviation 1.
 - `C_post_null` is 1.3 `A` + 0.7 `Y_null` + noise with standard deviation 0.8.
@@ -302,7 +302,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: variables-that-induce-or-amplify-bias-4
 #| echo: false
 learnr2::question(
-  "Compare the sharp null with the real effect. Add an outcome Y_null on which A has no effect, a collider built from it, and two descendants of the outcomes. Adjusting for L, estimate the effect of A while also conditioning on the collider or on the descendant, under each outcome. Y_null is 1.5 L + 2 P + 1.5 U2 + noise with standard deviation 1. C_post_null is 1.3 A + 0.7 Y_null + noise with standard deviation 0.8. D_post_null is 0.8 Y_null, and D_post_alt is 0.8 Y, each plus noise with standard deviation 0.8. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a sharp-null outcome Y_null, a collider built from it, and a descendant of each outcome. Adjusting for L, estimate the effect of A on Y_null and on Y, each time also conditioning on either its collider or its descendant. Y_null is 1.5 L + 2 P + 1.5 U2 + noise with standard deviation 1. C_post_null is 1.3 A + 0.7 Y_null + noise with standard deviation 0.8. D_post_null is 0.8 Y_null, and D_post_alt is 0.8 Y, each plus noise with standard deviation 0.8. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -489,7 +489,7 @@ The stepwise model predicts `Y` far better than the causal model, with half the 
 
 ### Exercise 7
 
-Start a new simulation with an unmeasured confounder `U` and a strong instrument `Z`. Set `set.seed(1)` and draw 2,500 rows. Compare the estimate for `A` and its bias when adjusting for `L`, `U`, and `P` (the oracle), for `L` and `P`, for `L` alone, and for `L` and `Z`.
+Start a new simulation, with `set.seed(1)` and 2,500 rows, that has an unmeasured confounder `U` and a strong instrument `Z`. Compare the estimate for `A` and its bias when adjusting for `L`, `U`, and `P` (the oracle), for `L` and `P`, for `L` alone, and for `L` and `Z`.
 
 - `L`, `U`, `Z`, and `P` are independent standard normal variables.
 - `A` is binary, with log-odds 0.7 `L` + 0.65 `U` + 2.1 `Z`.
@@ -503,7 +503,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: variables-that-induce-or-amplify-bias-7
 #| echo: false
 learnr2::question(
-  "Start a new simulation with an unmeasured confounder U and a strong instrument Z. Set set.seed(1) and draw 2,500 rows. Compare the estimate for A and its bias when adjusting for L, U, and P (the oracle), for L and P, for L alone, and for L and Z. L, U, Z, and P are independent standard normal variables. A is binary, with log-odds 0.7 L + 0.65 U + 2.1 Z. Y is 2 A + 1.2 L + 1.3 U + 1.8 P + noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new simulation, with set.seed(1) and 2,500 rows, that has an unmeasured confounder U and a strong instrument Z. Compare the estimate for A and its bias when adjusting for L, U, and P (the oracle), for L and P, for L alone, and for L and Z. L, U, Z, and P are independent standard normal variables. A is binary, with log-odds 0.7 L + 0.65 U + 2.1 Z. Y is 2 A + 1.2 L + 1.3 U + 1.8 P + noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -615,7 +615,7 @@ The stronger the instrument, the more adjusting for it amplifies the bias, by 0.
 
 ### Exercise 9
 
-Return to `nhefs_complete`. With `set.seed(1)`, add a simulated `clinic_iv` that predicts quitting (`qsmk`) and nothing else, and a `followup_visit` caused by quitting and by weight change. Compare the propensity model's AIC, the outcome model's R-squared, and the `qsmk` estimate for the nine baseline confounders alone, plus `clinic_iv`, and plus `followup_visit`.
+With `set.seed(1)`, add to `nhefs_complete` a simulated pure predictor of quitting, `clinic_iv`, and a post-treatment `followup_visit`. Compare the propensity model's AIC, the outcome model's R-squared, and the `qsmk` estimate for the nine baseline confounders alone, plus `clinic_iv`, and plus `followup_visit`.
 
 - The confounders include squared terms for `age`, `smokeintensity`, `smokeyrs`, and `wt71`.
 - `clinic_iv` is 1 with probability 0.85 for quitters and 0.15 for others.
@@ -629,7 +629,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: variables-that-induce-or-amplify-bias-9
 #| echo: false
 learnr2::question(
-  "Return to nhefs_complete. With set.seed(1), add a simulated clinic_iv that predicts quitting (qsmk) and nothing else, and a followup_visit caused by quitting and by weight change. Compare the propensity model's AIC, the outcome model's R-squared, and the qsmk estimate for the nine baseline confounders alone, plus clinic_iv, and plus followup_visit. The confounders include squared terms for age, smokeintensity, smokeyrs, and wt71. clinic_iv is 1 with probability 0.85 for quitters and 0.15 for others. followup_visit is 1 with log-odds -1.4 + 1.5 qsmk + 0.14 wt82_71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With set.seed(1), add to nhefs_complete a simulated pure predictor of quitting, clinic_iv, and a post-treatment followup_visit. Compare the propensity model's AIC, the outcome model's R-squared, and the qsmk estimate for the nine baseline confounders alone, plus clinic_iv, and plus followup_visit. The confounders include squared terms for age, smokeintensity, smokeyrs, and wt71. clinic_iv is 1 with probability 0.85 for quitters and 0.15 for others. followup_visit is 1 with log-odds -1.4 + 1.5 qsmk + 0.14 wt82_71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -697,7 +697,7 @@ Adding `clinic_iv` makes the propensity model look much better by AIC, yet it on
 
 ### Exercise 10
 
-With `set.seed(1)`, simulate 200 samples of 800 people, and compare six adjustment sets for the effect of `A`, whose true value is 2: `L + U + P`, `L + U`, `L + P`, `L + P + Z`, `L + U + C_pre`, and `L + U + M`. Summarize each set's mean estimate, bias, spread, and 95% interval coverage.
+With `set.seed(1)`, simulate 200 samples of 800 people and compare six adjustment sets for the effect of `A` (true value 2): `L + U + P`, `L + U`, `L + P`, `L + P + Z`, `L + U + C_pre`, and `L + U + M`. Summarize each set's mean estimate, bias, spread, and 95% coverage.
 
 - `L`, `P`, `U`, `Z`, `U1`, and `U2` are independent standard normal variables.
 - `C_pre` is 1.2 `U1` + 1.2 `U2` + noise with standard deviation 0.5.
@@ -713,7 +713,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: variables-that-induce-or-amplify-bias-10
 #| echo: false
 learnr2::question(
-  "With set.seed(1), simulate 200 samples of 800 people, and compare six adjustment sets for the effect of A, whose true value is 2: L + U + P, L + U, L + P, L + P + Z, L + U + C_pre, and L + U + M. Summarize each set's mean estimate, bias, spread, and 95% interval coverage. L, P, U, Z, U1, and U2 are independent standard normal variables. C_pre is 1.2 U1 + 1.2 U2 + noise with standard deviation 0.5. A is binary, with log-odds 0.7 L + 0.45 U + 2 Z + 1.1 U1. M is A + 0.3 L + noise with standard deviation 0.7. Y is 1.2 A + 0.8 M + 1.4 L + 1.8 P + 0.85 U + 1.5 U2 + noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With set.seed(1), simulate 200 samples of 800 people and compare six adjustment sets for the effect of A (true value 2): L + U + P, L + U, L + P, L + P + Z, L + U + C_pre, and L + U + M. Summarize each set's mean estimate, bias, spread, and 95% coverage. L, P, U, Z, U1, and U2 are independent standard normal variables. C_pre is 1.2 U1 + 1.2 U2 + noise with standard deviation 0.5. A is binary, with log-odds 0.7 L + 0.45 U + 2 Z + 1.1 U1. M is A + 0.3 L + noise with standard deviation 0.7. Y is 1.2 A + 0.8 M + 1.4 L + 1.8 P + 0.85 U + 1.5 U2 + noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1021,7 +1021,7 @@ With many confounders whose effects curve and interact, the g-formula and invers
 
 ### Exercise 1
 
-Add a new chunk that sets `set.seed(1)` and simulates `sim_hd`, 2,000 people with 20 standard normal covariates, `X1` to `X20`. Summarize the share treated, the range of the true propensity score, the raw difference in `Y`, and the true effect in this sample.
+Add a new chunk that sets `set.seed(1)` and simulates `sim_hd`, 2,000 people with 20 standard normal covariates, `X1` to `X20`. Show the share treated, the range of the true propensity score, the raw difference in `Y`, and the sample's true effect.
 
 - `true_ps = plogis(0.6 * X1 - 0.5 * X1^2 + 0.7 * X2 - 0.5 * X3 + 0.6 * X1 * X2)`
 - `b0_true = 1.0 + 1.2 * X1 + 0.9 * X1^2 - 0.9 * X2 + 0.6 * X3 + 0.8 * X1 * X2`
@@ -1036,7 +1036,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: doubly-robust-estimation-and-cross-fitting-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk that sets set.seed(1) and simulates sim_hd, 2,000 people with 20 standard normal covariates, X1 to X20. Summarize the share treated, the range of the true propensity score, the raw difference in Y, and the true effect in this sample. true_ps = plogis(0.6 X1 - 0.5 X1^2 + 0.7 X2 - 0.5 X3 + 0.6 X1 X2) b0_true = 1.0 + 1.2 X1 + 0.9 X1^2 - 0.9 X2 + 0.6 X3 + 0.8 X1 X2 b1_true = b0_true + 2.5 + 0.5 * X1 A is 1 with probability true_ps, and Y is b1_true or b0_true, by A, plus noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that sets set.seed(1) and simulates sim_hd, 2,000 people with 20 standard normal covariates, X1 to X20. Show the share treated, the range of the true propensity score, the raw difference in Y, and the sample's true effect. true_ps = plogis(0.6 X1 - 0.5 X1^2 + 0.7 X2 - 0.5 X3 + 0.6 X1 X2). b0_true = 1.0 + 1.2 X1 + 0.9 X1^2 - 0.9 X2 + 0.6 X3 + 0.8 X1 X2. b1_true = b0_true + 2.5 + 0.5 X1. A is 1 with probability true_ps, and Y is b1_true or b0_true, by A, plus noise with standard deviation 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

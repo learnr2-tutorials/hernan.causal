@@ -506,7 +506,7 @@ Stratifying on a collider creates an association between its causes, even when t
 
 ### Exercise 10
 
-Build the chapter's observational version, in which `a0` has no effect on `l1` but shares a hidden cause, `w0`, with it. Within each level of `l1`, compare the never-treated and always-treated on `u1` and `y`.
+Build the chapter's observational version and, within each level of `l1`, compare the never-treated and always-treated on `u1` and `y`.
 
 - `w0` and `u1` are each 1 with probability 0.5.
 - `a0` is 1 with probability 0.2 when `w0` is 0 and 0.8 when it is 1.
@@ -520,7 +520,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-confounder-feedback-under-the-sharp-null-10
 #| echo: false
 learnr2::question(
-  "Build the chapter's observational version, in which a0 has no effect on l1 but shares a hidden cause, w0, with it. Within each level of l1, compare the never-treated and always-treated on u1 and y. w0 and u1 are each 1 with probability 0.5. a0 is 1 with probability 0.2 when w0 is 0 and 0.8 when it is 1. l1, a1, and y follow the same rules as before, with w0 in place of a0 in the rule for l1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Build the chapter's observational version and, within each level of l1, compare the never-treated and always-treated on u1 and y. w0 and u1 are each 1 with probability 0.5. a0 is 1 with probability 0.2 when w0 is 0 and 0.8 when it is 1. l1, a1, and y follow the same rules as before, with w0 in place of a0 in the rule for l1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1192,7 +1192,7 @@ The weights create a pseudo-population in which `l1` no longer predicts `a1`, wi
 
 ### Exercise 7
 
-Now let doctors use past treatment too. Set `set.seed(1)` and draw 6,000 patients with no treatment effect, in which the chance of month-1 treatment is 0.15, plus 0.45 if `a0` is 1, plus 0.35 if `l1` is 1. Add a recalled `a0_star` that is wrong 20% of the time. Compare the coefficient on `a1` from `y` on `a1` alone, adding `l1`, and adding `a0` as well. Render.
+Set `set.seed(1)` and draw 6,000 patients with no treatment effect, whose chance of month-1 treatment is 0.15, plus 0.45 if `a0` is 1, plus 0.35 if `l1` is 1. Add a recalled `a0_star` that is wrong 20% of the time. Compare the coefficient on `a1` from `y` on `a1` alone, adding `l1`, and adding `a0` as well. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1200,7 +1200,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: why-regression-matching-and-naive-adjustment-fail-7
 #| echo: false
 learnr2::question(
-  "Now let doctors use past treatment too. Set set.seed(1) and draw 6,000 patients with no treatment effect, in which the chance of month-1 treatment is 0.15, plus 0.45 if a0 is 1, plus 0.35 if l1 is 1. Add a recalled a0_star that is wrong 20% of the time. Compare the coefficient on a1 from y on a1 alone, adding l1, and adding a0 as well. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Set set.seed(1) and draw 6,000 patients with no treatment effect, whose chance of month-1 treatment is 0.15, plus 0.45 if a0 is 1, plus 0.35 if l1 is 1. Add a recalled a0_star that is wrong 20% of the time. Compare the coefficient on a1 from y on a1 alone, adding l1, and adding a0 as well. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

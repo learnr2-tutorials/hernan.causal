@@ -967,7 +967,7 @@ With noisy confounders, regression falls from 3.37 kg to 2.87 kg, back toward th
 
 ### Exercise 5
 
-Change the code, with `set.seed(1)`, to show how misclassifying a confounder can fake effect modification. Define `older` as age 50 or more, and simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5, so `qsmk` has no effect. Record half of the older people as younger in `older_star`. Show the `qsmk` slope within each level of `older` and of `older_star`. Render.
+Change the code, with `set.seed(1)`, to define `older` as age 50 or more, simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5 (so `qsmk` has no effect), and then record half of the older people as younger in `older_star`. Show the `qsmk` slope within each level of `older` and of `older_star`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -975,7 +975,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: mismeasured-confounders-and-noncausal-diagrams-5
 #| echo: false
 learnr2::question(
-  "Change the code, with set.seed(1), to show how misclassifying a confounder can fake effect modification. Define older as age 50 or more, and simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5, so qsmk has no effect. Record half of the older people as younger in older_star. Show the qsmk slope within each level of older and of older_star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code, with set.seed(1), to define older as age 50 or more, simulate an outcome of 10, minus 12 if older, plus noise with SD 2.5 (so qsmk has no effect), and then record half of the older people as younger in older_star. Show the qsmk slope within each level of older and of older_star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

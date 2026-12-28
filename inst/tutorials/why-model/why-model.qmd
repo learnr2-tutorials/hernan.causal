@@ -731,7 +731,7 @@ In `nhefs_complete` the true conditional mean is unknown, so the bias of a strai
 
 ### Exercise 1
 
-Start a new chunk that sets `set.seed(1)` and simulates `sim_40`, a study of 40 people. Draw each dose `a` at random from the whole numbers 0 to 100, and set `y` to `1 + 8 * (1 - exp(-a / 35))` plus standard normal noise. Show the sample size, the number of people at dose 90, the range of `a`, the mean `y`, and the true mean at dose 90. Render.
+Start a new chunk that sets `set.seed(1)` and simulates `sim_40`: 40 people whose dose `a` is drawn at random from the whole numbers 0 to 100, and whose `y` is `1 + 8 * (1 - exp(-a / 35))` plus standard normal noise. Show the sample size, the number at dose 90, the range of `a`, the mean `y`, and the true mean at dose 90. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -739,7 +739,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: quantifying-the-bias-variance-trade-off-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that sets set.seed(1) and simulates sim_40, a study of 40 people. Draw each dose a at random from the whole numbers 0 to 100, and set y to 1 + 8 * (1 - exp(-a / 35)) plus standard normal noise. Show the sample size, the number of people at dose 90, the range of a, the mean y, and the true mean at dose 90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that sets set.seed(1) and simulates sim_40: 40 people whose dose a is drawn at random from the whole numbers 0 to 100, and whose y is 1 + 8 * (1 - exp(-a / 35)) plus standard normal noise. Show the sample size, the number at dose 90, the range of a, the mean y, and the true mean at dose 90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1359,7 +1359,7 @@ The panels separate the two forces behind the error. Squared bias drops off a cl
 
 ### Exercise 13
 
-Improve the plot into two panels with **patchwork**. On the left, show the root mean squared error by degree, with its minimum highlighted. On the right, stack bars of squared bias and variance so that each bar's height is the mean squared error. Add a title, a subtitle that states the main finding, and a caption. Use a minimal theme. Render.
+Improve the plot into two panels with **patchwork**: root mean squared error by degree on the left, with its minimum highlighted, and stacked bars of squared bias and variance on the right, so each bar's height is the mean squared error. Add a title, a subtitle with the main finding, axis labels, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1367,7 +1367,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: quantifying-the-bias-variance-trade-off-13
 #| echo: false
 learnr2::question(
-  "Improve the plot into two panels with patchwork. On the left, show the root mean squared error by degree, with its minimum highlighted. On the right, stack bars of squared bias and variance so that each bar's height is the mean squared error. Add a title, a subtitle that states the main finding, and a caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot into two panels with patchwork: root mean squared error by degree on the left, with its minimum highlighted, and stacked bars of squared bias and variance on the right, so each bar's height is the mean squared error. Add a title, a subtitle with the main finding, axis labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,

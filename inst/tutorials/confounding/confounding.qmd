@@ -787,7 +787,7 @@ Older textbooks called a variable a confounder if it was associated with the tre
 
 ### Exercise 1
 
-Start a new chunk that uses `set.seed(1)` to simulate 5,000 people from an M-bias diagram with a true effect of 2.0. Draw, in this order, standard normal `u1` and `u2`, a binary `l` that is 1 when `1.5 * u1 + 1.5 * u2` plus noise is positive, a binary `a` that is 1 when `1.5 * u1` plus noise is positive, and `y_a0` equal to `2.0 * u2` plus noise, with `y_a1` 2.0 higher. All noise is standard normal. Add the observed `y`, and show the share with `l` and with `a` equal to 1, the true effect, and the mean of `y`. Render.
+Start a new chunk that uses `set.seed(1)` to simulate 5,000 people from an M-bias diagram. Draw, in this order, standard normal `u1` and `u2`; a binary `l`, 1 when `1.5 * u1 + 1.5 * u2` plus noise is positive; a binary `a`, 1 when `1.5 * u1` plus noise is positive; and `y_a0`, `2.0 * u2` plus noise, with `y_a1` 2.0 higher. All noise is standard normal. Add the observed `y`, and show the share with `l` and with `a` equal to 1, the true effect, and the mean of `y`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -795,7 +795,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that uses set.seed(1) to simulate 5,000 people from an M-bias diagram with a true effect of 2.0. Draw, in this order, standard normal u1 and u2, a binary l that is 1 when 1.5 u1 + 1.5 u2 plus noise is positive, a binary a that is 1 when 1.5 u1 plus noise is positive, and y_a0 equal to 2.0 u2 plus noise, with y_a1 2.0 higher. All noise is standard normal. Add the observed y, and show the share with l and with a equal to 1, the true effect, and the mean of y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate 5,000 people from an M-bias diagram. Draw, in this order, standard normal u1 and u2; a binary l, 1 when 1.5 u1 + 1.5 u2 plus noise is positive; a binary a, 1 when 1.5 u1 plus noise is positive; and y_a0, 2.0 u2 plus noise, with y_a1 2.0 higher. All noise is standard normal. Add the observed y, and show the share with l and with a equal to 1, the true effect, and the mean of y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1112,7 +1112,7 @@ The unadjusted regression recovers 3.01, but adjusting for `l`, which the treatm
 
 ### Exercise 8
 
-Replace the simulation with one of *butterfly bias*, using `set.seed(1)` and 5,000 people. Draw, in order, standard normal `u1` and `u2`, then `w1` and `w2` equal to 1.2 times `u1` and `u2` plus normal noise with standard deviation 0.5, then `l` as in the M-bias simulation. Then `a` is 1 when `1.2 * w1 + 1.2 * l` plus noise is positive, and `y` is `2.0 * a + 2.0 * w2` plus noise. Compare five regressions of `y` on `a`: unadjusted, adding `l`, adding `w1`, adding `l` and `w1`, and adding `w2`. Render.
+Replace the simulation with one of *butterfly bias*, using `set.seed(1)` and 5,000 people. Draw, in order, standard normal `u1` and `u2`; `w1` and `w2`, 1.2 times `u1` and `u2` plus normal noise with standard deviation 0.5; `l` as in the M-bias simulation; `a`, 1 when `1.2 * w1 + 1.2 * l` plus noise is positive; and `y`, `2.0 * a + 2.0 * w2` plus noise. Regress `y` on `a` unadjusted, adding `l`, adding `w1`, adding `l` and `w1`, and adding `w2`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1120,7 +1120,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-8
 #| echo: false
 learnr2::question(
-  "Replace the simulation with one of butterfly bias, using set.seed(1) and 5,000 people. Draw, in order, standard normal u1 and u2, then w1 and w2 equal to 1.2 times u1 and u2 plus normal noise with standard deviation 0.5, then l as in the M-bias simulation. Then a is 1 when 1.2 w1 + 1.2 l plus noise is positive, and y is 2.0 a + 2.0 w2 plus noise. Compare five regressions of y on a: unadjusted, adding l, adding w1, adding l and w1, and adding w2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with one of butterfly bias, using set.seed(1) and 5,000 people. Draw, in order, standard normal u1 and u2; w1 and w2, 1.2 times u1 and u2 plus normal noise with standard deviation 0.5; l as in the M-bias simulation; a, 1 when 1.2 w1 + 1.2 l plus noise is positive; and y, 2.0 a + 2.0 w2 plus noise. Regress y on a unadjusted, adding l, adding w1, adding l and w1, and adding w2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1164,7 +1164,7 @@ Now `l` also causes treatment, so leaving it out biases the estimate to 2.67 and
 
 ### Exercise 9
 
-Replace the simulation with one in which an unmeasured `u` confounds treatment, using `set.seed(1)` and 5,000 people. Draw standard normal `u`, a binary `a` that is 1 when `u` plus noise is positive, a pre-treatment outcome `c_pre` equal to `1.5 * u` plus noise, and `y_post` equal to `2.0 * a + 1.5 * u` plus noise. Compute the treated-minus-untreated difference in `y_post`, the same difference in `c_pre`, and the first minus the second. Render.
+Replace the simulation with one in which an unmeasured `u` confounds treatment, using `set.seed(1)` and 5,000 people: standard normal `u`; a binary `a`, 1 when `u` plus noise is positive; a pre-treatment outcome `c_pre`, `1.5 * u` plus noise; and `y_post`, `2.0 * a + 1.5 * u` plus noise. Compute the treated-minus-untreated gap in `y_post`, the same gap in `c_pre`, and the first gap minus the second. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1172,7 +1172,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-9
 #| echo: false
 learnr2::question(
-  "Replace the simulation with one in which an unmeasured u confounds treatment, using set.seed(1) and 5,000 people. Draw standard normal u, a binary a that is 1 when u plus noise is positive, a pre-treatment outcome c_pre equal to 1.5 u plus noise, and y_post equal to 2.0 a + 1.5 * u plus noise. Compute the treated-minus-untreated difference in y_post, the same difference in c_pre, and the first minus the second. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with one in which an unmeasured u confounds treatment, using set.seed(1) and 5,000 people: standard normal u; a binary a, 1 when u plus noise is positive; a pre-treatment outcome c_pre, 1.5 u plus noise; and y_post, 2.0 a + 1.5 u plus noise. Compute the treated-minus-untreated gap in y_post, the same gap in c_pre, and the first gap minus the second. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1204,7 +1204,7 @@ Treatment cannot cause `c_pre`, so its gap of 1.76 measures the confounding by `
 
 ### Exercise 10
 
-Replace the simulation with a front-door setting, using `set.seed(1)` and 5,000 people. Draw a binary `u` with probability 0.5, `a` with probability `plogis(-1.0 + 2.0 * u)`, a mediator `m` with probability 0.80 if treated and 0.20 if not, and `y` with probability `plogis(-1.8 + 1.6 * m + 1.8 * u)`. Compare the true risks, the naive risks, and the front-door formula's risks under treatment and no treatment. Render.
+Replace the simulation with a front-door setting, using `set.seed(1)` and 5,000 people: a binary `u` with probability 0.5, `a` with probability `plogis(-1.0 + 2.0 * u)`, a mediator `m` with probability 0.80 if treated and 0.20 if not, and `y` with probability `plogis(-1.8 + 1.6 * m + 1.8 * u)`. Compare the true, naive, and front-door risks under treatment and no treatment. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1212,7 +1212,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-10
 #| echo: false
 learnr2::question(
-  "Replace the simulation with a front-door setting, using set.seed(1) and 5,000 people. Draw a binary u with probability 0.5, a with probability plogis(-1.0 + 2.0 u), a mediator m with probability 0.80 if treated and 0.20 if not, and y with probability plogis(-1.8 + 1.6 m + 1.8 * u). Compare the true risks, the naive risks, and the front-door formula's risks under treatment and no treatment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the simulation with a front-door setting, using set.seed(1) and 5,000 people: a binary u with probability 0.5, a with probability plogis(-1.0 + 2.0 u), a mediator m with probability 0.80 if treated and 0.20 if not, and y with probability plogis(-1.8 + 1.6 m + 1.8 u). Compare the true, naive, and front-door risks under treatment and no treatment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1269,7 +1269,7 @@ The naive risk difference of 0.351 is nearly double the true 0.192. The *front-d
 
 ### Exercise 11
 
-Replace the code with 200 simulated studies of 1,000 people each, calling `set.seed(1)` once, with a true effect of 2.0. In each study, simulate a fork world (`l` with probability 0.5, `a` equal to 1 when `-0.75 + 1.5 * l` plus noise is positive, and `y` equal to `2.0 * a + 1.8 * l` plus noise), then an M-bias world as before but with `y` equal to `2.0 * a + 2.0 * u2` plus noise. For each world, compare the unadjusted and `l`-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render.
+Replace the code with 200 simulated studies of 1,000 people each, calling `set.seed(1)` once. In each study, simulate a fork world (`l` with probability 0.5, `a` equal to 1 when `-0.75 + 1.5 * l` plus noise is positive, and `y` equal to `2.0 * a + 1.8 * l` plus noise), then an M-bias world as before but with `y` equal to `2.0 * a + 2.0 * u2` plus noise. For each world, compare the unadjusted and `l`-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1277,7 +1277,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-m-bias-and-why-associative-confounder-checklists-fail-11
 #| echo: false
 learnr2::question(
-  "Replace the code with 200 simulated studies of 1,000 people each, calling set.seed(1) once, with a true effect of 2.0. In each study, simulate a fork world (l with probability 0.5, a equal to 1 when -0.75 + 1.5 l plus noise is positive, and y equal to 2.0 a + 1.8 l plus noise), then an M-bias world as before but with y equal to 2.0 a + 2.0 * u2 plus noise. For each world, compare the unadjusted and l-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with 200 simulated studies of 1,000 people each, calling set.seed(1) once. In each study, simulate a fork world (l with probability 0.5, a equal to 1 when -0.75 + 1.5 l plus noise is positive, and y equal to 2.0 a + 1.8 l plus noise), then an M-bias world as before but with y equal to 2.0 a + 2.0 u2 plus noise. For each world, compare the unadjusted and l-adjusted regressions by mean estimate, bias, root mean squared error, and 95% coverage. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

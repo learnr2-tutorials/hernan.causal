@@ -111,7 +111,7 @@ The NHEFS followed 1,629 smokers for deaths over 120 months, from January 1983 t
 
 ### Exercise 1
 
-Start a new chunk that adds monthly follow-up time `survtime` to `nhefs`, from January 1983 (month 1) to December 1992 (month 120). Survivors get 120. For those who died, compute the month of death from the two-digit year `yrdth` and the month `modth`. For those who died and those who did not, show the count, the smallest, median, and largest `survtime`, and the number missing `yrdth` and `modth`. Render.
+Start a new chunk that adds monthly follow-up time `survtime` to `nhefs`, with January 1983 as month 1: 120 for survivors, and for those who died, the month of death from the two-digit year `yrdth` and the month `modth`. By `death`, show the count, the smallest, median, and largest `survtime`, and the number missing `yrdth` and `modth`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -119,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that adds monthly follow-up time survtime to nhefs, from January 1983 (month 1) to December 1992 (month 120). Survivors get 120. For those who died, compute the month of death from the two-digit year yrdth and the month modth. For those who died and those who did not, show the count, the smallest, median, and largest survtime, and the number missing yrdth and modth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that adds monthly follow-up time survtime to nhefs, with January 1983 as month 1: 120 for survivors, and for those who died, the month of death from the two-digit year yrdth and the month modth. By death, show the count, the smallest, median, and largest survtime, and the number missing yrdth and modth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -271,7 +271,7 @@ The Kaplan-Meier curve multiplies the monthly chances of surviving, and it ends 
 
 ### Exercise 5
 
-Replace the code with a simulation, using `set.seed(1)`, of 10,000 people over two periods. Each has a 10% chance of dying in each period, and a random half of the survivors of period 1 are censored before period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render.
+Replace the code with a simulation, using `set.seed(1)`, of 10,000 people over two periods: a 10% chance of dying in period 1, then a random half of the survivors censored, then a 10% chance of dying in period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -279,7 +279,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-5
 #| echo: false
 learnr2::question(
-  "Replace the code with a simulation, using set.seed(1), of 10,000 people over two periods. Each has a 10% chance of dying in each period, and a random half of the survivors of period 1 are censored before period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a simulation, using set.seed(1), of 10,000 people over two periods: a 10% chance of dying in period 1, then a random half of the survivors censored, then a 10% chance of dying in period 2. Compare the true two-period survival, exact and simulated, with the share of uncensored survivors and with the product of the two conditional survival rates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -359,7 +359,7 @@ The hazard ratio of 1.40 for the whole decade averages a ratio of 1.51 in the fi
 
 ### Exercise 7
 
-Replace the code with a made-up randomized trial over two periods, in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods, whatever their treatment. Frail people have a hazard of 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render.
+Replace the code with a made-up two-period randomized trial in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods either way. Frail people have 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -367,7 +367,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hazards-risks-and-built-in-selection-bias-7
 #| echo: false
 learnr2::question(
-  "Replace the code with a made-up randomized trial over two periods, in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods, whatever their treatment. Frail people have a hazard of 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a made-up two-period randomized trial in which half of each arm is frail. Low-risk people have a hazard of 0.10 in both periods either way. Frail people have 0.50 in both periods if untreated, but treatment kills all of them in period 1. Show each arm's survival, hazards, and hazard ratios for both periods. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1293,7 +1293,7 @@ Adjustment pulls the overall hazard ratio from 1.40 to 1.03, but that single num
 
 ### Exercise 9
 
-Replace the code with a small made-up randomized trial with three types of people in each arm. Their survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. In each arm, compare the mean untreated survival time among everyone, among those observed to die, and among those kept by *artificial censoring*, which keeps a person only if both potential survival times are at most 60. Render.
+Replace the code with a made-up randomized trial with three types of people per arm, whose survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. By arm, compare the mean untreated survival time among everyone, among observed deaths, and among those kept by *artificial censoring*, which keeps a person only if both potential survival times are at most 60. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1301,7 +1301,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-9
 #| echo: false
 learnr2::question(
-  "Replace the code with a small made-up randomized trial with three types of people in each arm. Their survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. In each arm, compare the mean untreated survival time among everyone, among those observed to die, and among those kept by artificial censoring, which keeps a person only if both potential survival times are at most 60. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a made-up randomized trial with three types of people per arm, whose survival times are 36, 72, and 108 months without treatment and 24, 48, and 72 with it, and follow-up ends at 60 months. By arm, compare the mean untreated survival time among everyone, among observed deaths, and among those kept by artificial censoring, which keeps a person only if both potential survival times are at most 60. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1342,7 +1342,7 @@ Keeping only observed deaths leaves types 1 and 2 among the treated but only typ
 
 ### Exercise 10
 
-Replace the code with g-estimation of a structural accelerated failure time model in `nhefs`, using the propensity model from before. Set the artificial censoring time to 120 months times exp(psi) when psi is negative, and to 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render.
+Replace the code with g-estimation of a structural accelerated failure time model in `nhefs`, using the earlier propensity model and an artificial censoring time of 120 months times exp(psi) when psi is negative, and 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1350,7 +1350,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: ip-weighted-and-standardized-survival-curves-10
 #| echo: false
 learnr2::question(
-  "Replace the code with g-estimation of a structural accelerated failure time model in nhefs, using the propensity model from before. Set the artificial censoring time to 120 months times exp(psi) when psi is negative, and to 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with g-estimation of a structural accelerated failure time model in nhefs, using the earlier propensity model and an artificial censoring time of 120 months times exp(psi) when psi is negative, and 120 otherwise. Search psi from -0.30 to 0.35 in steps of 0.001, and show the estimate, its 95% confidence interval, and the matching survival-time ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

@@ -109,7 +109,7 @@ To compare always treating with never treating over two periods, we must adjust 
 
 ### Exercise 1
 
-Add a new chunk with an 8-row table of a 32,000-person study in which treatment has no effect, one row per combination of `a0`, `l1`, and `a1`. In that order, the counts `n` are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400. The mean outcome `mean_y` is 84, 52, 76, and 44 for the four combinations of `a0` and `l1`, whatever `a1` is. Fit two regressions of `mean_y`, weighted by `n`, one on `a0` and `a1` and one that also adjusts for `l1`, and show the estimates for `a0`, `a1`, and their sum. Render.
+Add a new chunk with an 8-row table from a 32,000-person study in which treatment has no effect, one row per combination of `a0`, `l1`, and `a1`. In that order, the counts `n` are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400, and the mean outcome `mean_y` is 84, 52, 76, and 44 for the four combinations of `a0` and `l1`, whatever `a1` is. Regress `mean_y` on `a0` and `a1`, weighted by `n`, without and with `l1`, and show the estimates for `a0`, `a1`, and their sum. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: longitudinal-g-formula-and-ip-weighting-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk with an 8-row table of a 32,000-person study in which treatment has no effect, one row per combination of a0, l1, and a1. In that order, the counts n are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400. The mean outcome mean_y is 84, 52, 76, and 44 for the four combinations of a0 and l1, whatever a1 is. Fit two regressions of mean_y, weighted by n, one on a0 and a1 and one that also adjusts for l1, and show the estimates for a0, a1, and their sum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk with an 8-row table from a 32,000-person study in which treatment has no effect, one row per combination of a0, l1, and a1. In that order, the counts n are 2400, 1600, 2400, 9600, 4800, 3200, 1600, and 6400, and the mean outcome mean_y is 84, 52, 76, and 44 for the four combinations of a0 and l1, whatever a1 is. Regress mean_y on a0 and a1, weighted by n, without and with l1, and show the estimates for a0, a1, and their sum. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

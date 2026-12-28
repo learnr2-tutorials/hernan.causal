@@ -150,7 +150,7 @@ A causal effect is defined by imagining that we know both outcomes for every per
 
 ### Exercise 1
 
-Start a new chunk that builds the chapter's table of potential outcomes from the `name` column of `greek_data`. Add `y0`, death without a transplant, equal to 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. Add `y1`, death with a transplant, equal to 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render.
+Start a new chunk that adds the chapter's potential outcomes to the `name` column of `greek_data`. `y0`, death without a transplant, is 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. `y1`, death with one, is 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -158,7 +158,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: counterfactual-outcomes-and-causal-effect-measures-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that builds the chapter's table of potential outcomes from the name column of greek_data. Add y0, death without a transplant, equal to 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. Add y1, death with a transplant, equal to 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that adds the chapter's potential outcomes to the name column of greek_data. y0, death without a transplant, is 1 for Kronos, Poseidon, Artemis, Apollo, Ares, Athena, Persephone, Hermes, Hebe, and Dionysus. y1, death with one, is 1 for Rheia, Zeus, Artemis, Leto, Ares, Athena, Hephaestus, Aphrodite, Cyclope, and Persephone. Show all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

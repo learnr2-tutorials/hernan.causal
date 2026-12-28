@@ -1028,7 +1028,7 @@ Real protocols allow a grace period, here 3 months, during which starting therap
 
 ### Exercise 1
 
-Start a new chunk that builds `clones` from `ehr_cohort`, with two copies of every patient, one in each arm. In arm `g0`, never treat, a clone is censored in the month it starts therapy. In arm `g1`, start within 3 months and continue unless toxicity appears, a clone is censored when it stops therapy without toxicity, or when it has not started by month 2. Mark censoring with `c_art`, and drop each clone's rows after it is censored. Summarize each arm's clones at month 0, person-months, uncensored months, censoring events, and mean `l0` at month 0. Render.
+Start a new chunk that builds `clones` from `ehr_cohort`, with one copy of every patient in each arm. In arm `g0` (never treat), a clone is censored in the month it starts therapy. In arm `g1` (start within 3 months and continue unless toxicity appears), a clone is censored when it stops therapy without toxicity, or when it has not started by month 2. Mark censoring with `c_art`, and drop each clone's rows after it is censored. By arm, show the clones at month 0, person-months, uncensored months, censoring events, and mean `l0` at month 0. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1036,7 +1036,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: grace-period-strategies-with-clone-censor-weight-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that builds clones from ehr_cohort, with two copies of every patient, one in each arm. In arm g0, never treat, a clone is censored in the month it starts therapy. In arm g1, start within 3 months and continue unless toxicity appears, a clone is censored when it stops therapy without toxicity, or when it has not started by month 2. Mark censoring with c_art, and drop each clone's rows after it is censored. Summarize each arm's clones at month 0, person-months, uncensored months, censoring events, and mean l0 at month 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that builds clones from ehr_cohort, with one copy of every patient in each arm. In arm g0 (never treat), a clone is censored in the month it starts therapy. In arm g1 (start within 3 months and continue unless toxicity appears), a clone is censored when it stops therapy without toxicity, or when it has not started by month 2. Mark censoring with c_art, and drop each clone's rows after it is censored. By arm, show the clones at month 0, person-months, uncensored months, censoring events, and mean l0 at month 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1196,7 +1196,7 @@ In `g0`, sicker patients start therapy and are censored, with a mean `l_k` of 0.
 
 ### Exercise 5
 
-Remove the summary, so that the chunk stores `clones` silently. Start a new chunk that builds `unc_clones`, the uncensored clone-months, each with an unstabilized and a stabilized inverse probability of censoring weight. Model the chance of staying uncensored from `k`, `l_k`, `l0`, and `s0`, and set it to 1 in months when a clone cannot be censored: any month with toxicity, and months 0 and 1 for `g1` clones not yet treated. In `g1`, model the month-2 deadline separately from later months. Summarize the weights by arm. Render.
+Remove the summary, so that the chunk stores `clones` silently. Start a new chunk that builds `unc_clones`, the uncensored clone-months, with unstabilized and stabilized inverse probability of censoring weights. Model the chance of staying uncensored from `k`, `l_k`, `l0`, and `s0`, set it to 1 in months when a clone cannot be censored (any month with toxicity, and months 0 and 1 for untreated `g1` clones), and model the `g1` month-2 deadline separately from later months. Summarize the weights by arm. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1204,7 +1204,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: grace-period-strategies-with-clone-censor-weight-5
 #| echo: false
 learnr2::question(
-  "Remove the summary, so that the chunk stores clones silently. Start a new chunk that builds unc_clones, the uncensored clone-months, each with an unstabilized and a stabilized inverse probability of censoring weight. Model the chance of staying uncensored from k, l_k, l0, and s0, and set it to 1 in months when a clone cannot be censored: any month with toxicity, and months 0 and 1 for g1 clones not yet treated. In g1, model the month-2 deadline separately from later months. Summarize the weights by arm. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary, so that the chunk stores clones silently. Start a new chunk that builds unc_clones, the uncensored clone-months, with unstabilized and stabilized inverse probability of censoring weights. Model the chance of staying uncensored from k, l_k, l0, and s0, set it to 1 in months when a clone cannot be censored (any month with toxicity, and months 0 and 1 for untreated g1 clones), and model the g1 month-2 deadline separately from later months. Summarize the weights by arm. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

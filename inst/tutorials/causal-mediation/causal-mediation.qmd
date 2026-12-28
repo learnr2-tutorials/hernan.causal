@@ -111,7 +111,7 @@ In a simulated trial, smokers are assigned at random to keep smoking or to quit,
 
 ### Exercise 1
 
-Start a new chunk that uses `set.seed(1)` to simulate a trial of 10,000 smokers. Give each an unmeasured frailty `u` (probability 0.40) and a random assignment `a` to keep smoking (0.50). Hypertension is `m0` after quitting and `m1` after smoking, with probabilities `0.15 + 0.35 * u` and `0.45 + 0.35 * u`. A heart attack depends only on hypertension and frailty: `y_m0` has probability `0.05 + 0.30 * u` and `y_m1` has `0.30 + 0.30 * u`. Add the observed `m` and `y`, and print the result. Render.
+Start a new chunk that uses `set.seed(1)` to simulate a trial of 10,000 smokers: unmeasured frailty `u` (probability 0.40), random assignment `a` to keep smoking (0.50), hypertension `m0` after quitting and `m1` after smoking (probabilities `0.15 + 0.35 * u` and `0.45 + 0.35 * u`), and heart attacks `y_m0` and `y_m1` without and with hypertension (`0.05 + 0.30 * u` and `0.30 + 0.30 * u`). Add the observed `m` and `y`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -119,7 +119,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that uses set.seed(1) to simulate a trial of 10,000 smokers. Give each an unmeasured frailty u (probability 0.40) and a random assignment a to keep smoking (0.50). Hypertension is m0 after quitting and m1 after smoking, with probabilities 0.15 + 0.35 u and 0.45 + 0.35 u. A heart attack depends only on hypertension and frailty: y_m0 has probability 0.05 + 0.30 u and y_m1 has 0.30 + 0.30 u. Add the observed m and y, and print the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate a trial of 10,000 smokers: unmeasured frailty u (probability 0.40), random assignment a to keep smoking (0.50), hypertension m0 after quitting and m1 after smoking (probabilities 0.15 + 0.35 u and 0.45 + 0.35 u), and heart attacks y_m0 and y_m1 without and with hypertension (0.05 + 0.30 u and 0.30 + 0.30 u). Add the observed m and y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -482,7 +482,7 @@ With independent errors, the mediation formula's 0.0990 is close to the true 0.0
 
 ### Exercise 9
 
-Change the simulation so that one shared score links potential outcomes across worlds. Right after `set.seed(1)`, draw a standard normal `z_lat` for each of the 10,000 smokers. Set `m0` to 1 when `z_lat` is above its 80th percentile, `y_10` to 1 when it is below its 14th percentile, and `y_11` to 1 when it is above its 56th percentile. Keep the other columns as before, name the result `sim_ffrcistg`, and compare the true values with the mediation formula's estimates. Render.
+Link the potential outcomes across worlds with one shared score. Right after `set.seed(1)`, draw a standard normal `z_lat` for the 10,000 smokers, and set `m0` to 1 when `z_lat` is above its 80th percentile, `y_10` when below its 14th, and `y_11` when above its 56th. Keep the other columns, name the result `sim_ffrcistg`, and compare the true values with the mediation formula's estimates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -490,7 +490,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-9
 #| echo: false
 learnr2::question(
-  "Change the simulation so that one shared score links potential outcomes across worlds. Right after set.seed(1), draw a standard normal z_lat for each of the 10,000 smokers. Set m0 to 1 when z_lat is above its 80th percentile, y_10 to 1 when it is below its 14th percentile, and y_11 to 1 when it is above its 56th percentile. Keep the other columns as before, name the result sim_ffrcistg, and compare the true values with the mediation formula's estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Link the potential outcomes across worlds with one shared score. Right after set.seed(1), draw a standard normal z_lat for the 10,000 smokers, and set m0 to 1 when z_lat is above its 80th percentile, y_10 when below its 14th, and y_11 when above its 56th. Keep the other columns, name the result sim_ffrcistg, and compare the true values with the mediation formula's estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -544,7 +544,7 @@ Every single-world risk is the same as before, yet the true pure direct effect i
 
 ### Exercise 10
 
-Change the code to compute, from the observed data in `sim_ffrcistg`, the bounds below on the risk under smoking with each person's hypertension under quitting, and the matching bounds on the pure direct effect, beside the mediation formula's values. Here $p_{1m}$ is the observed risk among smokers with hypertension $m$, and $q_0$ is the share of quitters with hypertension.
+Change the code to compute, from `sim_ffrcistg`, the bounds below on the risk under smoking with each person's hypertension under quitting, the matching bounds on the pure direct effect, and the mediation formula's values. Here $p_{1m}$ is the observed risk among smokers with hypertension $m$, and $q_0$ is the share of quitters with hypertension.
 
 $$
 \begin{aligned}
@@ -561,7 +561,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: cross-world-mediation-and-collider-bias-10
 #| echo: false
 learnr2::question(
-  "Change the code to compute, from the observed data in sim_ffrcistg, the bounds below on the risk under smoking with each person's hypertension under quitting, and the matching bounds on the pure direct effect, beside the mediation formula's values. Here p1m is the observed risk among smokers with hypertension m, and q0 is the share of quitters with hypertension. Lower bound = max(0, p10 - q0) + max(0, p11 + q0 - 1). Upper bound = min(p10, 1 - q0) + min(p11, q0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to compute, from sim_ffrcistg, the bounds below on the risk under smoking with each person's hypertension under quitting, the matching bounds on the pure direct effect, and the mediation formula's values. Here p1m is the observed risk among smokers with hypertension m, and q0 is the share of quitters with hypertension. Lower bound = max(0, p10 - q0) + max(0, p11 + q0 - 1). Upper bound = min(p10, 1 - q0) + min(p11, q0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -879,7 +879,7 @@ Separable effects split a treatment into parts that a future trial could assign 
 
 ### Exercise 1
 
-Start a new chunk that uses `set.seed(1)` to simulate a two-arm trial of 10,000 smokers. Smoking `a` (probability 0.50) sets both nicotine `a_m` and the rest of the smoke `a_y`. Nicotine alone raises hypertension, from 0.20 to 0.50. The rest of the smoke alone raises heart attacks: 0.08 and 0.22 without it, and 0.14 and 0.44 with it, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render.
+Start a new chunk that uses `set.seed(1)` to simulate a two-arm trial of 10,000 smokers, in which smoking `a` (probability 0.50) sets both nicotine `a_m` and the rest of the smoke `a_y`. Nicotine alone raises hypertension from 0.20 to 0.50. The rest of the smoke alone raises heart attacks from 0.08 and 0.22 to 0.14 and 0.44, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -887,7 +887,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that uses set.seed(1) to simulate a two-arm trial of 10,000 smokers. Smoking a (probability 0.50) sets both nicotine a_m and the rest of the smoke a_y. Nicotine alone raises hypertension, from 0.20 to 0.50. The rest of the smoke alone raises heart attacks: 0.08 and 0.22 without it, and 0.14 and 0.44 with it, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that uses set.seed(1) to simulate a two-arm trial of 10,000 smokers, in which smoking a (probability 0.50) sets both nicotine a_m and the rest of the smoke a_y. Nicotine alone raises hypertension from 0.20 to 0.50. The rest of the smoke alone raises heart attacks from 0.08 and 0.22 to 0.14 and 0.44, for hypertension 0 and 1. Estimate the risk under nicotine-free cigarettes, compare it with the truth, and split the total effect into its two separable parts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -976,7 +976,7 @@ The nicotine-free arm has a heart attack risk of 0.210, close to the 0.206 that 
 
 ### Exercise 3
 
-Replace the code with a three-arm trial of 12,000 smokers, using `set.seed(1)` and arms `0_0`, `0_1`, and `1_1`, in which the separable story is wrong. Hypertension now has probability `0.20 + 0.18 * a_m + 0.12 * a_y`, and a heart attack has probability `0.08 + 0.09 * a_m + 0.06 * a_y + 0.14 * m + 0.07 * a_y * m`. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk. Then check whether `a_y` changes hypertension, and whether `a_m` changes heart attacks at each level of `m`. Render.
+Replace the code with a three-arm trial of 12,000 smokers, using `set.seed(1)` and arms `0_0`, `0_1`, and `1_1`, where hypertension has probability `0.20 + 0.18 * a_m + 0.12 * a_y` and a heart attack has probability `0.08 + 0.09 * a_m + 0.06 * a_y + 0.14 * m + 0.07 * a_y * m`. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk, and check whether `a_y` changes hypertension and whether `a_m` changes heart attacks at each level of `m`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -984,7 +984,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-3
 #| echo: false
 learnr2::question(
-  "Replace the code with a three-arm trial of 12,000 smokers, using set.seed(1) and arms 0_0, 0_1, and 1_1, in which the separable story is wrong. Hypertension now has probability 0.20 + 0.18 a_m + 0.12 a_y, and a heart attack has probability 0.08 + 0.09 a_m + 0.06 a_y + 0.14 m + 0.07 a_y * m. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk. Then check whether a_y changes hypertension, and whether a_m changes heart attacks at each level of m. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a three-arm trial of 12,000 smokers, using set.seed(1) and arms 0_0, 0_1, and 1_1, where hypertension has probability 0.20 + 0.18 a_m + 0.12 a_y and a heart attack has probability 0.08 + 0.09 a_m + 0.06 a_y + 0.14 m + 0.07 a_y m. Compare the two-arm prediction for nicotine-free cigarettes with that arm's actual risk, and check whether a_y changes hypertension and whether a_m changes heart attacks at each level of m. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1028,7 +1028,7 @@ The new arm refutes the prediction, 0.204 against 0.270, and the two checks show
 
 ### Exercise 4
 
-Replace the code with a summary of `nhefs_complete` for quitters and continuing smokers (`qsmk`), keeping rows with both `sbp` and `dbp`. Define hypertension in 1982 as `sbp` of at least 140 or `dbp` of at least 90, and weight gain as `wt82_71` of at least 5 kg. Show each group's size, mean weight change, share gaining 5 kg, mean `sbp`, and share with hypertension. Render.
+Replace the code with a summary, by `qsmk`, of the `nhefs_complete` rows that have both `sbp` and `dbp`: each group's size, mean weight change `wt82_71`, share gaining at least 5 kg, mean `sbp`, and share with hypertension in 1982 (`sbp` of at least 140 or `dbp` of at least 90). Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1036,7 +1036,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-4
 #| echo: false
 learnr2::question(
-  "Replace the code with a summary of nhefs_complete for quitters and continuing smokers (qsmk), keeping rows with both sbp and dbp. Define hypertension in 1982 as sbp of at least 140 or dbp of at least 90, and weight gain as wt82_71 of at least 5 kg. Show each group's size, mean weight change, share gaining 5 kg, mean sbp, and share with hypertension. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a summary, by qsmk, of the nhefs_complete rows that have both sbp and dbp: each group's size, mean weight change wt82_71, share gaining at least 5 kg, mean sbp, and share with hypertension in 1982 (sbp of at least 140 or dbp of at least 90). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1071,7 +1071,7 @@ Quitters gained more weight, 4.61 kg against 1.96 kg, and more of them had hyper
 
 ### Exercise 5
 
-Name that filtered data `nhefs_bp`. Change the code to compare unadjusted and adjusted logistic regressions of weight gain, and of hypertension, on `qsmk`, showing the odds ratio for `qsmk` with its confidence interval and p-value. Adjust for `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, `wt71`, and prior high blood pressure `hbp` as a factor, with squares of `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
+Name that filtered data `nhefs_bp`. Change the code to fit unadjusted and adjusted logistic regressions of weight gain and of hypertension on `qsmk`, and show each `qsmk` odds ratio with its confidence interval and p-value. Adjust for `sex`, `race`, `age`, `education`, `smokeintensity`, `smokeyrs`, `exercise`, `active`, `wt71`, and prior high blood pressure `hbp` as a factor, with squares of `age`, `smokeintensity`, `smokeyrs`, and `wt71`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1079,7 +1079,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-5
 #| echo: false
 learnr2::question(
-  "Name that filtered data nhefs_bp. Change the code to compare unadjusted and adjusted logistic regressions of weight gain, and of hypertension, on qsmk, showing the odds ratio for qsmk with its confidence interval and p-value. Adjust for sex, race, age, education, smokeintensity, smokeyrs, exercise, active, wt71, and prior high blood pressure hbp as a factor, with squares of age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Name that filtered data nhefs_bp. Change the code to fit unadjusted and adjusted logistic regressions of weight gain and of hypertension on qsmk, and show each qsmk odds ratio with its confidence interval and p-value. Adjust for sex, race, age, education, smokeintensity, smokeyrs, exercise, active, wt71, and prior high blood pressure hbp as a factor, with squares of age, smokeintensity, smokeyrs, and wt71. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1258,7 +1258,7 @@ Quitting raises the standardized risk of hypertension from 27.2% to 33.2%. Block
 
 ### Exercise 8
 
-Change the code to estimate the same risks with weights instead of an outcome model. Among quitters, multiply the **WeightIt** inverse probability weight for quitting by the ratio of each person's chance of their weight gain if they had not quit to their chance if they had. Show the smallest, median, and largest of those weights, the three weighted risks, and the three effects. Render.
+Change the code to estimate the same risks with weights instead of an outcome model. For quitters, multiply the **WeightIt** inverse probability weight for quitting by each person's chance of their weight gain without quitting divided by their chance with quitting. Show the smallest, median, and largest of these weights, the three weighted risks, and the three effects. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1266,7 +1266,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: separable-effects-and-interventionist-mediation-8
 #| echo: false
 learnr2::question(
-  "Change the code to estimate the same risks with weights instead of an outcome model. Among quitters, multiply the WeightIt inverse probability weight for quitting by the ratio of each person's chance of their weight gain if they had not quit to their chance if they had. Show the smallest, median, and largest of those weights, the three weighted risks, and the three effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to estimate the same risks with weights instead of an outcome model. For quitters, multiply the WeightIt inverse probability weight for quitting by each person's chance of their weight gain without quitting divided by their chance with quitting. Show the smallest, median, and largest of these weights, the three weighted risks, and the three effects. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

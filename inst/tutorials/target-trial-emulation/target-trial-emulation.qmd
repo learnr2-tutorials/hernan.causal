@@ -344,7 +344,7 @@ Only 18.0% of patients start therapy at month 0, and another 19.4% start in mont
 
 ### Exercise 3
 
-Replace the code so that it computes the true 12-month risk of death under four strategies, by simulating 50,000 patients with `set.seed(1)` and the same equations: never treat, start at month 0 and then continue as usual, start within 3 months and continue unless toxicity appears, and always treat, even with toxicity. Treating during toxicity adds 2.20 to the log-odds of death. Show each risk with its difference and ratio against never treating. Render.
+Replace the code so that it computes the true 12-month risk of death under four strategies, by simulating 50,000 patients with the same equations, and with `set.seed(1)` before each strategy: never treat, start at month 0 and then continue as usual, start within 3 months and continue unless toxicity appears, and always treat, even with toxicity. Treating during toxicity adds 2.20 to the log-odds of death. Show each risk with its difference and ratio against never treating. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -352,7 +352,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: protocol-alignment-estimands-and-time-zero-biases-3
 #| echo: false
 learnr2::question(
-  "Replace the code so that it computes the true 12-month risk of death under four strategies, by simulating 50,000 patients with set.seed(1) and the same equations: never treat, start at month 0 and then continue as usual, start within 3 months and continue unless toxicity appears, and always treat, even with toxicity. Treating during toxicity adds 2.20 to the log-odds of death. Show each risk with its difference and ratio against never treating. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it computes the true 12-month risk of death under four strategies, by simulating 50,000 patients with the same equations, and with set.seed(1) before each strategy: never treat, start at month 0 and then continue as usual, start within 3 months and continue unless toxicity appears, and always treat, even with toxicity. Treating during toxicity adds 2.20 to the log-odds of death. Show each risk with its difference and ratio against never treating. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

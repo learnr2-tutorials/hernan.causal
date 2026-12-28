@@ -520,7 +520,7 @@ The same mistake also hurts the untreated group, because patients who die before
 
 ### Exercise 6
 
-Replace the code so that it compares an incident cohort, patients who did or did not start therapy at month 0, with a prevalent cohort, patients alive at month 2 who were treated in both months 0 and 1 or in neither. For each, show the shares with `s0` among the treated and untreated, and the adjusted odds ratio of death. Render.
+Replace the code so that it compares an incident cohort, patients who did or did not start therapy at month 0, with a prevalent cohort, patients alive at month 2 who were treated in both months 0 and 1 or in neither. For each, show the shares with `s0` among the treated and untreated, and the odds ratio of death, adjusted for `l0` and `s0`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -528,7 +528,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: protocol-alignment-estimands-and-time-zero-biases-6
 #| echo: false
 learnr2::question(
-  "Replace the code so that it compares an incident cohort, patients who did or did not start therapy at month 0, with a prevalent cohort, patients alive at month 2 who were treated in both months 0 and 1 or in neither. For each, show the shares with s0 among the treated and untreated, and the adjusted odds ratio of death. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it compares an incident cohort, patients who did or did not start therapy at month 0, with a prevalent cohort, patients alive at month 2 who were treated in both months 0 and 1 or in neither. For each, show the shares with s0 among the treated and untreated, and the odds ratio of death, adjusted for l0 and s0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
